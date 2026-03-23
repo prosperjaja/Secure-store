@@ -8,10 +8,11 @@ import {
   ShoppingCart,
   MoneyTime,
   Setting2,
-  Chart,
   People,
   Money,
-  GlobalEdit,
+  DocumentText,
+  Shield,
+  Activity,
 } from "iconsax-reactjs";
 
 export interface NavItem {
@@ -189,33 +190,28 @@ export const financierNavigation: NavItem[] = [
     icon: Category2,
   },
   {
-    label: "Loan Applications",
-    href: "/loan-applications",
+    label: "Tenant Request",
+    href: "/tenant-request",
+    icon: People,
+  },
+  {
+    label: "Loan Request",
+    href: "/loan-request",
     icon: Wallet,
   },
   {
-    label: "Active Loans",
-    href: "/active-loans",
+    label: "Lien Operations",
+    href: "/lien-operations",
     icon: Money,
-  },
-  {
-    label: "Collateral Management",
-    href: "/collateral",
-    icon: Receipt1,
   },
   {
     label: "Reports",
     href: null,
     children: [
       {
-        label: "Financial Reports",
-        href: "/financial-reports",
-        icon: Money,
-      },
-      {
-        label: "Risk Assessment",
-        href: "/risk-assessment",
-        icon: Chart,
+        label: "Transaction Reports",
+        href: "/transaction-reports",
+        icon: MoneyTime,
       },
     ],
   },
@@ -242,45 +238,34 @@ export const globalAdminNavigation: NavItem[] = [
     icon: Category2,
   },
   {
-    label: "Tenant Management",
-    href: "/tenants",
-    icon: GlobalEdit,
+    label: "Institutions",
+    href: "/institutions",
+    icon: Buildings2,
   },
   {
-    label: "User Management",
+    label: "Users",
     href: "/users",
     icon: People,
   },
   {
-    label: "Warehouse Management",
-    href: "/warehouses",
-    icon: Buildings2,
+    label: "Audit Logs",
+    href: "/audit-logs",
+    icon: DocumentText,
   },
   {
-    label: "System Reports",
+    label: "System",
     href: null,
     children: [
       {
-        label: "Platform Analytics",
-        href: "/platform-analytics",
-        icon: Chart,
+        label: "Permissions",
+        href: "/permissions",
+        icon: Shield,
       },
       {
-        label: "Financial Overview",
-        href: "/financial-overview",
-        icon: Money,
+        label: "System Activities",
+        href: "/system-activities",
+        icon: Activity,
       },
-    ],
-  },
-  {
-    label: "System Settings",
-    href: "/system-settings",
-    icon: Setting2,
-  },
-  {
-    label: "Account",
-    href: null,
-    children: [
       {
         label: "Settings",
         href: "/settings",

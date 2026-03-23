@@ -3,6 +3,8 @@
 import { ClientDashboard } from "@/src/components/client-dashboard/client-dashboard";
 import { WarehouseManagerDashboard } from "@/src/components/warehouse-manager-dashboard";
 import { TenantAdminDashboard } from "@/src/components/tenant-admin-dashboard/tenant-admin-dashboard";
+import { FinancierDashboard } from "@/src/components/financier-dashboard";
+import { GlobalAdminDashboard } from "@/src/components/global-admin-dashboard";
 import { useAuth } from "@/src/contexts/auth-context";
 import { UserRole } from "@/src/types/auth";
 
@@ -30,31 +32,10 @@ const Dashboard = () => {
       return <TenantAdminDashboard />;
 
     case UserRole.FINANCIER:
-      // TODO: Create FinancierDashboard component
-      return (
-        <div className="p-6">
-          <h1 className="text-2xl font-bold text-gray-800">
-            Financier Dashboard
-          </h1>
-          <p className="text-gray-600 mt-2">
-            Welcome to the Financier dashboard. This view is under development.
-          </p>
-        </div>
-      );
+      return <FinancierDashboard />;
 
     case UserRole.GLOBAL_ADMIN:
-      // TODO: Create GlobalAdminDashboard component
-      return (
-        <div className="p-6">
-          <h1 className="text-2xl font-bold text-gray-800">
-            Global Admin Dashboard
-          </h1>
-          <p className="text-gray-600 mt-2">
-            Welcome to the Global Admin dashboard. This view is under
-            development.
-          </p>
-        </div>
-      );
+      return <GlobalAdminDashboard />;
 
     default:
       // Default to client dashboard if role is unknown
