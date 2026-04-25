@@ -9,6 +9,7 @@ import { ModalsProvider } from "@mantine/modals";
 import { Toaster } from "sonner";
 import { theme } from "../ui/theme";
 import { AuthProvider } from "../../contexts/auth-context";
+import { AuthSessionSync } from "../../contexts/auth-session-sync";
 
 export const Providers = ({ children }: { children: React.ReactNode }) => {
   const [queryClient] = React.useState(
@@ -26,6 +27,7 @@ export const Providers = ({ children }: { children: React.ReactNode }) => {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <AuthSessionSync />
         <MantineProvider theme={theme}>
           <ModalsProvider>
             <DrawerProvider>

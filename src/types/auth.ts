@@ -72,7 +72,12 @@ export interface AuthResponse {
  * Helper function to get user's full name
  */
 export function getUserFullName(user: User): string {
-  return `${user.firstName} ${user.lastName}`;
+  const first = user.firstName?.trim();
+  const last = user.lastName?.trim();
+  const full = [first, last].filter(Boolean).join(" ");
+  if (full) return full;
+  if (user.email) return user.email.split("@")[0];
+  return "User";
 }
 
 /**

@@ -1,22 +1,55 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { User, UserRole, AuthState } from "../types/auth";
 import {
-  User,
-  UserRole,
-  AuthState,
-  LoginCredentials,
-  RegisterData,
-} from "../types/auth";
+  TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  clearAuthSession,
+  setAuthSession,
+} from "../lib/axios-config";
+import { ApiUser, ApiUserRole } from "../api/types/auth";
 
 interface AuthContextType extends AuthState {
-  login: (credentials: LoginCredentials) => Promise<void>;
-  register: (data: RegisterData) => Promise<void>;
+  setSession: (args: {
+    user: ApiUser | User;
+    token: string;
+    refreshToken?: string;
+  }) => void;
   logout: () => void;
   updateUser: (user: User) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const API_ROLE_TO_APP_ROLE: Record<ApiUserRole, UserRole> = {
+  GLOBAL_ADMIN: UserRole.GLOBAL_ADMIN,
+  TENANT_ADMIN: UserRole.TENANT_ADMIN,
+  WAREHOUSE_MANAGER: UserRole.WAREHOUSE_MANAGER,
+  FINANCIER: UserRole.FINANCIER,
+  CLIENT: UserRole.CLIENT,
+};
+
+const isApiUser = (u: ApiUser | User): u is ApiUser =>
+  typeof (u as ApiUser).role === "string" &&
+  (u as ApiUser).role === (u as ApiUser).role?.toUpperCase();
+
+export const normalizeUser = (u: ApiUser | User): User => {
+  if (!isApiUser(u)) return u;
+  return {
+    id: u.id,
+    email: u.email,
+    firstName: u.firstName ?? "",
+    lastName: u.lastName ?? "",
+    role: API_ROLE_TO_APP_ROLE[u.role] ?? UserRole.CLIENT,
+    tenantId: u.tenantId,
+    warehouseId: u.warehouseId,
+    avatarUrl: u.avatarUrl,
+    phoneNumber: u.phone,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+  };
+};
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authState, setAuthState] = useState<AuthState>({
@@ -25,143 +58,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isLoading: true,
   });
 
-  // Load user from localStorage on mount
   useEffect(() => {
-    const loadUser = () => {
-      try {
-        const storedUser = localStorage.getItem("user");
-        const storedToken = localStorage.getItem("token");
+    try {
+      const storedUser = localStorage.getItem(USER_STORAGE_KEY);
+      const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
 
-        if (storedUser && storedToken) {
-          const user = JSON.parse(storedUser) as User;
-          setAuthState({
-            user,
-            isAuthenticated: true,
-            isLoading: false,
-          });
-        } else {
-          // Create a default demo user for testing
-          const defaultUser: User = {
-            id: "demo-user-1",
-            email: "demo@securestore.com",
-            firstName: "John",
-            lastName: "Doe",
-            role: UserRole.CLIENT,
-            tenantId: "tenant-1",
-          };
-
-          // Store in localStorage
-          localStorage.setItem("user", JSON.stringify(defaultUser));
-          localStorage.setItem("token", "demo-token-123");
-
-          setAuthState({
-            user: defaultUser,
-            isAuthenticated: true,
-            isLoading: false,
-          });
-        }
-      } catch (error) {
-        console.error("Error loading user from localStorage:", error);
-        setAuthState({
-          user: null,
-          isAuthenticated: false,
-          isLoading: false,
-        });
+      if (storedUser && storedToken) {
+        const user = JSON.parse(storedUser) as User;
+        setAuthState({ user, isAuthenticated: true, isLoading: false });
+      } else {
+        setAuthState({ user: null, isAuthenticated: false, isLoading: false });
       }
-    };
-
-    loadUser();
+    } catch {
+      setAuthState({ user: null, isAuthenticated: false, isLoading: false });
+    }
   }, []);
 
-  const login = async (credentials: LoginCredentials) => {
-    try {
-      // TODO: Replace with actual API call
-      // const response = await axios.post('/api/auth/login', credentials);
-      // const { user, token } = response.data;
-
-      // For now, mock login based on email domain or use a demo user
-      const mockUser: User = {
-        id: "1",
-        email: credentials.email,
-        firstName: "John",
-        lastName: "Doe",
-        role: UserRole.CLIENT, // Default role
-        tenantId: "tenant-1",
-      };
-
-      // Store user and token in localStorage
-      localStorage.setItem("user", JSON.stringify(mockUser));
-      localStorage.setItem("token", "mock-token-123");
-
-      setAuthState({
-        user: mockUser,
-        isAuthenticated: true,
-        isLoading: false,
-      });
-    } catch (error) {
-      console.error("Login error:", error);
-      throw error;
-    }
-  };
-
-  const register = async (data: RegisterData) => {
-    try {
-      // TODO: Replace with actual API call
-      // const response = await axios.post('/api/auth/register', data);
-      // const { user, token } = response.data;
-
-      const mockUser: User = {
-        id: "1",
-        email: data.email,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        role: UserRole.CLIENT,
-        tenantId: "tenant-1",
-      };
-
-      localStorage.setItem("user", JSON.stringify(mockUser));
-      localStorage.setItem("token", "mock-token-123");
-
-      setAuthState({
-        user: mockUser,
-        isAuthenticated: true,
-        isLoading: false,
-      });
-    } catch (error) {
-      console.error("Registration error:", error);
-      throw error;
-    }
+  const setSession: AuthContextType["setSession"] = ({
+    user,
+    token,
+    refreshToken,
+  }) => {
+    const normalized = normalizeUser(user);
+    setAuthSession({ token, refreshToken, user: normalized });
+    setAuthState({ user: normalized, isAuthenticated: true, isLoading: false });
   };
 
   const logout = () => {
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
-
-    setAuthState({
-      user: null,
-      isAuthenticated: false,
-      isLoading: false,
-    });
+    clearAuthSession();
+    setAuthState({ user: null, isAuthenticated: false, isLoading: false });
   };
 
   const updateUser = (user: User) => {
-    localStorage.setItem("user", JSON.stringify(user));
-    setAuthState({
-      user,
-      isAuthenticated: true,
-      isLoading: false,
-    });
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    setAuthState({ user, isAuthenticated: true, isLoading: false });
   };
 
   return (
     <AuthContext.Provider
-      value={{
-        ...authState,
-        login,
-        register,
-        logout,
-        updateUser,
-      }}
+      value={{ ...authState, setSession, logout, updateUser }}
     >
       {children}
     </AuthContext.Provider>

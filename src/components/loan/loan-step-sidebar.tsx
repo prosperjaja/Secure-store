@@ -1,34 +1,38 @@
 "use client";
 
 import clsx from "clsx";
+import { useLoan } from "./loan-context";
 
-interface LoanStepSidebarProps {
-  currentStep: number;
-}
+const steps = [
+  {
+    number: 1,
+    title: "Choose Financier",
+    subtitle: "Select your preferred lender",
+  },
+  {
+    number: 2,
+    title: "Select receipt",
+    subtitle: "Choose a collateral receipt",
+  },
+  {
+    number: 3,
+    title: "Specify amount",
+    subtitle: "Enter pledge quantity",
+  },
+  {
+    number: 4,
+    title: "Review & Confirm",
+    subtitle: "Finalize your pledge",
+  },
+  {
+    number: 5,
+    title: "Done",
+    subtitle: "Application submitted",
+  },
+] as const;
 
-export const LoanStepSidebar = ({ currentStep }: LoanStepSidebarProps) => {
-  const steps = [
-    {
-      number: 1,
-      title: "Choose Financier",
-      subtitle: "Select your preferred lender",
-    },
-    {
-      number: 2,
-      title: "Select receipt",
-      subtitle: "Choose collateral receipts",
-    },
-    {
-      number: 3,
-      title: "Specify Amounts",
-      subtitle: "Enter pledge quantities",
-    },
-    {
-      number: 4,
-      title: "Review & Confirm",
-      subtitle: "Finalize your pledge",
-    },
-  ];
+export const LoanStepSidebar = () => {
+  const { currentStep } = useLoan();
 
   return (
     <aside className="w-[280px] bg-white border-r border-[#E5E7EB] flex flex-col p-6 gap-8">

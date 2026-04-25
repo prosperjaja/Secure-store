@@ -1,54 +1,191 @@
 "use client";
 
-import { ArrowDown2, InfoCircle } from "iconsax-reactjs";
+import { useEffect, useMemo } from "react";
+import { useForm, yupResolver } from "@mantine/form";
+import { Select, Skeleton, Textarea, TextInput } from "@mantine/core";
+import { DateInput } from "@mantine/dates";
+import { ArrowDown2, Calendar, InfoCircle } from "iconsax-reactjs";
+import * as yup from "yup";
+
 import { Button } from "../ui/mantine/button";
-import { Select, TextInput, Textarea } from "@mantine/core";
-import { useState } from "react";
+import { useEligibleReceipts } from "../../hooks/withdrawals/use-eligible-receipts";
+import { useWithdrawalPrefill } from "../../hooks/withdrawals/use-withdrawal-prefill";
+import { useCalculateWithdrawal } from "../../hooks/withdrawals/use-calculate-withdrawal";
+import { useWithdrawal } from "./withdrawal-context";
+import { EmptyState } from "../shared/empty-state";
+import { formatUnit } from "./fee-utils";
 
-interface Step1Props {
-  onNext: () => void;
-}
+type FormValues = {
+  receiptId: string;
+  reason: string;
+  quantity: number | "";
+  plannedDate: string | null;
+};
 
-export const Step1SelectCommodity = ({ onNext }: Step1Props) => {
-  const [augmentingReceipt] = useState<boolean>(false);
+const todayIsoDate = () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const schema = yup.object({
+  receiptId: yup.string().required("Please select a receipt"),
+  reason: yup
+    .string()
+    .trim()
+    .min(3, "Tell us why you're withdrawing")
+    .required("Reason is required"),
+  quantity: yup
+    .number()
+    .typeError("Enter a numeric quantity")
+    .positive("Quantity must be greater than zero")
+    .required("Quantity is required"),
+  plannedDate: yup
+    .string()
+    .required("Pick a planned withdrawal date")
+    .test(
+      "is-today-or-later",
+      "Date must be today or later",
+      (value) => !!value && value >= todayIsoDate()
+    ),
+});
+
+export const Step1SelectCommodity = () => {
+  const {
+    form: saved,
+    setForm,
+    setPrefill,
+    setSelectedReceipt,
+    setCalculation,
+    next,
+  } = useWithdrawal();
+
+  const eligible = useEligibleReceipts();
+  const receipts = eligible.data ?? [];
+
+  const form = useForm<FormValues>({
+    initialValues: {
+      receiptId: saved.receiptId ?? "",
+      reason: saved.reason ?? "",
+      quantity: saved.quantity,
+      plannedDate: saved.plannedDate,
+    },
+    validate: yupResolver(schema),
+    validateInputOnBlur: true,
+  });
+
+  const prefill = useWithdrawalPrefill(form.values.receiptId || null);
+
+  // Push prefill up to context so other steps can read it without refetching.
+  useEffect(() => {
+    setPrefill(prefill.data ?? null);
+  }, [prefill.data, setPrefill]);
+
+  // Keep the full eligible-receipt record alongside the prefill so later steps
+  // can read the unit (prefill doesn't include it).
+  useEffect(() => {
+    const picked =
+      receipts.find((r) => r.id === form.values.receiptId) ?? null;
+    setSelectedReceipt(picked);
+  }, [form.values.receiptId, receipts, setSelectedReceipt]);
+
+  const calculate = useCalculateWithdrawal();
+
+  const receiptOptions = useMemo(
+    () =>
+      receipts.map((r) => ({
+        value: r.id,
+        label: `${r.receiptNumber} — ${r.commodity ?? "Unknown commodity"}`,
+      })),
+    [receipts]
+  );
+
+  const prefillData = prefill.data;
+  const details = prefillData?.receiptDetails;
+  const pickedReceipt =
+    receipts.find((r) => r.id === form.values.receiptId) ?? null;
+  const unit = pickedReceipt?.unit;
+  const unitLabel = formatUnit(unit);
+
+  const onSubmit = async (values: FormValues) => {
+    if (values.quantity === "" || !values.plannedDate) return;
+
+    const quantityNum = Number(values.quantity);
+    const available = prefillData?.maxQuantity;
+    if (typeof available === "number" && quantityNum > available) {
+      form.setFieldError(
+        "quantity",
+        `Cannot withdraw more than available (${available}${
+          unitLabel ? ` ${unitLabel}` : ""
+        })`
+      );
+      return;
+    }
+
+    const calculation = await calculate.mutateAsync({
+      receiptId: values.receiptId,
+      quantity: quantityNum,
+    });
+
+    setCalculation(calculation);
+    setForm({
+      receiptId: values.receiptId,
+      reason: values.reason,
+      quantity: values.quantity,
+      plannedDate: values.plannedDate,
+    });
+    next();
+  };
+
+  if (eligible.isLoading) {
+    return (
+      <div className="flex flex-col gap-4 max-w-[720px]">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} height={56} radius="md" />
+        ))}
+      </div>
+    );
+  }
+
+  if (!eligible.isLoading && receipts.length === 0) {
+    return (
+      <EmptyState
+        title="No receipts are eligible for withdrawal"
+        description="Only active warehouse receipts with an available balance can be withdrawn. New deposits will show up here automatically."
+      />
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 max-w-[720px]">
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold text-[#101828]">
           Select commodity for withdrawal
         </h2>
       </div>
 
-      <form className="flex flex-col gap-4">
-        {/* Select Receipt */}
+      <form
+        onSubmit={form.onSubmit(onSubmit)}
+        className="flex flex-col gap-4"
+      >
         <Select
-          data={["WR-2023-030", "WR-2023-031", "WR-2023-032"]}
+          data={receiptOptions}
           rightSection={<ArrowDown2 size={16} color="#667085" />}
           placeholder="Select a receipt for withdrawal"
           label="Select receipt"
+          searchable
           classNames={{
             label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
             input: "!h-11 !text-sm !border-[#D0D5DD]",
             dropdown: "!text-[#475467]",
           }}
+          {...form.getInputProps("receiptId")}
         />
-        {augmentingReceipt && (
-          <Select
-            label={<p>Select Augmenting Receipt</p>}
-            data={["Add receipt to complete your withdrawal"]}
-            rightSection={<ArrowDown2 size={16} color="#667085" />}
-            placeholder="Add receipt to complete your withdrawal"
-            classNames={{
-              label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
-              input: "!h-11 !text-sm !border-[#D0D5DD] !text-[#F04438]",
-            }}
-          />
-        )}
 
-        {/* Reason for Withdrawal */}
         <Textarea
-          placeholder="E.g Reason for withdrawal"
+          placeholder="E.g For onward sale to off-taker"
           label="Reason for withdrawal"
           autosize
           minRows={3}
@@ -56,65 +193,109 @@ export const Step1SelectCommodity = ({ onNext }: Step1Props) => {
             label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
             input: "!text-sm !border-[#D0D5DD]",
           }}
+          {...form.getInputProps("reason")}
         />
 
-        {/* Form Row 1 */}
         <div className="grid grid-cols-2 gap-4">
           <TextInput
-            placeholder="E.g Maize"
+            readOnly
+            placeholder={prefill.isFetching ? "Loading…" : "E.g Maize"}
             label="Commodity"
+            value={details?.commodity ?? pickedReceipt?.commodity ?? ""}
             classNames={{
               label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
-              input: "!h-11 !text-sm !border-[#D0D5DD]",
+              input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",
             }}
           />
           <TextInput
-            placeholder="E.g 0.2 metric tons"
-            label="Available Quantity (Metric tonn)"
+            readOnly
+            placeholder={prefill.isFetching ? "Loading…" : "E.g 500"}
+            label={`Available quantity${unitLabel ? ` (${unitLabel})` : ""}`}
+            value={
+              prefillData
+                ? `${prefillData.maxQuantity}${unitLabel ? ` ${unitLabel}` : ""}`
+                : ""
+            }
             classNames={{
               label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
-              input: "!h-11 !text-sm !border-[#D0D5DD]",
+              input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",
             }}
           />
         </div>
 
-        {/* Form Row 2 */}
         <div className="grid grid-cols-2 gap-4">
           <TextInput
+            type="number"
+            min={0}
+            step="any"
             placeholder="Enter withdrawal quantity"
-            label="Withdrawal Quantity (Metric tons)"
+            label={`Withdrawal quantity${unitLabel ? ` (${unitLabel})` : ""}`}
             classNames={{
               label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
               input: "!h-11 !text-sm !border-[#D0D5DD]",
             }}
-          />
-          <Select
-            data={["All status", "Active", "Pledged"]}
-            rightSection={<ArrowDown2 size={16} color="#667085" />}
-            placeholder="All status"
-            label="Warehouse"
-            defaultValue="All status"
-            classNames={{
-              label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
-              input: "!h-11 !text-sm !border-[#D0D5DD]",
+            {...form.getInputProps("quantity")}
+            onChange={(e) => {
+              const raw = e.currentTarget.value;
+              form.setFieldValue(
+                "quantity",
+                raw === "" ? "" : (Number(raw) as number)
+              );
             }}
           />
-        </div>
-
-        {/* Form Row 3 */}
-        <div className="grid grid-cols-2 gap-4">
           <TextInput
-            placeholder="DD/MM/YYYY"
-            label="Planned withdrawal date"
-            type="date"
+            readOnly
+            label="Warehouse"
+            placeholder={prefill.isFetching ? "Loading…" : "—"}
+            value={
+              details?.warehouseLocation ?? pickedReceipt?.warehouse ?? ""
+            }
             classNames={{
               label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
-              input: "!h-11 !text-sm !border-[#D0D5DD] ",
+              input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",
             }}
           />
         </div>
 
-        {/* Important Information */}
+        <div className="grid grid-cols-2 gap-4">
+          <DateInput
+            label="Planned withdrawal date"
+            placeholder="DD/MM/YYYY"
+            minDate={todayIsoDate()}
+            valueFormat="DD/MM/YYYY"
+            clearable
+            firstDayOfWeek={1}
+            size="md"
+            popoverProps={{
+              withinPortal: true,
+              shadow: "lg",
+              radius: "md",
+              position: "bottom-start",
+              offset: 6,
+              transitionProps: { transition: "pop", duration: 120 },
+            }}
+            leftSection={<Calendar size={16} color="#667085" />}
+            classNames={{
+              label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
+              input: "!h-11 !text-sm !border-[#D0D5DD]",
+              day: "!w-9 !h-9 !text-sm !text-[#101828] !rounded-md data-[weekend]:!text-[#101828] hover:!bg-[#F4F3FF] data-[selected]:!bg-[#4F46E5] data-[selected]:!text-white data-[selected]:!font-semibold data-[outside]:!text-[#D0D5DD] data-[disabled]:!text-[#D0D5DD]",
+              weekday: "!text-[11px] !font-semibold !text-[#667085] !uppercase !tracking-wider",
+              calendarHeader: "!mb-3 !max-w-none",
+              calendarHeaderControl:
+                "hover:!bg-[#F4F3FF] !rounded-md !text-[#344054]",
+              calendarHeaderLevel:
+                "!text-sm !font-semibold !text-[#101828] hover:!bg-[#F4F3FF] !rounded-md",
+              monthsListCell: "!text-sm !text-[#101828]",
+              yearsListCell: "!text-sm !text-[#101828]",
+            }}
+            styles={{
+              calendarHeader: { maxWidth: "100%" },
+              day: { fontWeight: 500 },
+            }}
+            {...form.getInputProps("plannedDate")}
+          />
+        </div>
+
         <div className="bg-[#FEF6EE] border border-[#FDB022] rounded-lg p-4 flex items-start gap-3">
           <InfoCircle
             size={20}
@@ -123,18 +304,22 @@ export const Step1SelectCommodity = ({ onNext }: Step1Props) => {
           />
           <div className="flex flex-col gap-1">
             <h4 className="text-sm font-semibold text-[#B54708]">
-              Storage fee is calculated based on the duration your commodities
-              have been stores. Fees will continue to accrue if withdrawal is
-              not completed within 48 hours of approval
+              Storage fees keep accruing
             </h4>
+            <p className="text-xs text-[#93370D]">
+              Fees are calculated based on the duration your commodities have
+              been stored and will continue to accrue if withdrawal is not
+              completed within 48 hours of approval.
+            </p>
           </div>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex items-center justify-end">
           <Button
+            type="submit"
             variant="primary"
-            onClick={onNext}
+            loading={calculate.isPending}
+            disabled={prefill.isFetching || !form.values.receiptId}
             classNames={{
               root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
             }}

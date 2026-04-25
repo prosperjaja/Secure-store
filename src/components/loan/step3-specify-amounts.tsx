@@ -1,185 +1,218 @@
 "use client";
 
+import { useState } from "react";
+import { Textarea } from "@mantine/core";
+import { InfoCircle, Trash } from "iconsax-reactjs";
+
 import { Button } from "../ui/mantine/button";
 import { TextInput } from "../ui/mantine/TextInput";
-import { useState } from "react";
-import { Receipt } from "./step2-select-receipts";
+import { useLoan } from "./loan-context";
+import { loanRoutes } from "../../api";
+import { formatUnit } from "../request-withdrawal/fee-utils";
+import { EmptyState } from "../shared/empty-state";
+import { notifyError } from "../../lib/notifications";
+import { LoanCalculation } from "../../api/types/loans";
 
-export interface ReceiptWithAmount extends Receipt {
-  pledgeAmount?: string;
-}
+export const Step3SpecifyAmounts = () => {
+  const {
+    financier,
+    pledges,
+    updateAmount,
+    removePledge,
+    notes,
+    setNotes,
+    setCalculations,
+    next,
+    back,
+    goToStep,
+  } = useLoan();
 
-interface Step3Props {
-  onNext: (receiptsWithAmounts: ReceiptWithAmount[]) => void;
-  onBack: () => void;
-  selectedReceipts: Receipt[];
-  receiptsWithAmounts?: ReceiptWithAmount[];
-}
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
 
-export const Step3SpecifyAmounts = ({
-  onNext,
-  onBack,
-  selectedReceipts,
-  receiptsWithAmounts: initialAmounts = [],
-}: Step3Props) => {
-  // Initialize pledge amounts from previous state or empty
-  const [pledgeAmounts, setPledgeAmounts] = useState<Record<string, string>>(
-    () => {
-      const initial: Record<string, string> = {};
-      initialAmounts.forEach((receipt) => {
-        if (receipt.pledgeAmount) {
-          initial[receipt.id] = receipt.pledgeAmount;
-        }
-      });
-      return initial;
-    }
-  );
-
-  const handleAmountChange = (receiptId: string, value: string) => {
-    // Only allow numbers
-    const numericValue = value.replace(/[^0-9]/g, "");
-    setPledgeAmounts((prev) => ({
-      ...prev,
-      [receiptId]: numericValue,
-    }));
-  };
-
-  const getMaxQuantity = (quantityStr: string): number => {
-    // Extract the numeric value from strings like "100 (MT)" or "200 (Bags)"
-    const match = quantityStr.match(/(\d+)/);
-    return match ? parseInt(match[1], 10) : 0;
-  };
-
-  const isValidAmount = (receiptId: string, quantityStr: string): boolean => {
-    const amount = pledgeAmounts[receiptId];
-    if (!amount || amount === "0") return false;
-    const numAmount = parseInt(amount, 10);
-    const maxAmount = getMaxQuantity(quantityStr);
-    return numAmount > 0 && numAmount <= maxAmount;
-  };
-
-  const allAmountsValid = selectedReceipts.every((receipt) =>
-    isValidAmount(receipt.id, receipt.quantity)
-  );
-
-  const handleNext = () => {
-    const receiptsWithAmounts: ReceiptWithAmount[] = selectedReceipts.map(
-      (receipt) => ({
-        ...receipt,
-        pledgeAmount: pledgeAmounts[receipt.id] || "0",
-      })
+  if (!financier || pledges.length === 0) {
+    return (
+      <div className="flex flex-col gap-4 max-w-[720px]">
+        <EmptyState
+          title="Missing selections"
+          description="Pick a financier and at least one receipt to continue."
+        />
+        <div>
+          <Button
+            variant="primary"
+            onClick={() => goToStep(1)}
+            classNames={{
+              root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+            }}
+          >
+            Start over
+          </Button>
+        </div>
+      </div>
     );
-    onNext(receiptsWithAmounts);
+  }
+
+  const validate = () => {
+    const nextErrors: Record<string, string> = {};
+    pledges.forEach(({ receipt, amount }) => {
+      const n = typeof amount === "number" ? amount : Number(amount);
+      if (amount === "" || Number.isNaN(n) || n <= 0) {
+        nextErrors[receipt.id] = "Enter an amount greater than zero.";
+      } else if (n > receipt.availableQuantity) {
+        nextErrors[receipt.id] = `Max: ${receipt.availableQuantity}${
+          receipt.unit ? ` ${formatUnit(receipt.unit)}` : ""
+        }`;
+      }
+    });
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
   };
 
-  const getUnit = (quantityStr: string): string => {
-    // Extract the unit from strings like "100 (MT)" or "200 (Bags)"
-    const match = quantityStr.match(/\(([^)]+)\)/);
-    return match ? match[1] : "";
+  const handleContinue = async () => {
+    if (!validate()) return;
+    setSubmitting(true);
+    try {
+      const results = await Promise.all(
+        pledges.map(async ({ receipt, amount }) => {
+          const { data } = await loanRoutes.calculate({
+            receiptId: receipt.id,
+            amount: Number(amount),
+            financierId: financier.id,
+          });
+          return [receipt.id, data.responseData] as const;
+        })
+      );
+      const map: Record<string, LoanCalculation> = {};
+      results.forEach(([id, calc]) => {
+        map[id] = calc;
+      });
+      setCalculations(map);
+      next();
+    } catch (err) {
+      notifyError(err, "Could not calculate loan terms");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-col gap-6 max-w-[920px]">
+      <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold text-[#101828]">
             Specify Pledge Amounts
           </h2>
           <p className="text-sm text-[#667085]">
-            Enter the quantity you want to pledge for each selected receipt
+            Enter the quantity you want to pledge for each selected receipt.
           </p>
         </div>
+        <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F4F3FF] text-[#4F46E5]">
+          {pledges.length}{" "}
+          {pledges.length === 1 ? "receipt" : "receipts"} selected
+        </span>
       </div>
 
-      {/* Receipts with Input Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {selectedReceipts.map((receipt) => {
-          const maxQuantity = getMaxQuantity(receipt.quantity);
-          const unit = getUnit(receipt.quantity);
-          const currentAmount = pledgeAmounts[receipt.id] || "";
-          const isValid = isValidAmount(receipt.id, receipt.quantity);
-          const hasError =
-            currentAmount !== "" && !isValid;
+        {pledges.map(({ receipt, amount }) => {
+          const unit = formatUnit(receipt.unit);
+          const error = errors[receipt.id];
+          const numericAmount =
+            typeof amount === "number" ? amount : Number(amount);
+          const valid =
+            amount !== "" &&
+            !Number.isNaN(numericAmount) &&
+            numericAmount > 0 &&
+            numericAmount <= receipt.availableQuantity;
 
           return (
             <div
               key={receipt.id}
               className="border-2 border-[#E5E7EB] rounded-xl p-5 flex flex-col gap-4 bg-white"
             >
-              {/* Receipt Header */}
               <div className="flex items-start justify-between">
                 <div className="flex flex-col gap-1">
                   <span className="text-sm font-semibold text-[#101828]">
-                    Receipt ID: {receipt.id}
+                    Receipt ID: {receipt.receiptNumber}
                   </span>
                   <span className="px-2.5 py-1 w-fit rounded-full text-xs font-medium bg-[#ECFDF3] text-[#12B76A]">
-                    {receipt.status}
+                    Eligible
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => removePledge(receipt.id)}
+                  className="p-1.5 text-[#667085] hover:text-[#d92d20] hover:bg-[#FEF3F2] rounded-md transition-colors"
+                  aria-label="Remove pledge"
+                  title="Remove"
+                >
+                  <Trash size={16} />
+                </button>
               </div>
 
-              {/* Commodity Info */}
               <div className="flex flex-col gap-2 pt-3 border-t border-dashed border-[#E5E7EB]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-[#667085]">Commodity</span>
                   <span className="text-xs font-medium text-[#101828]">
-                    {receipt.commodity}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#667085]">Grade</span>
-                  <span className="text-xs font-medium text-[#101828]">
-                    {receipt.grade}
+                    {receipt.commodity ?? "—"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-[#667085]">
-                    Available Quantity
+                    Available quantity
                   </span>
                   <span className="text-xs font-medium text-[#101828]">
-                    {receipt.quantity}
+                    {receipt.availableQuantity.toLocaleString()}
+                    {unit ? ` ${unit}` : ""}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#667085]">Warehouse</span>
-                  <span className="text-xs font-medium text-[#101828]">
-                    {receipt.storageInfo}
-                  </span>
-                </div>
+                {receipt.grade && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-[#667085]">Grade</span>
+                    <span className="text-xs font-medium text-[#101828]">
+                      {receipt.grade}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* Amount Input */}
               <div className="flex flex-col gap-2 pt-3 border-t border-[#E5E7EB]">
                 <label className="text-sm font-medium text-[#344054]">
-                  Pledge Amount ({unit})
+                  Pledge amount{unit ? ` (${unit})` : ""}
                 </label>
                 <TextInput
+                  type="number"
+                  min={0}
+                  step="any"
                   variant="default"
-                  placeholder={`Enter amount (Max: ${maxQuantity})`}
-                  value={currentAmount}
-                  onChange={(e) =>
-                    handleAmountChange(receipt.id, e.target.value)
-                  }
+                  placeholder={`Enter amount (Max: ${receipt.availableQuantity})`}
+                  value={amount === "" ? "" : String(amount)}
+                  onChange={(e) => {
+                    const raw = e.currentTarget.value;
+                    updateAmount(receipt.id, raw === "" ? "" : Number(raw));
+                    if (errors[receipt.id]) {
+                      setErrors((prev) => {
+                        const copy = { ...prev };
+                        delete copy[receipt.id];
+                        return copy;
+                      });
+                    }
+                  }}
                   classNames={{
                     input: `!h-10 !text-sm ${
-                      hasError ? "!border-red-500" : ""
+                      error ? "!border-red-500" : ""
                     }`,
                   }}
                   rightSection={
-                    <span className="text-xs text-[#667085] font-medium">
-                      {unit}
-                    </span>
+                    unit ? (
+                      <span className="text-xs text-[#667085] font-medium">
+                        {unit}
+                      </span>
+                    ) : undefined
                   }
                 />
-                {hasError && (
-                  <span className="text-xs text-red-500">
-                    Please enter a valid amount between 1 and {maxQuantity}
-                  </span>
-                )}
-                {isValid && (
-                  <span className="text-xs text-[#12B76A]">
-                    Valid pledge amount
-                  </span>
+                {error && <span className="text-xs text-red-500">{error}</span>}
+                {valid && !error && (
+                  <span className="text-xs text-[#12B76A]">Looks good.</span>
                 )}
               </div>
             </div>
@@ -187,41 +220,62 @@ export const Step3SpecifyAmounts = ({
         })}
       </div>
 
-      {/* Summary Info */}
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex flex-col gap-3">
+        <label
+          className="text-sm font-medium text-[#344054]"
+          htmlFor="pledge-notes"
+        >
+          Notes <span className="text-xs text-[#98A2B3]">(optional)</span>
+        </label>
+        <Textarea
+          id="pledge-notes"
+          placeholder="Anything the financier should know about this pledge?"
+          autosize
+          minRows={3}
+          value={notes}
+          onChange={(e) => setNotes(e.currentTarget.value)}
+          classNames={{ input: "!text-sm !border-[#D0D5DD]" }}
+        />
+        <p className="text-xs text-[#667085]">
+          The same note will be attached to every pledge you submit.
+        </p>
+      </div>
+
       <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl p-4 flex items-start gap-3">
-        <div className="flex flex-col gap-1">
-          <h4 className="text-sm font-semibold text-[#101828]">
-            {selectedReceipts.length}{" "}
-            {selectedReceipts.length === 1 ? "Receipt" : "Receipts"} Selected
-          </h4>
-          <p className="text-xs text-[#667085]">
-            Please specify the pledge amount for each receipt. You can pledge
-            up to the total available quantity.
-          </p>
-        </div>
+        <InfoCircle size={20} color="#667085" className="mt-0.5 flex-shrink-0" />
+        <p className="text-xs text-[#667085]">
+          We&apos;ll calculate monthly payment and total interest for each
+          pledge using{" "}
+          <span className="font-semibold text-[#101828]">{financier.name}</span>
+          &apos;s rate of{" "}
+          <span className="font-semibold text-[#101828]">
+            {financier.interestRate}% p.a
+          </span>{" "}
+          before you confirm.
+        </p>
       </div>
 
       <div className="flex items-center justify-between">
         <Button
           variant="outline"
-          onClick={onBack}
-          classNames={{
-            root: "!rounded-lg !border-[#D0D5DD] !px-6",
-          }}
+          onClick={back}
+          disabled={submitting}
+          classNames={{ root: "!rounded-lg !border-[#D0D5DD] !px-6" }}
         >
           Back
         </Button>
         <Button
           variant="primary"
-          disabled={!allAmountsValid}
-          onClick={handleNext}
+          loading={submitting}
+          onClick={handleContinue}
           classNames={{
             root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
           }}
         >
-          Continue to Review
+          Continue to review
         </Button>
       </div>
     </div>
   );
 };
+

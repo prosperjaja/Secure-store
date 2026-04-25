@@ -1,170 +1,186 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import clsx from "clsx";
+import { Skeleton } from "@mantine/core";
+import { ArrowLeft2, ArrowRight2 } from "iconsax-reactjs";
 import { FirstCard, FourthCard, SecondCard, ThirdCard } from "../shared/icons";
-import { IoIosTrendingDown, IoIosTrendingUp } from "react-icons/io";
-import { ArrowRight2, ArrowLeft2 } from "iconsax-reactjs";
+import { useDashboardSummary } from "../../hooks/dashboard/use-dashboard-summary";
+import { DashboardSummary } from "../../api/types/dashboard";
 
-const cardsData = [
+type VolumeUnit = { label: string; short: string };
+
+// Backend returns `totalVolume` as a single aggregate; we treat it as the
+// base unit (Kilograms) and derive the other two on the client. The L
+// conversion is a 1:1 approximation (water density) — swap in a per
+// commodity density if/when the backend enriches the payload.
+const VOLUME_UNITS: VolumeUnit[] = [
+  { label: "Kilograms", short: "kg" },
+  { label: "Metric Tonnes", short: "MT" },
+  { label: "Liters", short: "L" },
+];
+
+const convertFromKg = (kg: number, short: VolumeUnit["short"]): number => {
+  switch (short) {
+    case "MT":
+      return kg / 1000;
+    case "L":
+      return kg;
+    case "kg":
+    default:
+      return kg;
+  }
+};
+
+const formatAmount = (n: number) =>
+  new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: 2,
+  }).format(n);
+
+type CardConfig = {
+  title: string;
+  getValue: (s: DashboardSummary) => number;
+  description: string;
+  icon: React.ReactNode;
+  suffix?: string;
+  isVolume?: boolean;
+};
+
+const cards: CardConfig[] = [
   {
     title: "Total Volume Held",
-    percentage: "10",
-    value: [
-      { unit: "Metric Tonnes", amount: "9800" },
-      { unit: "Liters", amount: "12500" },
-      { unit: "Kilograms", amount: "9800000" },
-    ],
-    description: `+${10}% from the last month`,
+    getValue: (s) => s.totalVolume ?? 0,
+    description: "Aggregated volume across all active receipts",
     icon: <FirstCard />,
+    isVolume: true,
   },
   {
-    title: "Total Available",
-    percentage: "5",
-    value: [
-      { unit: "Metric Tonnes", amount: "5" },
-      { unit: "Liters", amount: "8" },
-      { unit: "Kilograms", amount: "5000" },
-    ],
-    description: `+${1} new receipt in July`,
+    title: "Active Receipts",
+    getValue: (s) => s.activeReceipts ?? 0,
+    description: "Receipts currently available to act on",
     icon: <SecondCard />,
   },
   {
-    title: "Total Pledged",
-    percentage: "-2",
-    value: [
-      { unit: "Metric Tonnes", amount: "1" },
-      { unit: "Liters", amount: "3" },
-      { unit: "Kilograms", amount: "1000" },
-    ],
-    description: `2 less from last month`,
+    title: "Total Value",
+    getValue: (s) => s.totalValue ?? 0,
+    description: "Estimated commodity value",
     icon: <ThirdCard />,
+    suffix: "NGN",
   },
   {
-    title: "Total Traded",
-    percentage: "12",
-    value: [
-      { unit: "Metric Tonnes", amount: "2" },
-      { unit: "Liters", amount: "5" },
-      { unit: "Kilograms", amount: "2000" },
-    ],
-    description: `+${12}% from the last month`,
+    title: "Total Pledged",
+    getValue: () => 0,
+    description: "Collateralised against active loans",
     icon: <FourthCard />,
   },
 ];
 
 export const ClientDashboardCards = () => {
-  const [currentUnitIndex, setCurrentUnitIndex] = useState(0);
+  const { data, isLoading } = useDashboardSummary();
+  const [unitIndex, setUnitIndex] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
 
-  const handleNext = () => {
+  const rotateUnit = (direction: 1 | -1) => {
     setIsTransitioning(true);
-    setTimeout(() => {
-      setCurrentUnitIndex((prev) => (prev + 1) % cardsData[0].value.length);
-      setIsTransitioning(false);
-    }, 150);
-  };
-
-  const handlePrevious = () => {
-    setIsTransitioning(true);
-    setTimeout(() => {
-      setCurrentUnitIndex(
-        (prev) =>
-          (prev - 1 + cardsData[0].value.length) % cardsData[0].value.length
+    window.setTimeout(() => {
+      setUnitIndex(
+        (prev) => (prev + direction + VOLUME_UNITS.length) % VOLUME_UNITS.length
       );
       setIsTransitioning(false);
     }, 150);
   };
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      handleNext();
-    }, 10000);
-
-    return () => clearInterval(interval);
+    const id = window.setInterval(() => rotateUnit(1), 10_000);
+    return () => window.clearInterval(id);
   }, []);
 
+  const unit = VOLUME_UNITS[unitIndex];
+
+  const renderValue = (card: CardConfig) => {
+    const raw = data ? card.getValue(data) : 0;
+    if (card.isVolume) {
+      return formatAmount(convertFromKg(raw, unit.short));
+    }
+    return formatAmount(raw);
+  };
+
   return (
-    <div className="w-full flex items-center gap-4 overflow-x-scroll">
-      {cardsData?.map((card, idx) => (
+    <div className="w-full flex items-center gap-4 overflow-x-auto">
+      {cards.map((card, idx) => (
         <div
           key={idx}
           className={clsx(
-            "p-4 rounded-lg flex flex-col gap-1 flex-1 min-w-[200px] bg-white border border-gray-200 transition-all duration-300",
-            idx === 0 && "relative group"
+            "p-4 rounded-lg flex flex-col gap-2 flex-1 min-w-[200px] bg-white border border-gray-200 transition-all duration-300",
+            card.isVolume && "relative group"
           )}
         >
-          {/* Left navigation button - absolutely positioned, shows on hover */}
-          {idx === 0 && (
-            <button
-              onClick={handlePrevious}
-              className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 bg-white hover:bg-gray-100 rounded-full cursor-pointer transition-all duration-200 shadow-md opacity-0 group-hover:opacity-100 z-50"
-              aria-label="Previous unit"
-            >
-              <ArrowLeft2 size={16} color="#667085" />
-            </button>
-          )}
-
-          {/* Right navigation button - absolutely positioned, shows on hover */}
-          {idx === 0 && (
-            <button
-              onClick={handleNext}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-white hover:bg-gray-100 rounded-full cursor-pointer transition-all duration-200 shadow-md opacity-0 group-hover:opacity-100 z-50"
-              aria-label="Next unit"
-            >
-              <ArrowRight2 size={16} color="#667085" />
-            </button>
+          {card.isVolume && (
+            <>
+              <button
+                type="button"
+                onClick={() => rotateUnit(-1)}
+                className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 bg-white hover:bg-gray-100 rounded-full cursor-pointer transition-all duration-200 shadow-md opacity-0 group-hover:opacity-100 z-50"
+                aria-label="Previous unit"
+              >
+                <ArrowLeft2 size={16} color="#667085" />
+              </button>
+              <button
+                type="button"
+                onClick={() => rotateUnit(1)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-white hover:bg-gray-100 rounded-full cursor-pointer transition-all duration-200 shadow-md opacity-0 group-hover:opacity-100 z-50"
+                aria-label="Next unit"
+              >
+                <ArrowRight2 size={16} color="#667085" />
+              </button>
+            </>
           )}
 
           <div className="flex items-center gap-4 justify-between">
             <div className="flex items-center gap-2">{card.icon}</div>
-            <span
-              className={clsx(
-                card.percentage?.includes("-")
-                  ? "bg-[#fde8e8] text-[#d92d20]"
-                  : "bg-[#dcfce6] text-[#509e6d]",
-                "rounded-2xl w-fit py-1 px-2 flex items-center justify-center text-xs gap-1.5"
-              )}
-            >
-              {card.percentage?.includes("-") ? (
-                <IoIosTrendingDown size={12} color="#d92d20" />
-              ) : (
-                <IoIosTrendingUp size={12} color="#509e6d" />
-              )}
-              {card.percentage}
-            </span>
           </div>
-          <h3
-            className={clsx(
-              "text-2xl font-bold text-[#0E1C43] transition-opacity duration-300",
-              isTransitioning ? "opacity-0" : "opacity-100"
-            )}
-          >
-            {card.value[currentUnitIndex].amount}
-          </h3>
-          <p className="text-sm text-[#0E1C43] font-medium">{card.title}</p>
-          <div className="flex items-center justify-between">
-            <p
-              className={clsx(
-                "text-[10px] font-medium",
-                card.percentage?.includes("-")
-                  ? "text-[#d92d20]"
-                  : "text-[#509e6d]"
-              )}
-            >
-              {card.description}
-            </p>
-            {idx === 0 && (
-              <p
+
+          {isLoading ? (
+            <>
+              <Skeleton height={28} width="60%" radius="sm" />
+              <Skeleton height={14} width="40%" radius="sm" mt={4} />
+              <Skeleton height={10} width="70%" radius="sm" mt={4} />
+            </>
+          ) : (
+            <>
+              <h3
                 className={clsx(
-                  "text-[10px] font-medium text-[#667085] transition-opacity duration-300",
-                  isTransitioning ? "opacity-0" : "opacity-100"
+                  "text-2xl font-bold text-[#0E1C43] transition-opacity duration-300",
+                  isTransitioning && card.isVolume
+                    ? "opacity-0"
+                    : "opacity-100"
                 )}
               >
-                {card.value[currentUnitIndex].unit}
-              </p>
-            )}
-          </div>
+                {renderValue(card)}
+                {card.suffix ? (
+                  <span className="text-sm font-medium text-[#667085] ml-1">
+                    {card.suffix}
+                  </span>
+                ) : null}
+              </h3>
+              <p className="text-sm text-[#0E1C43] font-medium">{card.title}</p>
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] font-medium text-[#667085]">
+                  {card.description}
+                </p>
+                {card.isVolume && (
+                  <p
+                    className={clsx(
+                      "text-[10px] font-medium text-[#667085] transition-opacity duration-300",
+                      isTransitioning ? "opacity-0" : "opacity-100"
+                    )}
+                  >
+                    {unit.label}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </div>
       ))}
     </div>

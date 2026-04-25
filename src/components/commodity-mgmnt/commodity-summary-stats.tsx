@@ -1,67 +1,73 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "iconsax-reactjs";
+import { Skeleton } from "@mantine/core";
+import { useCommodityOverview } from "../../hooks/commodities/use-commodity-overview";
+import { formatUnit } from "../request-withdrawal/fee-utils";
 
 interface CommoditySummaryStatsProps {
-  commodity: string;
+  commodityId: string | null;
+  fallbackUnit?: string;
 }
 
-export const CommoditySummaryStats = ({
-  commodity,
-}: CommoditySummaryStatsProps) => {
-  // Mock data - in real app, this would come from props or API based on selected commodity
-  const stats = [
-    {
-      icon: "📦",
-      bgColor: "bg-[#EFF8FF]",
-      iconBgColor: "bg-[#B2DDFF]",
-      value: "9800",
-      label: "Total Volume Held",
-      subtext: "+18% from the last month",
-      change: 10,
-      isPositive: true,
-      changeColor: "text-[#12B76A]",
-      changeBg: "bg-[#ECFDF3]",
-    },
-    {
-      icon: "📄",
-      bgColor: "bg-[#F0FDF4]",
-      iconBgColor: "bg-[#86EFAC]",
-      value: "5",
-      label: "Active Receipts",
-      subtext: "+1 new receipt in July",
-      change: 5,
-      isPositive: true,
-      changeColor: "text-[#12B76A]",
-      changeBg: "bg-[#ECFDF3]",
-    },
-    {
-      icon: "🔒",
-      bgColor: "bg-[#FEF2F2]",
-      iconBgColor: "bg-[#FECACA]",
-      value: "1",
-      label: "Pledged Receipts",
-      subtext: "2 less from last month",
-      change: 2,
-      isPositive: false,
-      changeColor: "text-[#F04438]",
-      changeBg: "bg-[#FEF3F2]",
-    },
-    {
-      icon: "💹",
-      bgColor: "bg-[#F5F3FF]",
-      iconBgColor: "bg-[#DDD6FE]",
-      value: "2",
-      label: "Available for Trade",
-      subtext: "+12% from the last month",
-      change: 12,
-      isPositive: true,
-      changeColor: "text-[#12B76A]",
-      changeBg: "bg-[#ECFDF3]",
-    },
-  ];
+type StatCard = {
+  icon: string;
+  bgColor: string;
+  iconBgColor: string;
+  getValue: (o: {
+    totalQuantity: number;
+    availableQuantity: number;
+  }) => number;
+  label: string;
+  subtext: string;
+  withUnit?: boolean;
+};
 
-  console.log(commodity);
+const stats: StatCard[] = [
+  {
+    icon: "📦",
+    bgColor: "bg-[#EFF8FF]",
+    iconBgColor: "bg-[#B2DDFF]",
+    getValue: (o) => o.totalQuantity,
+    label: "Total Volume Held",
+    subtext: "Aggregate volume across all receipts",
+    withUnit: true,
+  },
+  {
+    icon: "💹",
+    bgColor: "bg-[#F0FDF4]",
+    iconBgColor: "bg-[#86EFAC]",
+    getValue: (o) => o.availableQuantity,
+    label: "Available",
+    subtext: "Currently free to withdraw or trade",
+    withUnit: true,
+  },
+  {
+    icon: "🔒",
+    bgColor: "bg-[#FEF2F2]",
+    iconBgColor: "bg-[#FECACA]",
+    getValue: (o) => Math.max(o.totalQuantity - o.availableQuantity, 0),
+    label: "Locked",
+    subtext: "Pledged or withdrawn against deposits",
+    withUnit: true,
+  },
+  {
+    icon: "📄",
+    bgColor: "bg-[#F5F3FF]",
+    iconBgColor: "bg-[#DDD6FE]",
+    getValue: () => 0,
+    label: "Active Receipts",
+    subtext: "Backend field pending",
+    withUnit: false,
+  },
+];
+
+export const CommoditySummaryStats = ({
+  commodityId,
+  fallbackUnit,
+}: CommoditySummaryStatsProps) => {
+  const { data, isLoading } = useCommodityOverview(commodityId);
+
+  const unitLabel = formatUnit(data?.unit ?? fallbackUnit);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -76,22 +82,24 @@ export const CommoditySummaryStats = ({
             >
               {stat.icon}
             </div>
-            <span
-              className={`${stat.changeBg} ${stat.changeColor} px-2 py-1 rounded-full text-xs font-medium flex items-center gap-1`}
-            >
-              {stat.isPositive ? (
-                <ArrowUp size={12} />
-              ) : (
-                <ArrowDown size={12} />
-              )}
-              {stat.change}
-            </span>
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className="text-2xl font-bold text-[#101828]">
-              {stat.value}
-            </span>
+            {isLoading ? (
+              <Skeleton height={28} width="55%" radius="sm" />
+            ) : (
+              <span className="text-2xl font-bold text-[#101828]">
+                {(data
+                  ? stat.getValue(data)
+                  : 0
+                ).toLocaleString()}
+                {stat.withUnit && unitLabel ? (
+                  <span className="text-sm font-medium text-[#667085] ml-1">
+                    {unitLabel}
+                  </span>
+                ) : null}
+              </span>
+            )}
             <span className="text-sm font-semibold text-[#344054]">
               {stat.label}
             </span>

@@ -1,31 +1,25 @@
 "use client";
 
 import clsx from "clsx";
+import { useWithdrawal } from "./withdrawal-context";
 
-interface WithdrawalStepSidebarProps {
-  currentStep: number;
-}
+const steps = [
+  {
+    number: 1,
+    title: "Select commodity",
+    subtitle: "Choose commodity to withdraw",
+  },
+  {
+    number: 2,
+    title: "Withdrawal summary",
+    subtitle: "Review withdrawal details",
+  },
+  { number: 3, title: "Payment", subtitle: "Complete payment" },
+  { number: 4, title: "Done", subtitle: "Confirmation" },
+] as const;
 
-export const WithdrawalStepSidebar = ({
-  currentStep,
-}: WithdrawalStepSidebarProps) => {
-  const steps = [
-    {
-      number: 1,
-      title: "Select commodity",
-      subtitle: "Choose commodity to withdraw",
-    },
-    {
-      number: 2,
-      title: "Withdrawal summary",
-      subtitle: "Review withdrawal details",
-    },
-    {
-      number: 3,
-      title: "Payment",
-      subtitle: "Complete payment",
-    },
-  ];
+export const WithdrawalStepSidebar = () => {
+  const { currentStep } = useWithdrawal();
 
   return (
     <aside className="w-[280px] bg-white border-r border-[#E5E7EB] flex flex-col p-6 gap-8">

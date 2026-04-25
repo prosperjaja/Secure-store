@@ -1,22 +1,26 @@
 "use client";
 
 import { ArrowRight, Box, Receive } from "iconsax-reactjs";
+import { Skeleton } from "@mantine/core";
 import { Button } from "../ui/mantine/button";
 import { useRouter } from "next/navigation";
-
-const systemStatus = [
-  {
-    label: "Total Deposits",
-    value: "100 MT",
-  },
-  {
-    label: "Total Withdrawals",
-    value: "100 MT",
-  },
-];
+import { useReceiptStats } from "../../hooks/receipts/use-receipt-stats";
 
 export const QuickActions = () => {
   const { push } = useRouter();
+  const { data, isLoading } = useReceiptStats();
+
+  const systemStatus = [
+    {
+      label: "Total Deposits",
+      value: data?.totalIssued ?? 0,
+    },
+    {
+      label: "Total Withdrawals",
+      value: data?.totalWithdrawn ?? 0,
+    },
+  ];
+
   return (
     <div className="flex items-center justify-between gap-3 p-4 rounded-xl bg-gradient-to-r from-[#3850d9] to-[#521ee4] w-full">
       <div className="flex flex-col gap-2">
@@ -26,7 +30,6 @@ export const QuickActions = () => {
             Manage your warehouse operations efficiently
           </p>
         </span>
-        {/* Action Buttons */}
         <div className="flex items-center gap-2 my-3">
           <Button
             variant="primary"
@@ -67,14 +70,21 @@ export const QuickActions = () => {
         </div>
       </div>
 
-      <figure className="rounded-lg bg-white/15 backdrop-blur-lg border border-white/30 shadow-lg flex flex-col p-2 gap-2">
+      <figure className="rounded-lg bg-white/15 backdrop-blur-lg border border-white/30 shadow-lg flex flex-col p-2 gap-2 min-w-[220px]">
         <p className="text-white text-base font-medium">System Status</p>
 
         <div className="flex flex-col gap-1">
           {systemStatus.map((status, idx) => (
             <span key={idx} className="flex items-center gap-1">
-              <p className="text-white text-sm font-medium">{status.label}</p> -
-              <p className="text-white text-sm font-medium">{status.value}</p>
+              <p className="text-white text-sm font-medium">{status.label}</p>
+              <p className="text-white text-sm font-medium">-</p>
+              {isLoading ? (
+                <Skeleton height={14} width={40} />
+              ) : (
+                <p className="text-white text-sm font-semibold">
+                  {status.value.toLocaleString()}
+                </p>
+              )}
             </span>
           ))}
         </div>

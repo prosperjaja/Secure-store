@@ -1,32 +1,53 @@
 "use client";
 
 import Link from "next/link";
+import { useForm } from "@mantine/form";
 import { Button } from "../../ui/mantine/button";
 import { Checkbox } from "../../ui/mantine/checkbox";
 import { PasswordInput } from "../../ui/mantine/password-input";
 import { TextInput } from "../../ui/mantine/TextInput";
 import { GoogleIcon } from "../../shared/icons";
-import { useRouter } from "next/navigation";
+import { useLogin } from "../../../hooks/auth/use-login";
 
 export const SignIn = () => {
-  const { push } = useRouter();
+  const login = useLogin();
+
+  const form = useForm({
+    initialValues: { email: "", password: "" },
+    validate: {
+      email: (v) =>
+        /^\S+@\S+\.\S+$/.test(v) ? null : "Enter a valid email address",
+      password: (v) => (v.length >= 6 ? null : "Password is too short"),
+    },
+  });
+
   return (
     <div className="flex flex-col gap-6 p-[clamp(1.5rem,3vw,3rem)] max-lg:w-[90%] w-[70%] mx-auto">
       <h3 className="text-[#162964] text-[clamp(1.5rem,3vw,3rem)] text-center leading-[100%] font-bold">
         Welcome Back!
       </h3>
-      <form action="" className="flex flex-col gap-4">
-        <TextInput variant="secondary" placeholder="Email" className="w-full" />
+      <form
+        onSubmit={form.onSubmit((values) => login.mutate(values))}
+        className="flex flex-col gap-4"
+      >
+        <TextInput
+          variant="secondary"
+          placeholder="Email"
+          className="w-full"
+          {...form.getInputProps("email")}
+        />
         <PasswordInput
           variant="secondary"
           placeholder="Password"
           className="w-full"
+          {...form.getInputProps("password")}
         />
         <Button
           className="w-full"
           variant="primary"
           size="md"
-          onClick={() => push("/dashboard")}
+          type="submit"
+          loading={login.isPending}
         >
           Sign In
         </Button>
@@ -52,6 +73,7 @@ export const SignIn = () => {
           className="w-full"
           variant="outline"
           size="md"
+          type="button"
         >
           Sign Up with Google
         </Button>
