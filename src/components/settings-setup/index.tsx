@@ -1,51 +1,62 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft } from "iconsax-reactjs";
+import { ArrowLeft, Edit2, User } from "iconsax-reactjs";
 import { useRouter } from "next/navigation";
-import { Avatar } from "@mantine/core";
+import { Avatar, Skeleton } from "@mantine/core";
+
 import { Button } from "../ui/mantine/button";
 import { ProfileEdit } from "./profile-edit";
 import { ProfilePhoto } from "./profile-photo";
 import { PasswordSettings } from "./password-settings";
+import { NotificationsSettings } from "./notifications-settings";
 import { IdCard } from "./id-card";
-import { Edit2, User } from "iconsax-reactjs";
 import { useAuth } from "../../contexts/auth-context";
 import { getRoleDisplayName, UserRole } from "../../types/auth";
+import { useMyProfile } from "../../hooks/users/use-my-profile";
 import { PreferenceSettings } from "./tenant-admin/preference-settings";
 import { GradingSettings } from "./tenant-admin/grading-settings";
 import { StorageFeeSettings } from "./tenant-admin/storage-fee-settings";
 import { ApprovalSettings } from "./tenant-admin/approval-settings";
 
-type MainTabValue = "profile" | "password" | "preference" | "grading" | "storage-fee" | "approval";
+type MainTabValue =
+  | "profile"
+  | "password"
+  | "notifications"
+  | "preference"
+  | "grading"
+  | "storage-fee"
+  | "approval";
 type ProfileTabValue = "edit" | "profile-photo";
 
 export const SettingsSetup = () => {
   const router = useRouter();
   const { user } = useAuth();
+  const { data: profile, isLoading: profileLoading } = useMyProfile();
+
   const [activeMainTab, setActiveMainTab] = useState<MainTabValue>("profile");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [activeProfileTab, setActiveProfileTab] =
     useState<ProfileTabValue>("edit");
 
-  // Default values if user is not loaded
-  const firstName = user?.firstName || "John";
-  const lastName = user?.lastName || "Doe";
-  const email = user?.email || "johndoe@gmail.com";
-  const phoneNumber = user?.phoneNumber || "0806537565443";
-  const userId = user?.id || "CLIENT-001";
-  const userRole = user?.role ? getRoleDisplayName(user.role) : "Client/Depositor";
+  const firstName = profile?.firstName ?? user?.firstName ?? "";
+  const lastName = profile?.lastName ?? user?.lastName ?? "";
+  const email = profile?.email ?? user?.email ?? "";
+  const userId = profile?.id ?? user?.id ?? "—";
+  const userRole = user?.role
+    ? getRoleDisplayName(user.role)
+    : "Client/Depositor";
 
   const isTenantAdmin = user?.role === UserRole.TENANT_ADMIN;
 
   const baseTabs = [
     { value: "profile" as MainTabValue, label: "Profile" },
     { value: "password" as MainTabValue, label: "Password" },
+    { value: "notifications" as MainTabValue, label: "Notifications" },
   ];
 
   const tenantAdminTabs = [
-    { value: "profile" as MainTabValue, label: "Profile" },
-    { value: "password" as MainTabValue, label: "Password" },
+    ...baseTabs,
     { value: "preference" as MainTabValue, label: "Preference" },
     { value: "grading" as MainTabValue, label: "Grading" },
     { value: "storage-fee" as MainTabValue, label: "Storage fee" },
@@ -56,7 +67,6 @@ export const SettingsSetup = () => {
 
   return (
     <div className="flex-1 flex flex-col overflow-auto bg-[#F9FAFB]">
-      {/* Page Header */}
       <header className="flex items-center gap-3 p-6 bg-white border-b border-[#E5E7EB]">
         <button
           className="p-2 hover:bg-[#F3F4F6] rounded-lg transition-colors cursor-pointer"
@@ -72,9 +82,7 @@ export const SettingsSetup = () => {
         </div>
       </header>
 
-      {/* Main Tabs */}
       <div className="flex-1 flex flex-col overflow-auto">
-        {/* Main Tab Headers */}
         <div className="bg-white border-b border-[#E5E7EB]">
           <div className="flex gap-8 px-6">
             {mainTabs.map((tab) => (
@@ -93,17 +101,12 @@ export const SettingsSetup = () => {
           </div>
         </div>
 
-        {/* Main Tab Content */}
         <div className="flex-1 flex flex-col overflow-auto">
           {activeMainTab === "profile" && (
             <div className="flex flex-col">
-              {/* Banner and Avatar Section */}
               <div className="bg-white">
                 <div className="relative">
-                  {/* Banner */}
-                  <div className="h-48 bg-gradient-to-r from-[#E5E7EB] to-[#D1D5DB]"></div>
-
-                  {/* Avatar */}
+                  <div className="h-48 bg-gradient-to-r from-[#E5E7EB] to-[#D1D5DB]" />
                   <div className="absolute -bottom-16 left-8">
                     <Avatar
                       size={128}
@@ -112,17 +115,12 @@ export const SettingsSetup = () => {
                     />
                   </div>
                 </div>
-
-                {/* Spacing for avatar */}
-                <div className="h-20"></div>
+                <div className="h-20" />
               </div>
 
-              {/* Profile Content */}
               {!isEditingProfile ? (
-                // Profile View - Details Card and ID Card Side by Side
                 <div className="p-6 bg-[#F9FAFB]">
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    {/* Profile Details Card */}
                     <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6">
                       <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4">
                         <h2 className="text-lg font-semibold text-[#101828]">
@@ -140,71 +138,46 @@ export const SettingsSetup = () => {
                       </div>
 
                       <div className="flex flex-col gap-6">
-                        {/* First Name */}
-                        <div className="flex items-center gap-24">
-                          <span className="text-sm font-medium text-[#101828] w-40">
-                            First name
-                          </span>
-                          <span className="text-sm text-[#667085]">{firstName}</span>
-                        </div>
-
-                        {/* Last Name */}
-                        <div className="flex items-center gap-24">
-                          <span className="text-sm font-medium text-[#101828] w-40">
-                            Last name
-                          </span>
-                          <span className="text-sm text-[#667085]">{lastName}</span>
-                        </div>
-
-                        {/* Email Address */}
-                        <div className="flex items-center gap-24">
-                          <span className="text-sm font-medium text-[#101828] w-40">
-                            Email address
-                          </span>
-                          <span className="text-sm text-[#667085]">
-                            {email}
-                          </span>
-                        </div>
-
-                        {/* Residential Address */}
-                        <div className="flex items-center gap-24">
-                          <span className="text-sm font-medium text-[#101828] w-40">
-                            Residential address
-                          </span>
-                          <span className="text-sm text-[#667085]">
-                            Lekki Phase 1, Lagos
-                          </span>
-                        </div>
-                        {/* Phone Number */}
-                        <div className="flex items-center gap-24">
-                          <span className="text-sm font-medium text-[#101828] w-40">
-                            Phone Number
-                          </span>
-                          <span className="text-sm text-[#667085]">
-                            {phoneNumber}
-                          </span>
-                        </div>
+                        <DetailRow
+                          label="First name"
+                          value={firstName}
+                          loading={profileLoading}
+                        />
+                        <DetailRow
+                          label="Last name"
+                          value={lastName}
+                          loading={profileLoading}
+                        />
+                        <DetailRow
+                          label="Email address"
+                          value={email}
+                          loading={profileLoading}
+                        />
+                        <DetailRow label="Role" value={userRole} />
+                        <DetailRow
+                          label="User ID"
+                          value={userId}
+                          loading={profileLoading}
+                          mono
+                        />
                       </div>
                     </div>
 
-                    {/* ID Card Section */}
                     <div>
                       <IdCard
-                        firstName={firstName}
-                        lastName={lastName}
+                        firstName={firstName || "—"}
+                        lastName={lastName || ""}
                         email={email}
-                        phone={phoneNumber}
+                        phone="—"
                         clientId={userId}
                         role={userRole}
-                        validUntil="31 Dec 2024"
+                        validUntil="31 Dec 2026"
                       />
                     </div>
                   </div>
                 </div>
               ) : (
-                // Edit Profile - With Sidebar Tabs
                 <div className="flex h-full bg-[#F9FAFB]">
-                  {/* Sidebar */}
                   <div className="w-64 bg-white border-r border-[#E5E7EB] p-6 flex flex-col gap-2">
                     <h2 className="text-lg font-semibold text-[#101828] mb-4">
                       Edit Profile
@@ -233,7 +206,6 @@ export const SettingsSetup = () => {
                     </button>
                   </div>
 
-                  {/* Content */}
                   <div className="flex-1 p-6 overflow-auto">
                     {activeProfileTab === "edit" && (
                       <ProfileEdit onSave={() => setIsEditingProfile(false)} />
@@ -248,6 +220,12 @@ export const SettingsSetup = () => {
           {activeMainTab === "password" && (
             <div className="p-6">
               <PasswordSettings />
+            </div>
+          )}
+
+          {activeMainTab === "notifications" && (
+            <div className="p-6">
+              <NotificationsSettings />
             </div>
           )}
 
@@ -279,3 +257,28 @@ export const SettingsSetup = () => {
     </div>
   );
 };
+
+const DetailRow = ({
+  label,
+  value,
+  loading,
+  mono,
+}: {
+  label: string;
+  value: string;
+  loading?: boolean;
+  mono?: boolean;
+}) => (
+  <div className="flex items-center gap-24">
+    <span className="text-sm font-medium text-[#101828] w-40">{label}</span>
+    {loading ? (
+      <Skeleton height={14} width={160} />
+    ) : (
+      <span
+        className={`text-sm text-[#667085] break-all ${mono ? "font-mono" : ""}`}
+      >
+        {value || "—"}
+      </span>
+    )}
+  </div>
+);

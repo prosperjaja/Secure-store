@@ -1,181 +1,180 @@
 "use client";
 
-import { useState } from "react";
-import { TradeReceipt } from "../../types/trade";
+import { useMemo } from "react";
+import { Skeleton } from "@mantine/core";
+import { ArrowDown2, InfoCircle } from "iconsax-reactjs";
+
 import { Select } from "../ui/mantine/select";
 import { TextInput } from "../ui/mantine/TextInput";
+import { Button } from "../ui/mantine/button";
+import { useReceipts } from "../../hooks/receipts/use-receipts";
+import { useTrade } from "./trade-context";
+import { EmptyState } from "../shared/empty-state";
+import { formatUnit } from "../request-withdrawal/fee-utils";
 
-interface Step2Props {
-  selectedReceipt: TradeReceipt | null;
-  withdrawalQuantity: number;
-  onSelectReceipt: (receipt: TradeReceipt) => void;
-  onWithdrawalQuantityChange: (quantity: number) => void;
-}
+export const Step2SelectReceipt = () => {
+  const { receipt, setReceipt, next, back } = useTrade();
 
-// Mock receipts data
-const MOCK_RECEIPTS: TradeReceipt[] = [
-  {
-    id: "receipt-1",
-    commodity: "Maize",
-    availableQuantity: 200,
-    unit: "metric tons",
-  },
-  {
-    id: "receipt-2",
-    commodity: "Rice",
-    availableQuantity: 55,
-    unit: "metric tons",
-  },
-  {
-    id: "receipt-3",
-    commodity: "Wheat",
-    availableQuantity: 20,
-    unit: "metric tons",
-  },
-];
+  const { data, isLoading, isError } = useReceipts({
+    status: "ACTIVE",
+    limit: 50,
+  });
 
-export const Step2SelectReceipt = ({
-  selectedReceipt,
-  withdrawalQuantity,
-  onSelectReceipt,
-  onWithdrawalQuantityChange,
-}: Step2Props) => {
-  const [error, setError] = useState("");
+  const receipts = useMemo(() => data ?? [], [data]);
 
-  const receiptOptions = MOCK_RECEIPTS.map((receipt) => ({
-    value: receipt.id,
-    label: `${receipt.commodity} - ${receipt.availableQuantity} ${receipt.unit}`,
-  }));
+  const options = useMemo(
+    () =>
+      receipts.map((r) => ({
+        value: r.id,
+        label: `${r.receiptNumber} — ${
+          r.commodity ?? r.commodityName ?? "Unknown"
+        }`,
+      })),
+    [receipts]
+  );
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col gap-4 max-w-[720px]">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} height={56} radius="md" />
+        ))}
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <EmptyState
+        tone="error"
+        title="Couldn't load tradeable receipts"
+        description="Something went wrong while fetching your receipts."
+      />
+    );
+  }
+
+  if (receipts.length === 0) {
+    return (
+      <EmptyState
+        title="No tradeable receipts"
+        description="Only active warehouse receipts can be listed for trade. New deposits will show up here automatically."
+      />
+    );
+  }
 
   const handleReceiptChange = (value: string | null) => {
     if (!value) return;
-    const receipt = MOCK_RECEIPTS.find((r) => r.id === value);
-    if (receipt) {
-      onSelectReceipt(receipt);
-      setError("");
-    }
+    const picked = receipts.find((r) => r.id === value) ?? null;
+    setReceipt(picked);
   };
 
-  const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value) || 0;
-    onWithdrawalQuantityChange(value);
-
-    if (selectedReceipt && value > selectedReceipt.availableQuantity) {
-      setError("Please input the correct details");
-    } else {
-      setError("");
-    }
-  };
-
+  const unit = formatUnit(receipt?.unit);
 
   return (
-    <div className="flex flex-col gap-6 w-full">
-      <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-6 w-full max-w-[720px]">
+      <div className="flex flex-col gap-1">
         <h2 className="text-xl font-semibold text-[#101828]">
-          Select Receipts for trade
+          Select a receipt to list
         </h2>
+        <p className="text-sm text-[#667085]">
+          The full available quantity on the selected receipt will be listed for
+          trade.
+        </p>
       </div>
 
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-6">
-        <h3 className="text-lg font-semibold text-[#101828] mb-6">
-          Select commodity for trade
-        </h3>
-
-        <div className="flex flex-col gap-4">
-          {/* Select Receipt */}
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Select receipt
-            </label>
-            <Select
-              placeholder="Select a receipt for withdrawal"
-              value={selectedReceipt?.id || ""}
-              onChange={handleReceiptChange}
-              data={receiptOptions}
-              styles={{
-                dropdown: {
-                  color: "#000",
-                },
-              }}
-            />
-          </div>
-
-          {/* Commodity - Display only */}
-          {selectedReceipt && (
-            <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium text-[#344054]">
-                Commodity
-              </label>
-              <TextInput
-                value={selectedReceipt.commodity}
-                readOnly
-                classNames={{
-                  input: "bg-[#F9FAFB]",
-                }}
-              />
-            </div>
-          )}
-
-          {/* Available Quantity - Display only */}
-          {selectedReceipt && (
-            <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium text-[#344054]">
-                Available Quantity (Metric tonnes)
-              </label>
-              <TextInput
-                value={` ${selectedReceipt.availableQuantity} metric tons`}
-                readOnly
-                classNames={{
-                  input: "bg-[#F9FAFB]",
-                }}
-              />
-            </div>
-          )}
-
-          {/* Withdrawal Quantity */}
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Withdrawal Quantity (Metric tonnes)
-            </label>
-            <div className="flex gap-2">
-              <TextInput
-                placeholder="Enter withdrawal quantity"
-                type="number"
-                value={withdrawalQuantity || ""}
-                onChange={handleQuantityChange}
-                error={!!error}
-                classNames={{
-                  root: "flex-1",
-                }}
-              />
-              <Select
-                value="add"
-                onChange={() => {}}
-                data={[
-                  {
-                    value: "add",
-                    label: "Add receipt to complete your withdrawal",
-                  },
-                ]}
-                classNames={{
-                  root: "flex-1",
-                  dropdown: "text-black",
-                }}
-              />
-            </div>
-            {error && <p className="text-sm text-[#DC2626] mt-1">{error}</p>}
-          </div>
-
-          {/* Storage Fee Notice */}
-          <div className="bg-[#FFFBEB] border border-[#FEF0C7] rounded-lg p-4 mt-2">
-            <p className="text-sm text-[#B54708]">
-              <span className="font-semibold">Storage Fee Notice: </span>
-              Storage fee is calculated based on the duration your commodities
-              have been stored. Fees will continue to accrue if withdrawal is
-              not completed within 48 hours of approval.
-            </p>
-          </div>
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <label className="text-sm font-medium text-[#344054]">
+            Select receipt
+          </label>
+          <Select
+            placeholder="Pick a receipt to list"
+            value={receipt?.id ?? null}
+            onChange={handleReceiptChange}
+            data={options}
+            searchable
+            rightSection={<ArrowDown2 size={16} color="#667085" />}
+            classNames={{
+              input: "!h-11 !text-sm !border-[#D0D5DD]",
+              dropdown: "!text-[#475467]",
+            }}
+          />
         </div>
+
+        {receipt && (
+          <>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-[#344054]">
+                  Commodity
+                </label>
+                <TextInput
+                  readOnly
+                  value={receipt.commodity ?? receipt.commodityName ?? ""}
+                  classNames={{
+                    input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",
+                  }}
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-[#344054]">
+                  Available quantity{unit ? ` (${unit})` : ""}
+                </label>
+                <TextInput
+                  readOnly
+                  value={`${receipt.quantity ?? 0}${unit ? ` ${unit}` : ""}`}
+                  classNames={{
+                    input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",
+                  }}
+                />
+              </div>
+            </div>
+
+            {receipt.warehouse && (
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-[#344054]">
+                  Warehouse
+                </label>
+                <TextInput
+                  readOnly
+                  value={receipt.warehouse}
+                  classNames={{
+                    input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",
+                  }}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="bg-[#FFFBEB] border border-[#FEF0C7] rounded-lg p-4 flex items-start gap-3">
+          <InfoCircle size={18} color="#B54708" className="mt-0.5 flex-shrink-0" />
+          <p className="text-sm text-[#B54708]">
+            <span className="font-semibold">Storage fee notice: </span>
+            Storage fees keep accruing while your commodity is on the exchange.
+            Fees are deducted from your trade proceeds after a successful sale.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between">
+        <Button
+          variant="default"
+          onClick={back}
+          classNames={{ root: "!rounded-lg !border-[#D0D5DD] !h-11 !px-6" }}
+        >
+          Back
+        </Button>
+        <Button
+          variant="primary"
+          disabled={!receipt}
+          onClick={() => next()}
+          classNames={{
+            root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !h-11 !px-6",
+          }}
+        >
+          Set trade details
+        </Button>
       </div>
     </div>
   );

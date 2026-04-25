@@ -1,37 +1,87 @@
 "use client";
 
+import { useEffect } from "react";
+import { useForm, yupResolver } from "@mantine/form";
+import * as yup from "yup";
+
 import { Button } from "../ui/mantine/button";
 import { TextInput } from "../ui/mantine/TextInput";
-import { useState } from "react";
+import { useMyProfile } from "../../hooks/users/use-my-profile";
+import { useUpdateMyProfile } from "../../hooks/users/use-update-my-profile";
 
 interface ProfileEditProps {
   onSave: () => void;
 }
 
+type FormValues = {
+  firstName: string;
+  lastName: string;
+};
+
+const schema = yup.object({
+  firstName: yup
+    .string()
+    .trim()
+    .min(2, "First name is too short")
+    .required("First name is required"),
+  lastName: yup
+    .string()
+    .trim()
+    .min(2, "Last name is too short")
+    .required("Last name is required"),
+});
+
 export const ProfileEdit = ({ onSave }: ProfileEditProps) => {
-  const [formData, setFormData] = useState({
-    firstName: "John",
-    lastName: "Doe",
-    dateOfBirth: "06/10/1990",
-    email: "johndoe@gmail.com",
-    phoneNumber: "+234 800 000 0000",
-    occupation: "Business Man",
-    address: "Lekki Phase 1, Lagos State",
+  const { data: profile } = useMyProfile();
+  const update = useUpdateMyProfile();
+
+  const form = useForm<FormValues>({
+    initialValues: {
+      firstName: profile?.firstName ?? "",
+      lastName: profile?.lastName ?? "",
+    },
+    validate: yupResolver(schema),
   });
 
+  // Hydrate the form whenever the upstream profile lands or changes.
+  useEffect(() => {
+    if (profile) {
+      form.setValues({
+        firstName: profile.firstName ?? "",
+        lastName: profile.lastName ?? "",
+      });
+      form.resetDirty({
+        firstName: profile.firstName ?? "",
+        lastName: profile.lastName ?? "",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.firstName, profile?.lastName]);
+
+  const handleSubmit = async (values: FormValues) => {
+    await update.mutateAsync({
+      firstName: values.firstName.trim(),
+      lastName: values.lastName.trim(),
+    });
+    onSave();
+  };
+
   return (
-    <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6">
+    <form
+      onSubmit={form.onSubmit(handleSubmit)}
+      className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6"
+    >
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold text-[#101828]">
           Edit detail information
         </h2>
         <p className="text-sm text-[#667085]">
-          Update your personal details and profile photo
+          Update your personal details. Email and role are managed by your
+          administrator.
         </p>
       </div>
 
       <div className="flex flex-col gap-4">
-        {/* First & Last Name */}
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-[#344054]">
             First & Last name
@@ -39,130 +89,55 @@ export const ProfileEdit = ({ onSave }: ProfileEditProps) => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <TextInput
               placeholder="John"
-              value={formData.firstName}
-              onChange={(e) =>
-                setFormData({ ...formData, firstName: e.target.value })
-              }
-              classNames={{
-                input: "!h-11",
-              }}
+              classNames={{ input: "!h-11" }}
+              {...form.getInputProps("firstName")}
             />
             <TextInput
               placeholder="Doe"
-              value={formData.lastName}
-              onChange={(e) =>
-                setFormData({ ...formData, lastName: e.target.value })
-              }
-              classNames={{
-                input: "!h-11",
-              }}
+              classNames={{ input: "!h-11" }}
+              {...form.getInputProps("lastName")}
             />
           </div>
         </div>
 
-        {/* Date of Birth */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-[#344054]">
-            Date of Birth
-          </span>
-          <TextInput
-            placeholder="06/10/1990"
-            value={formData.dateOfBirth}
-            onChange={(e) =>
-              setFormData({ ...formData, dateOfBirth: e.target.value })
-            }
-            classNames={{
-              input: "!h-11",
-            }}
-          />
-        </div>
-
-        {/* Email Address */}
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-[#344054]">
             Email address
           </span>
           <TextInput
-            placeholder="johndoe@gmail.com"
-            value={formData.email}
-            onChange={(e) =>
-              setFormData({ ...formData, email: e.target.value })
-            }
+            value={profile?.email ?? ""}
+            readOnly
             classNames={{
-              input: "!h-11",
+              input: "!h-11 !bg-[#F9FAFB] !text-[#667085]",
             }}
           />
-        </div>
-
-        {/* Phone Number */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-[#344054]">
-            Phone Number
+          <span className="text-xs text-[#98A2B3]">
+            Contact support to change your email.
           </span>
-          <TextInput
-            placeholder="+234 800 000 0000"
-            value={formData.phoneNumber}
-            onChange={(e) =>
-              setFormData({ ...formData, phoneNumber: e.target.value })
-            }
-            classNames={{
-              input: "!h-11",
-            }}
-          />
-        </div>
-
-        {/* Occupation */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-[#344054]">
-            Occupation
-          </span>
-          <TextInput
-            placeholder="Business Man"
-            value={formData.occupation}
-            onChange={(e) =>
-              setFormData({ ...formData, occupation: e.target.value })
-            }
-            classNames={{
-              input: "!h-11",
-            }}
-          />
-        </div>
-
-        {/* Address */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-[#344054]">Address</span>
-          <TextInput
-            placeholder="Lekki Phase 1, Lagos State"
-            value={formData.address}
-            onChange={(e) =>
-              setFormData({ ...formData, address: e.target.value })
-            }
-            classNames={{
-              input: "!h-11",
-            }}
-          />
         </div>
       </div>
 
       <div className="flex items-center justify-end gap-3">
         <Button
           variant="default"
-          classNames={{
-            root: "!rounded-lg !border-[#D0D5DD]",
-          }}
+          type="button"
+          onClick={onSave}
+          classNames={{ root: "!rounded-lg !border-[#D0D5DD]" }}
         >
-          Download ID Card
+          Cancel
         </Button>
         <Button
           variant="primary"
+          type="submit"
+          loading={update.isPending}
+          disabled={!form.isDirty()}
           classNames={{
             root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
           }}
-          onClick={onSave}
         >
-          Save Changes
+          Save changes
         </Button>
       </div>
-    </div>
+    </form>
   );
 };

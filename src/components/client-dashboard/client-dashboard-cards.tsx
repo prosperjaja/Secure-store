@@ -150,35 +150,28 @@ export const ClientDashboardCards = () => {
             <>
               <h3
                 className={clsx(
-                  "text-2xl font-bold text-[#0E1C43] transition-opacity duration-300",
+                  "text-2xl font-bold text-[#0E1C43] transition-opacity duration-300 flex items-baseline gap-1.5",
                   isTransitioning && card.isVolume
                     ? "opacity-0"
                     : "opacity-100"
                 )}
               >
-                {renderValue(card)}
+                <span>{renderValue(card)}</span>
+                {card.isVolume && (
+                  <span className="text-sm font-semibold text-[#4A3AFF] bg-[#F4F3FF] px-1.5 py-0.5 rounded-md uppercase tracking-wide">
+                    {unit.short}
+                  </span>
+                )}
                 {card.suffix ? (
-                  <span className="text-sm font-medium text-[#667085] ml-1">
+                  <span className="text-sm font-medium text-[#667085]">
                     {card.suffix}
                   </span>
                 ) : null}
               </h3>
               <p className="text-sm text-[#0E1C43] font-medium">{card.title}</p>
-              <div className="flex items-center justify-between">
-                <p className="text-[10px] font-medium text-[#667085]">
-                  {card.description}
-                </p>
-                {card.isVolume && (
-                  <p
-                    className={clsx(
-                      "text-[10px] font-medium text-[#667085] transition-opacity duration-300",
-                      isTransitioning ? "opacity-0" : "opacity-100"
-                    )}
-                  >
-                    {unit.label}
-                  </p>
-                )}
-              </div>
+              <p className="text-[10px] font-medium text-[#667085]">
+                {card.description}
+              </p>
             </>
           )}
         </div>

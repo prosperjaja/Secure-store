@@ -22,7 +22,10 @@ export interface User {
   email: string;
   firstName: string;
   lastName: string;
+  /** The currently active role driving role-based rendering. */
   role: UserRole;
+  /** Every role available to this user. Always at least one entry. */
+  roles?: UserRole[];
   tenantId?: string; // For multi-tenant isolation
   warehouseId?: string; // For warehouse managers
   avatarUrl?: string;
@@ -83,7 +86,7 @@ export function getUserFullName(user: User): string {
 /**
  * Helper function to get role display name
  */
-export function getRoleDisplayName(role: UserRole): string {
+export function getRoleDisplayName(role: UserRole | string | undefined): string {
   const roleNames: Record<UserRole, string> = {
     [UserRole.CLIENT]: "Client/Depositor",
     [UserRole.WAREHOUSE_MANAGER]: "Warehouse Manager",
@@ -91,5 +94,14 @@ export function getRoleDisplayName(role: UserRole): string {
     [UserRole.FINANCIER]: "Financier",
     [UserRole.GLOBAL_ADMIN]: "Global Administrator",
   };
-  return roleNames[role];
+  if (!role) return "User";
+  if ((roleNames as Record<string, string>)[role]) {
+    return (roleNames as Record<string, string>)[role];
+  }
+  // Fallback: humanise an unknown role like "CLIENT" → "Client".
+  return role
+    .toString()
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/(^|\s)\w/g, (c) => c.toUpperCase());
 }

@@ -11,7 +11,10 @@ export interface ApiUser {
   firstName?: string;
   lastName?: string;
   phone?: string;
-  role: ApiUserRole;
+  /** Single-role form (current backend). */
+  role?: ApiUserRole;
+  /** Multi-role form (planned backend update). */
+  roles?: ApiUserRole[];
   tenantId?: string;
   warehouseId?: string;
   isActive?: boolean;

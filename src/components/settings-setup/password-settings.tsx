@@ -1,93 +1,146 @@
 "use client";
 
+import { useState } from "react";
+import { PinInput, Switch, Modal } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { useForm, yupResolver } from "@mantine/form";
+import * as yup from "yup";
+
 import { Button } from "../ui/mantine/button";
 import { TextInput } from "../ui/mantine/TextInput";
-import { PinInput, Switch, Modal } from "@mantine/core";
-import { useState } from "react";
-import { useDisclosure } from "@mantine/hooks";
+import { useChangePassword } from "../../hooks/users/use-change-password";
+
+type FormValues = {
+  oldPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+};
+
+const schema = yup.object({
+  oldPassword: yup
+    .string()
+    .required("Enter your current password")
+    .min(6, "Password is too short"),
+  newPassword: yup
+    .string()
+    .required("Enter a new password")
+    .min(6, "New password must be at least 6 characters")
+    .notOneOf(
+      [yup.ref("oldPassword")],
+      "New password must be different from the current one"
+    ),
+  confirmPassword: yup
+    .string()
+    .required("Confirm the new password")
+    .oneOf([yup.ref("newPassword")], "Passwords don't match"),
+});
 
 export const PasswordSettings = () => {
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const change = useChangePassword();
+
+  const form = useForm<FormValues>({
+    initialValues: {
+      oldPassword: "",
+      newPassword: "",
+      confirmPassword: "",
+    },
+    validate: yupResolver(schema),
+  });
+
+  // PIN + 2FA are UI-only for now — endpoints will land in a follow-up release.
   const [pin, setPin] = useState("");
   const [is2FAEnabled, setIs2FAEnabled] = useState(false);
-  const [confirmPin, setConfirmPin] = useState("");
   const [pendingToggleValue, setPendingToggleValue] = useState(false);
+  const [confirmPin, setConfirmPin] = useState("");
   const [opened, { open, close }] = useDisclosure(false);
+
+  const handleSubmit = async (values: FormValues) => {
+    await change.mutateAsync({
+      oldPassword: values.oldPassword,
+      newPassword: values.newPassword,
+    });
+    form.reset();
+  };
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Change Password Section */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6">
+      {/* Change Password */}
+      <form
+        onSubmit={form.onSubmit(handleSubmit)}
+        className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6"
+      >
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold text-[#101828]">Password</h2>
           <p className="text-sm text-[#667085]">
-            Manage your account security and authentication
+            Update the password you use to sign into SecureStore.
           </p>
         </div>
 
-        <div className="flex flex-col gap-4 w-[50%]">
+        <div className="flex flex-col gap-4 w-full md:w-[60%]">
           <h3 className="text-base font-semibold text-[#101828]">
-            Change Password
+            Change password
           </h3>
 
-          {/* Current Password */}
           <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium text-[#344054]">
+              Current password
+            </label>
             <TextInput
               type="password"
               placeholder="Enter your current password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              classNames={{
-                input: "!h-11",
-              }}
+              classNames={{ input: "!h-11" }}
+              {...form.getInputProps("oldPassword")}
             />
           </div>
 
-          {/* New Password and Confirm */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <TextInput
-              type="password"
-              placeholder="Enter new password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              classNames={{
-                input: "!h-11",
-              }}
-            />
-            <TextInput
-              type="password"
-              placeholder="Confirm new password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              classNames={{
-                input: "!h-11",
-              }}
-            />
+            <div className="flex flex-col gap-2">
+              <label className="text-sm font-medium text-[#344054]">
+                New password
+              </label>
+              <TextInput
+                type="password"
+                placeholder="Enter new password"
+                classNames={{ input: "!h-11" }}
+                {...form.getInputProps("newPassword")}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <label className="text-sm font-medium text-[#344054]">
+                Confirm new password
+              </label>
+              <TextInput
+                type="password"
+                placeholder="Confirm new password"
+                classNames={{ input: "!h-11" }}
+                {...form.getInputProps("confirmPassword")}
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-start">
             <Button
+              type="submit"
               variant="primary"
+              loading={change.isPending}
               classNames={{
                 root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
               }}
             >
-              Update
+              Update password
             </Button>
           </div>
         </div>
-      </div>
+      </form>
 
-      {/* Transaction PIN Section */}
+      {/* Transaction PIN */}
       <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6">
         <div className="flex flex-col gap-1">
           <h3 className="text-base font-semibold text-[#101828]">
             Transaction PIN
           </h3>
           <p className="text-sm text-[#667085]">
-            Set a 4-digit PIN for quick and secure access to your account
+            Set a 4-digit PIN for quick and secure access to your account.
           </p>
         </div>
 
@@ -102,7 +155,6 @@ export const PasswordSettings = () => {
               value={pin}
               onChange={setPin}
               size="lg"
-              placeholder=""
               styles={{
                 input: {
                   width: "50px",
@@ -119,17 +171,18 @@ export const PasswordSettings = () => {
           <div className="flex items-center justify-start">
             <Button
               variant="primary"
+              disabled={pin.length !== 4}
               classNames={{
                 root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
               }}
             >
-              Update
+              Update PIN
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Two-Factor Authentication Section */}
+      {/* Two-Factor Authentication */}
       <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex flex-col gap-2">
@@ -142,24 +195,19 @@ export const PasswordSettings = () => {
               </span>
               <p className="text-sm text-[#667085]">
                 Add an extra layer of security to your account with SMS
-                verification
+                verification.
               </p>
             </div>
           </div>
           <Switch
             checked={is2FAEnabled}
             onChange={(event) => {
-              const newValue = event.currentTarget.checked;
-              setPendingToggleValue(newValue);
+              setPendingToggleValue(event.currentTarget.checked);
               open();
             }}
             size="lg"
             color="#4F46E5"
-            styles={{
-              track: {
-                cursor: "pointer",
-              },
-            }}
+            styles={{ track: { cursor: "pointer" } }}
           />
         </div>
       </div>
@@ -186,7 +234,7 @@ export const PasswordSettings = () => {
           <p className="text-sm text-[#667085]">
             Please enter your 4-digit transaction PIN to{" "}
             {pendingToggleValue ? "enable" : "disable"} Two-Factor
-            Authentication
+            Authentication.
           </p>
 
           <div className="flex flex-col gap-2">
@@ -199,7 +247,6 @@ export const PasswordSettings = () => {
               value={confirmPin}
               onChange={setConfirmPin}
               size="lg"
-              placeholder=""
               styles={{
                 input: {
                   width: "50px",
@@ -220,9 +267,7 @@ export const PasswordSettings = () => {
                 close();
                 setConfirmPin("");
               }}
-              classNames={{
-                root: "!rounded-lg !border-[#D0D5DD] !px-4",
-              }}
+              classNames={{ root: "!rounded-lg !border-[#D0D5DD] !px-4" }}
             >
               Cancel
             </Button>
@@ -230,8 +275,6 @@ export const PasswordSettings = () => {
               variant="primary"
               disabled={confirmPin.length !== 4}
               onClick={() => {
-                // Validate PIN here (e.g., check if it matches the stored PIN)
-                // For now, just toggle the 2FA state
                 setIs2FAEnabled(pendingToggleValue);
                 close();
                 setConfirmPin("");

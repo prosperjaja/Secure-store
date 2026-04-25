@@ -1,22 +1,30 @@
-import { ApiUser } from "./auth";
+export interface UserMe {
+  id: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  roleId?: string;
+  role?: string;
+}
 
 export interface UpdateUserPayload {
   firstName?: string;
   lastName?: string;
-  phone?: string;
-  avatarUrl?: string;
 }
 
 export interface ChangePasswordPayload {
-  currentPassword: string;
+  oldPassword: string;
   newPassword: string;
+}
+
+export interface ChangePasswordResponse {
+  success: boolean;
+  message?: string;
 }
 
 export interface UserPreferences {
   emailNotifications: boolean;
   smsNotifications: boolean;
-  locale?: string;
-  timezone?: string;
 }
 
-export type MeProfile = ApiUser;
+export type MeProfile = UserMe;

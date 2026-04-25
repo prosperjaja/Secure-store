@@ -30,18 +30,64 @@ const API_ROLE_TO_APP_ROLE: Record<ApiUserRole, UserRole> = {
   CLIENT: UserRole.CLIENT,
 };
 
-const isApiUser = (u: ApiUser | User): u is ApiUser =>
-  typeof (u as ApiUser).role === "string" &&
-  (u as ApiUser).role === (u as ApiUser).role?.toUpperCase();
+const isApiUser = (u: ApiUser | User): u is ApiUser => {
+  const role = (u as ApiUser).role;
+  const roles = (u as ApiUser).roles;
+  if (Array.isArray(roles) && roles.length) {
+    return typeof roles[0] === "string" && roles[0] === roles[0].toUpperCase();
+  }
+  return (
+    typeof role === "string" && role.length > 0 && role === role.toUpperCase()
+  );
+};
+
+const toAppRole = (raw?: ApiUserRole | string): UserRole | null => {
+  if (!raw) return null;
+  return API_ROLE_TO_APP_ROLE[raw as ApiUserRole] ?? null;
+};
+
+const isKnownAppRole = (value: unknown): value is UserRole =>
+  typeof value === "string" &&
+  (Object.values(UserRole) as string[]).includes(value);
 
 export const normalizeUser = (u: ApiUser | User): User => {
-  if (!isApiUser(u)) return u;
+  if (!isApiUser(u)) {
+    // Already an app User — but be defensive: an old localStorage entry might
+    // have stored an uppercase API role, or no `roles` array at all.
+    const rawRole = (u as unknown as { role?: string }).role;
+    const mapped = isKnownAppRole(rawRole)
+      ? (rawRole as UserRole)
+      : toAppRole(rawRole) ?? UserRole.CLIENT;
+    const roles =
+      Array.isArray(u.roles) && u.roles.length
+        ? (u.roles
+            .map((r) => (isKnownAppRole(r) ? r : toAppRole(r)))
+            .filter((r): r is UserRole => r !== null))
+        : [mapped];
+    return {
+      ...u,
+      role: mapped,
+      roles: roles.length ? roles : [mapped],
+    };
+  }
+
+  const apiRoles = Array.isArray(u.roles) && u.roles.length
+    ? u.roles
+    : u.role
+    ? [u.role]
+    : [];
+  const appRoles = apiRoles
+    .map(toAppRole)
+    .filter((r): r is UserRole => r !== null);
+  const resolvedRoles = appRoles.length ? appRoles : [UserRole.CLIENT];
+
   return {
     id: u.id,
     email: u.email,
     firstName: u.firstName ?? "",
     lastName: u.lastName ?? "",
-    role: API_ROLE_TO_APP_ROLE[u.role] ?? UserRole.CLIENT,
+    role: resolvedRoles[0],
+    roles: resolvedRoles,
     tenantId: u.tenantId,
     warehouseId: u.warehouseId,
     avatarUrl: u.avatarUrl,
@@ -64,7 +110,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
 
       if (storedUser && storedToken) {
-        const user = JSON.parse(storedUser) as User;
+        const parsed = JSON.parse(storedUser) as User;
+        const user = normalizeUser(parsed);
         setAuthState({ user, isAuthenticated: true, isLoading: false });
       } else {
         setAuthState({ user: null, isAuthenticated: false, isLoading: false });

@@ -1,25 +1,44 @@
-import { Paginated, TransactionStatus, TransactionType } from "./common";
+export type TransactionTypeEnum =
+  | "DEPOSIT"
+  | "WITHDRAWAL"
+  | "LOAN"
+  | "PLEDGE"
+  | "LIEN"
+  | "TRADE"
+  | "FEE_PAYMENT"
+  | string;
 
 export interface TransactionRow {
   id: string;
-  transactionNumber: string;
-  type: TransactionType;
-  status: TransactionStatus;
+  type: string;
+  reference?: string;
+  status?: string;
   amount: number;
-  referenceId?: string;
-  initiatedAt: string;
-  completedAt?: string;
-  description?: string;
+  quantity?: number;
+  receiptNumber?: string;
+  commodity?: string;
+  warehouse?: string;
+  date: string;
+}
+
+export interface TransactionPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface TransactionListResponse {
+  items: TransactionRow[];
+  pagination: TransactionPagination;
 }
 
 export interface TransactionListParams {
-  type?: TransactionType | "all";
-  status?: TransactionStatus | "all";
+  type?: string;
+  page?: number | string;
   from?: string;
   to?: string;
-  page?: number;
-  limit?: number;
-  search?: string;
+  limit?: number | string;
 }
 
-export type TransactionListResponse = Paginated<TransactionRow>;
+export interface TransactionDetail extends TransactionRow {}

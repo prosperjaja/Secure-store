@@ -2,6 +2,7 @@ import { api } from "../../lib/axios-config";
 import { ApiResponse } from "../types/common";
 import {
   ChangePasswordPayload,
+  ChangePasswordResponse,
   MeProfile,
   UpdateUserPayload,
   UserPreferences,
@@ -14,7 +15,10 @@ export const userRoutes = {
     api.patch<ApiResponse<MeProfile>>("/users/me", data),
 
   changePassword: (data: ChangePasswordPayload) =>
-    api.post<ApiResponse<null>>("/users/me/change-password", data),
+    api.post<ApiResponse<ChangePasswordResponse>>(
+      "/users/me/change-password",
+      data
+    ),
 
   getPreferences: () =>
     api.get<ApiResponse<UserPreferences>>("/users/me/preferences"),

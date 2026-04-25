@@ -2,9 +2,9 @@ import { api } from "../../lib/axios-config";
 import { sanitizeParams } from "../../lib/sanitize-params";
 import { ApiResponse } from "../types/common";
 import {
+  TransactionDetail,
   TransactionListParams,
   TransactionListResponse,
-  TransactionRow,
 } from "../types/transactions";
 
 export const transactionRoutes = {
@@ -14,13 +14,9 @@ export const transactionRoutes = {
     }),
 
   detail: (id: string) =>
-    api.get<ApiResponse<TransactionRow>>(`/transactions/${id}`),
+    api.get<ApiResponse<TransactionDetail>>(`/transactions/${id}`),
 
-  export: (params?: {
-    format?: "csv" | "xlsx";
-    from?: string;
-    to?: string;
-  }) =>
+  export: (params?: { format?: "csv" | "pdf"; from?: string; to?: string }) =>
     api.get<Blob>("/transactions/export", {
       params: sanitizeParams(params),
       responseType: "blob",

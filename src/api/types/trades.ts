@@ -1,20 +1,69 @@
-import { Unit } from "./common";
+export interface TradeUserRef {
+  id: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+}
+
+/** Either a plain "John Doe" string or a `{ id, firstName, … }` object. */
+export type TradeSeller = string | TradeUserRef;
+export type TradeBuyer = string | TradeUserRef | null;
 
 export interface TradeListing {
   id: string;
-  tradeNumber: string;
+  reference: string;
   receiptNumber: string;
-  commodity: string;
+  commodityName: string;
   quantity: number;
-  unit: Unit;
   pricePerUnit: number;
-  totalAmount: number;
-  status: "OPEN" | "PENDING" | "COMPLETED" | "CANCELLED";
-  createdAt: string;
+  totalPrice: number;
+  seller: TradeSeller;
+  unit?: string;
+  status?: string;
 }
 
 export interface CreateTradePayload {
-  warehouseReceiptId: string;
+  receiptId: string;
+  pricePerUnit: number;
+}
+
+export interface CreateTradeResponse {
+  id: string;
+  reference: string;
+  status: string;
   quantity: number;
   pricePerUnit: number;
+  totalPrice: number;
+  listedReceipt: string;
+}
+
+export type SettleTradeResponse = CreateTradeResponse;
+export type CancelTradeResponse = CreateTradeResponse;
+
+export interface SettleTradePayload {
+  buyerId: string;
+}
+
+/** Detail endpoint returns a richer object than the listings endpoint. */
+export interface TradeDetailReceipt {
+  id: string;
+  receiptNumber: string;
+  commodity?: string;
+  warehouse?: string;
+  unit?: string;
+}
+
+export interface TradeDetail {
+  id: string;
+  reference: string;
+  status: string;
+  quantity: number;
+  pricePerUnit: number;
+  totalPrice: number;
+  createdAt?: string;
+  updatedAt?: string;
+  settledAt?: string | null;
+  buyer?: TradeBuyer;
+  seller?: TradeSeller;
+  receipt?: TradeDetailReceipt;
 }
