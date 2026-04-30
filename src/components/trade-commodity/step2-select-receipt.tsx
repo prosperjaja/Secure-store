@@ -20,7 +20,7 @@ export const Step2SelectReceipt = () => {
     limit: 50,
   });
 
-  const receipts = useMemo(() => data ?? [], [data]);
+  const receipts = useMemo(() => data?.items ?? [], [data]);
 
   const options = useMemo(
     () =>

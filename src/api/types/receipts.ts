@@ -21,7 +21,27 @@ export interface ReceiptListParams {
   search?: string;
 }
 
-export type ReceiptListResponse = ReceiptListItem[];
+export interface ReceiptPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+/**
+ * Backend currently returns `{ data, meta }` for paginated receipts but has
+ * historically also returned a flat array or `{ items, pagination }`. We
+ * accept all three shapes and normalise at the hook layer.
+ */
+export type ReceiptListResponse =
+  | ReceiptListItem[]
+  | { data: ReceiptListItem[]; meta?: ReceiptPagination }
+  | { items: ReceiptListItem[]; pagination?: ReceiptPagination };
+
+export interface NormalisedReceiptList {
+  items: ReceiptListItem[];
+  pagination?: ReceiptPagination;
+}
 
 // Alias kept so the richer dashboard/receipts/commodities/withdrawals
 // modules can keep referring to "WarehouseReceipt" until the backend

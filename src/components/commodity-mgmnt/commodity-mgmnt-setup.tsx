@@ -43,7 +43,7 @@ export const CommodityMgmntSetup = () => {
     search: search || undefined,
   });
 
-  const receiptItems = useMemo(() => receipts ?? [], [receipts]);
+  const receiptItems = useMemo(() => receipts?.items ?? [], [receipts]);
 
   const handleExport = async () => {
     if (!selectedCommodity?.id) return;

@@ -1,4 +1,4 @@
-import { ReceiptListItem } from "./receipts";
+import { ReceiptListItem, ReceiptPagination } from "./receipts";
 
 export interface ClientCommodity {
   id: string;
@@ -24,4 +24,6 @@ export interface CommodityReceiptsParams {
   limit?: number | string;
 }
 
-export type CommodityReceiptsResponse = ReceiptListItem[];
+export type CommodityReceiptsResponse =
+  | ReceiptListItem[]
+  | { items: ReceiptListItem[]; pagination?: ReceiptPagination };

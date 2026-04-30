@@ -105,7 +105,7 @@ export const ClientDashboardTable = () => {
     search: search || undefined,
   });
 
-  const items = useMemo(() => data ?? [], [data]);
+  const items = useMemo(() => data?.items ?? [], [data]);
   const isEmpty = !isLoading && !isError && items.length === 0;
 
   return (

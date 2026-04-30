@@ -131,10 +131,13 @@ export const ReceiptMgmntTable = ({
     search: search || undefined,
   });
 
-  const items = useMemo(() => data ?? [], [data]);
+  const items = useMemo(() => data?.items ?? [], [data]);
+  const pagination = data?.pagination;
   const isEmpty = !isLoading && !isError && items.length === 0;
 
-  const hasNextPage = items.length === pageSize;
+  const hasNextPage = pagination
+    ? page < (pagination.totalPages ?? 1)
+    : items.length === pageSize;
   const hasPreviousPage = page > 1;
 
   const headerCount =
