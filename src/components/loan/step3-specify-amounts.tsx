@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Textarea } from "@mantine/core";
-import { InfoCircle, Trash } from "iconsax-reactjs";
+import { InfoCircle, Trash, ReceiptItem } from "iconsax-reactjs";
+import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
 import { TextInput } from "../ui/mantine/TextInput";
@@ -12,6 +13,19 @@ import { formatUnit } from "../request-withdrawal/fee-utils";
 import { EmptyState } from "../shared/empty-state";
 import { notifyError } from "../../lib/notifications";
 import { LoanCalculation } from "../../api/types/loans";
+
+const Field = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+}) => (
+  <div className="flex items-center justify-between">
+    <span className="text-xs text-[#667085]">{label}</span>
+    <span className="text-xs font-semibold text-[#101828]">{value}</span>
+  </div>
+);
 
 export const Step3SpecifyAmounts = () => {
   const {
@@ -42,7 +56,7 @@ export const Step3SpecifyAmounts = () => {
             variant="primary"
             onClick={() => goToStep(1)}
             classNames={{
-              root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+              root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
             }}
           >
             Start over
@@ -99,20 +113,29 @@ export const Step3SpecifyAmounts = () => {
     <div className="flex flex-col gap-6 max-w-[920px]">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold text-[#101828]">
+          <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
             Specify Pledge Amounts
           </h2>
           <p className="text-sm text-[#667085]">
             Enter the quantity you want to pledge for each selected receipt.
           </p>
         </div>
-        <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F4F3FF] text-[#4F46E5]">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-gradient-to-br from-[#F4F3FF] to-[#EEF2FF] text-[#3850d9] ring-1 ring-inset ring-[#E0DDFF]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#3850d9]" />
           {pledges.length}{" "}
           {pledges.length === 1 ? "receipt" : "receipts"} selected
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <motion.div
+        initial="hidden"
+        animate="show"
+        variants={{
+          hidden: {},
+          show: { transition: { staggerChildren: 0.05 } },
+        }}
+        className="grid grid-cols-1 md:grid-cols-2 gap-4"
+      >
         {pledges.map(({ receipt, amount }) => {
           const unit = formatUnit(receipt.unit);
           const error = errors[receipt.id];
@@ -125,23 +148,38 @@ export const Step3SpecifyAmounts = () => {
             numericAmount <= receipt.availableQuantity;
 
           return (
-            <div
+            <motion.div
               key={receipt.id}
-              className="border-2 border-[#E5E7EB] rounded-xl p-5 flex flex-col gap-4 bg-white"
+              variants={{
+                hidden: { opacity: 0, y: 8 },
+                show: { opacity: 1, y: 0 },
+              }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              className="relative bg-white border border-gray-100 rounded-2xl p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
             >
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+              />
+
               <div className="flex items-start justify-between">
-                <div className="flex flex-col gap-1">
-                  <span className="text-sm font-semibold text-[#101828]">
-                    Receipt ID: {receipt.receiptNumber}
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF]">
+                    <ReceiptItem size={18} color="#3850d9" variant="Bold" />
                   </span>
-                  <span className="px-2.5 py-1 w-fit rounded-full text-xs font-medium bg-[#ECFDF3] text-[#12B76A]">
-                    Eligible
-                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+                      Receipt ID
+                    </span>
+                    <span className="text-sm font-bold text-[#101828] tracking-tight">
+                      {receipt.receiptNumber}
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => removePledge(receipt.id)}
-                  className="p-1.5 text-[#667085] hover:text-[#d92d20] hover:bg-[#FEF3F2] rounded-md transition-colors"
+                  className="p-1.5 text-[#667085] hover:text-[#d92d20] hover:bg-[#FEF3F2] rounded-lg transition-colors cursor-pointer"
                   aria-label="Remove pledge"
                   title="Remove"
                 >
@@ -149,34 +187,29 @@ export const Step3SpecifyAmounts = () => {
                 </button>
               </div>
 
-              <div className="flex flex-col gap-2 pt-3 border-t border-dashed border-[#E5E7EB]">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#667085]">Commodity</span>
-                  <span className="text-xs font-medium text-[#101828]">
-                    {receipt.commodity ?? "—"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#667085]">
-                    Available quantity
-                  </span>
-                  <span className="text-xs font-medium text-[#101828]">
-                    {receipt.availableQuantity.toLocaleString()}
-                    {unit ? ` ${unit}` : ""}
-                  </span>
-                </div>
-                {receipt.grade && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#667085]">Grade</span>
-                    <span className="text-xs font-medium text-[#101828]">
-                      {receipt.grade}
+              <span className="inline-flex w-fit items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold bg-[#ECFDF3] text-[#067647] ring-1 ring-inset ring-[#067647]/15">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#12B76A]" />
+                Eligible
+              </span>
+
+              <div className="flex flex-col gap-2 pt-3 border-t border-dashed border-gray-200">
+                <Field label="Commodity" value={receipt.commodity ?? "—"} />
+                <Field
+                  label="Available quantity"
+                  value={
+                    <span className="tabular-nums">
+                      {receipt.availableQuantity.toLocaleString()}
+                      {unit ? ` ${unit}` : ""}
                     </span>
-                  </div>
+                  }
+                />
+                {receipt.grade && (
+                  <Field label="Grade" value={receipt.grade} />
                 )}
               </div>
 
-              <div className="flex flex-col gap-2 pt-3 border-t border-[#E5E7EB]">
-                <label className="text-sm font-medium text-[#344054]">
+              <div className="flex flex-col gap-2 pt-3 border-t border-gray-100">
+                <label className="text-sm font-semibold text-[#344054]">
                   Pledge amount{unit ? ` (${unit})` : ""}
                 </label>
                 <TextInput
@@ -198,34 +231,41 @@ export const Step3SpecifyAmounts = () => {
                     }
                   }}
                   classNames={{
-                    input: `!h-10 !text-sm ${
+                    input: `!h-10 !text-sm tabular-nums ${
                       error ? "!border-red-500" : ""
                     }`,
                   }}
                   rightSection={
                     unit ? (
-                      <span className="text-xs text-[#667085] font-medium">
+                      <span className="text-xs text-[#667085] font-semibold uppercase tracking-wider">
                         {unit}
                       </span>
                     ) : undefined
                   }
                 />
-                {error && <span className="text-xs text-red-500">{error}</span>}
+                {error && (
+                  <span className="text-xs font-medium text-[#B42318]">
+                    {error}
+                  </span>
+                )}
                 {valid && !error && (
-                  <span className="text-xs text-[#12B76A]">Looks good.</span>
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-[#067647]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#12B76A]" />
+                    Looks good.
+                  </span>
                 )}
               </div>
-            </div>
+            </motion.div>
           );
         })}
-      </div>
+      </motion.div>
 
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex flex-col gap-3">
+      <div className="bg-white border border-gray-100 rounded-2xl p-5 flex flex-col gap-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
         <label
-          className="text-sm font-medium text-[#344054]"
+          className="text-sm font-semibold text-[#344054]"
           htmlFor="pledge-notes"
         >
-          Notes <span className="text-xs text-[#98A2B3]">(optional)</span>
+          Notes <span className="text-xs font-normal text-[#98A2B3]">(optional)</span>
         </label>
         <Textarea
           id="pledge-notes"
@@ -241,9 +281,12 @@ export const Step3SpecifyAmounts = () => {
         </p>
       </div>
 
-      <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl p-4 flex items-start gap-3">
-        <InfoCircle size={20} color="#667085" className="mt-0.5 flex-shrink-0" />
-        <p className="text-xs text-[#667085]">
+      <div className="relative overflow-hidden rounded-2xl p-4 flex items-start gap-3 bg-gradient-to-br from-[#EEF2FF] via-white to-[#F4F3FF] border border-[#E0DDFF]">
+        <div className="pointer-events-none absolute -top-10 -right-8 w-32 h-32 rounded-full bg-[#7a4cff]/10 blur-3xl" />
+        <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#E0DDFF] shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex-shrink-0">
+          <InfoCircle size={16} color="#3850d9" />
+        </span>
+        <p className="relative text-xs text-[#475467] leading-relaxed">
           We&apos;ll calculate monthly payment and total interest for each
           pledge using{" "}
           <span className="font-semibold text-[#101828]">{financier.name}</span>
@@ -269,7 +312,7 @@ export const Step3SpecifyAmounts = () => {
           loading={submitting}
           onClick={handleContinue}
           classNames={{
-            root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
           }}
         >
           Continue to review
@@ -278,4 +321,3 @@ export const Step3SpecifyAmounts = () => {
     </div>
   );
 };
-

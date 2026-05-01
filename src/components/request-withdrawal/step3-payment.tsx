@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, TickCircle } from "iconsax-reactjs";
+import { Copy, TickCircle, Bank, ShieldTick } from "iconsax-reactjs";
+import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
 import { useWithdrawal } from "./withdrawal-context";
@@ -17,6 +18,19 @@ const DEMO_PAYMENT = {
   accountNumber: "1234567890",
   accountName: "John Doe",
 };
+
+const Detail = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+}) => (
+  <div className="flex items-center justify-between py-3 border-b border-dashed border-gray-200 last:border-0">
+    <span className="text-xs font-medium text-[#667085]">{label}</span>
+    <span className="text-sm font-semibold text-[#101828]">{value}</span>
+  </div>
+);
 
 export const Step3Payment = () => {
   const { withdrawal, calculation, back, goToStep } = useWithdrawal();
@@ -34,7 +48,7 @@ export const Step3Payment = () => {
             variant="primary"
             onClick={() => goToStep(1)}
             classNames={{
-              root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+              root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
             }}
           >
             Start over
@@ -66,90 +80,154 @@ export const Step3Payment = () => {
   return (
     <div className="flex flex-col gap-6 max-w-[720px]">
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-[#101828]">Payment</h2>
+        <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
+          Payment
+        </h2>
         <p className="text-sm text-[#667085]">
           Please make a transfer of{" "}
-          <span className="font-semibold text-[#101828]">
+          <span className="font-semibold text-[#101828] tabular-nums">
             ₦{formatCurrency(amount)}
           </span>{" "}
           to the account below and confirm.
         </p>
       </div>
 
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-[#667085]">Bank name</span>
-          <span className="text-base font-semibold text-[#101828]">
-            {DEMO_PAYMENT.bankName}
-          </span>
-        </div>
+      {/* Payment rail card */}
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden bg-white border border-gray-100 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+      >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+        />
 
-        <div className="flex items-center justify-between pt-3 border-t border-[#E5E7EB]">
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-[#667085]">Account number</span>
-            <span className="text-2xl font-bold text-[#101828] tracking-wide">
-              {DEMO_PAYMENT.accountNumber}
+        {/* Bank header strip */}
+        <div className="flex items-center gap-3 p-5 border-b border-gray-100 bg-gradient-to-r from-white via-[#FAFAFC] to-[#F4F3FF]/40">
+          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF]">
+            <Bank size={18} color="#3850d9" variant="Bold" />
+          </span>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+              Bank
+            </span>
+            <span className="text-sm font-bold text-[#101828] tracking-tight">
+              {DEMO_PAYMENT.bankName}
             </span>
           </div>
-          <Button
-            variant="primary"
-            onClick={copyAccountNumber}
-            classNames={{
-              root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !text-sm",
+        </div>
+
+        {/* Account number — visual focus */}
+        <div className="relative overflow-hidden p-5 text-white"
+          style={{
+            backgroundImage:
+              "radial-gradient(at 12% 28%, rgba(123,76,255,0.55) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.55) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
+          }}
+        >
+          <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 opacity-[0.06]"
+            style={{
+              backgroundImage:
+                "linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)",
+              backgroundSize: "32px 32px",
             }}
-            leftSection={
-              copied ? (
-                <TickCircle size={16} color="#fff" variant="Bold" />
-              ) : (
-                <Copy size={16} color="#fff" />
-              )
+          />
+
+          <div className="relative flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/70">
+                Account number
+              </span>
+              <span className="text-3xl font-bold tabular-nums tracking-wider bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent">
+                {DEMO_PAYMENT.accountNumber}
+              </span>
+            </div>
+            <Button
+              variant="primary"
+              onClick={copyAccountNumber}
+              classNames={{
+                root: "!rounded-lg !bg-white hover:!bg-white/95 !text-sm !shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)]",
+                label: "!text-[#3850d9] !font-bold",
+              }}
+              leftSection={
+                copied ? (
+                  <TickCircle size={16} color="#067647" variant="Bold" />
+                ) : (
+                  <Copy size={16} color="#3850d9" />
+                )
+              }
+            >
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Other details */}
+        <div className="flex flex-col px-5 py-1">
+          <Detail label="Account name" value={DEMO_PAYMENT.accountName} />
+          <Detail
+            label="Amount"
+            value={
+              <span className="tabular-nums text-[#3850d9]">
+                ₦{formatCurrency(amount)}
+              </span>
             }
-          >
-            {copied ? "Copied" : "Copy"}
-          </Button>
+          />
+          <Detail
+            label="Reference"
+            value={
+              <span className="text-xs font-mono text-[#101828] break-all">
+                {reference}
+              </span>
+            }
+          />
         </div>
+      </motion.div>
 
-        <div className="flex flex-col gap-1 pt-3 border-t border-[#E5E7EB]">
-          <span className="text-xs text-[#667085]">Account name</span>
-          <span className="text-base font-medium text-[#101828]">
-            {DEMO_PAYMENT.accountName}
+      {/* Confirm card */}
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.4,
+          ease: [0.22, 1, 0.36, 1],
+          delay: 0.08,
+        }}
+        className="relative overflow-hidden bg-gradient-to-br from-[#ECFDF3] via-white to-[#F0FFF6] border border-[#A4E4C3]/60 rounded-2xl p-5 flex flex-col gap-3"
+      >
+        <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#12B76A]/15 blur-3xl" />
+
+        <div className="relative flex items-center gap-3">
+          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white border border-[#A4E4C3] shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+            <ShieldTick size={18} color="#067647" variant="Bold" />
           </span>
+          <div className="flex flex-col gap-0.5">
+            <h3 className="text-base font-bold tracking-tight text-[#101828]">
+              Confirm payment
+            </h3>
+            <p className="text-xs text-[#475467] leading-relaxed">
+              Once you&apos;ve completed the bank transfer, click the button below
+              so we can verify and finalise your withdrawal.
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-col gap-1 pt-3 border-t border-[#E5E7EB]">
-          <span className="text-xs text-[#667085]">Amount</span>
-          <span className="text-base font-semibold text-[#101828]">
-            ₦{formatCurrency(amount)}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1 pt-3 border-t border-[#E5E7EB]">
-          <span className="text-xs text-[#667085]">Reference</span>
-          <span className="text-sm font-mono text-[#101828] break-all">
-            {reference}
-          </span>
-        </div>
-      </div>
-
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col gap-4">
-        <h3 className="text-base font-semibold text-[#101828]">
-          Confirm payment
-        </h3>
-        <p className="text-sm text-[#667085]">
-          Once you&apos;ve completed the bank transfer, click the button below so
-          we can verify and finalise your withdrawal.
-        </p>
         <Button
           variant="primary"
           loading={confirm.isPending}
           onClick={handleConfirm}
+          leftSection={<TickCircle size={16} color="#fff" variant="Bold" />}
           classNames={{
-            root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] w-fit",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#12B76A] !to-[#039855] hover:!opacity-95 w-fit !text-white !shadow-[0_6px_18px_-6px_rgba(18,183,106,0.5)] !border-0 !mt-1",
           }}
         >
           Yes, I have made payment
         </Button>
-      </div>
+      </motion.div>
 
       <div className="flex items-center justify-start">
         <Button

@@ -26,14 +26,14 @@ const ToggleRow = ({
   disabled,
   onChange,
 }: ToggleRowProps) => (
-  <div className="flex items-start justify-between gap-4 py-4 border-b border-[#F2F4F7] last:border-0">
+  <div className="flex items-start justify-between gap-4 py-4 border-b border-dashed border-gray-200 last:border-0">
     <div className="flex items-start gap-3">
-      <span className="size-9 rounded-full bg-[#F4F3FF] text-[#4F46E5] flex items-center justify-center flex-shrink-0">
+      <span className="size-9 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] text-[#3850d9] flex items-center justify-center flex-shrink-0">
         {icon}
       </span>
       <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium text-[#101828]">{title}</span>
-        <span className="text-xs text-[#667085]">{description}</span>
+        <span className="text-sm font-semibold text-[#101828]">{title}</span>
+        <span className="text-xs text-[#475467]">{description}</span>
       </div>
     </div>
     <Switch
@@ -41,7 +41,7 @@ const ToggleRow = ({
       disabled={disabled}
       onChange={(event) => onChange(event.currentTarget.checked)}
       size="md"
-      color="#4F46E5"
+      color="#3850d9"
       styles={{ track: { cursor: disabled ? "not-allowed" : "pointer" } }}
     />
   </div>
@@ -62,10 +62,16 @@ export const NotificationsSettings = () => {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-2">
-      <div className="flex flex-col gap-1 pb-3 border-b border-[#E5E7EB]">
-        <h2 className="text-lg font-semibold text-[#101828]">Notifications</h2>
-        <p className="text-sm text-[#667085]">
+    <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-2 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+      />
+      <div className="flex flex-col gap-1 pb-3 border-b border-dashed border-gray-200">
+        <h2 className="text-base font-bold tracking-tight text-[#101828]">
+          Notifications
+        </h2>
+        <p className="text-sm text-[#475467]">
           Choose how SecureStore reaches you about transactions and account
           activity.
         </p>

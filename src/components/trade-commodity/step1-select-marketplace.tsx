@@ -2,11 +2,27 @@
 
 import clsx from "clsx";
 import { InfoCircle } from "iconsax-reactjs";
+import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
 import { DEFAULT_MARKETPLACE, useTrade } from "./trade-context";
 
 const MARKETPLACES = [DEFAULT_MARKETPLACE];
+
+const Field = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+}) => (
+  <div className="flex flex-col gap-0.5">
+    <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+      {label}
+    </span>
+    <span className="text-sm font-semibold text-[#101828]">{value}</span>
+  </div>
+);
 
 export const Step1SelectMarketplace = () => {
   const { marketplace, setMarketplace, next } = useTrade();
@@ -14,7 +30,7 @@ export const Step1SelectMarketplace = () => {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold text-[#101828]">
+        <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
           Select Marketplace for trade
         </h2>
         <p className="text-sm text-[#667085]">
@@ -23,80 +39,95 @@ export const Step1SelectMarketplace = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <motion.div
+        initial="hidden"
+        animate="show"
+        variants={{
+          hidden: {},
+          show: { transition: { staggerChildren: 0.05 } },
+        }}
+        className="grid grid-cols-1 md:grid-cols-2 gap-4"
+      >
         {MARKETPLACES.map((m) => {
           const isSelected = marketplace?.id === m.id;
           return (
-            <button
+            <motion.button
               key={m.id}
               type="button"
               onClick={() => setMarketplace(m)}
+              variants={{
+                hidden: { opacity: 0, y: 8 },
+                show: { opacity: 1, y: 0 },
+              }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              whileHover={{ y: -3 }}
               className={clsx(
-                "text-left border rounded-xl p-4 cursor-pointer transition-all hover:shadow-md",
+                "relative text-left rounded-2xl p-5 flex flex-col gap-4 transition-all cursor-pointer overflow-hidden",
                 isSelected
-                  ? "border-[#4F46E5] bg-[#F5F3FF]"
-                  : "border-[#E5E7EB] bg-white"
+                  ? "bg-gradient-to-br from-[#F4F3FF] via-white to-[#EEF2FF] border border-[#3850d9] shadow-[0_18px_40px_-18px_rgba(56,80,217,0.45)]"
+                  : "bg-white border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-[0_18px_40px_-18px_rgba(16,24,40,0.18)]"
               )}
             >
+              <span
+                aria-hidden
+                className={clsx(
+                  "pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] transition-opacity",
+                  isSelected ? "opacity-100" : "opacity-0"
+                )}
+              />
+
               <div className="flex items-start gap-3">
-                <div className="flex items-center justify-center w-10 h-10 rounded-full bg-[#DC2626] flex-shrink-0">
-                  <span className="text-white text-sm font-bold">E</span>
-                </div>
+                <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-br from-[#DC2626] to-[#B91C1C] flex-shrink-0 ring-1 ring-inset ring-white/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_12px_-4px_rgba(220,38,38,0.4)]">
+                  <span className="text-white text-base font-bold">E</span>
+                </span>
                 <div className="flex-1">
-                  <h3 className="text-base font-semibold text-[#101828] mb-1">
+                  <h3 className="text-base font-bold tracking-tight text-[#101828] mb-0.5">
                     {m.name}
                   </h3>
-                  <p className="text-sm text-[#667085] mb-3">{m.description}</p>
+                  <p className="text-sm text-[#475467] mb-3">{m.description}</p>
 
-                  <div className="grid grid-cols-2 gap-y-2">
-                    <div className="flex flex-col">
-                      <span className="text-xs text-[#667085]">Trading fee</span>
-                      <span className="text-sm font-medium text-[#101828]">
-                        {m.tradingFee}
-                      </span>
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="text-xs text-[#667085]">Settlement</span>
-                      <span className="text-sm font-medium text-[#101828]">
-                        {m.settlementTime}
-                      </span>
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="text-xs text-[#667085]">
-                        Minimum listing
-                      </span>
-                      <span className="text-sm font-medium text-[#101828]">
-                        {m.minimumListing}
-                      </span>
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="text-xs text-[#667085]">Payment</span>
-                      <span className="text-sm font-medium text-[#101828]">
-                        {m.paymentMethod}
-                      </span>
-                    </div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <Field label="Trading fee" value={m.tradingFee} />
+                    <Field label="Settlement" value={m.settlementTime} />
+                    <Field label="Minimum listing" value={m.minimumListing} />
+                    <Field label="Payment" value={m.paymentMethod} />
                   </div>
                 </div>
 
-                <div
+                <span
                   className={clsx(
-                    "w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0",
+                    "relative w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors",
                     isSelected
-                      ? "border-[#4F46E5] bg-[#4F46E5]"
-                      : "border-[#D0D5DD]"
+                      ? "border-[#3850d9] bg-[#3850d9]"
+                      : "border-gray-300 bg-white"
                   )}
+                  aria-hidden
                 >
-                  {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
-                </div>
+                  {isSelected && (
+                    <motion.span
+                      initial={{ scale: 0 }}
+                      animate={{ scale: 1 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 400,
+                        damping: 24,
+                      }}
+                      className="w-2 h-2 rounded-full bg-white"
+                    />
+                  )}
+                </span>
               </div>
-            </button>
+            </motion.button>
           );
         })}
-      </div>
+      </motion.div>
 
-      <div className="bg-[#EFF8FF] border border-[#B2DDFF] rounded-lg p-4 flex items-start gap-3">
-        <InfoCircle size={20} color="#175CD3" className="mt-0.5 flex-shrink-0" />
-        <p className="text-sm text-[#175CD3]">
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#EFF8FF] via-white to-[#F0F7FF] border border-[#B2DDFF]/60 rounded-2xl p-4 flex items-start gap-3">
+        <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#175CD3]/10 blur-3xl" />
+        <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#B2DDFF] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <InfoCircle size={16} color="#175CD3" variant="Bold" />
+        </span>
+        <p className="relative text-sm text-[#175CD3] leading-relaxed">
           Once your listing goes live, the warehouse receipt is locked under a
           temporary lien until the trade is settled or cancelled.
         </p>
@@ -108,7 +139,7 @@ export const Step1SelectMarketplace = () => {
           disabled={!marketplace}
           onClick={() => next()}
           classNames={{
-            root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !h-11 !px-6",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !h-11 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50 disabled:!shadow-none",
           }}
         >
           Continue

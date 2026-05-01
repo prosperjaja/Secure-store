@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { RingProgress, Skeleton } from "@mantine/core";
 import { Calendar } from "iconsax-reactjs";
+import { motion } from "framer-motion";
 import { Select } from "../ui/mantine/select";
 import { useCommodityBreakdown } from "../../hooks/dashboard/use-commodity-breakdown";
 import { CommodityBreakdownPeriod } from "../../api/types/dashboard";
@@ -42,13 +43,13 @@ export const CommodityBreakdownChart = () => {
   const isEmpty = !isLoading && !isError && items.length === 0;
 
   return (
-    <figure className="flex-1 flex flex-col rounded-lg border border-gray-200 bg-white h-full p-3 gap-2.5">
+    <figure className="flex-1 flex flex-col rounded-2xl border border-gray-100 bg-white h-full p-4 gap-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       <div className="flex items-center justify-between">
         <span className="flex flex-col">
-          <h3 className="text-lg font-medium text-[#0E1C43]">
+          <h3 className="text-base font-semibold tracking-tight text-[#0E1C43]">
             Commodity Breakdown
           </h3>
-          <p className="text-xs text-[#0E1C43]">
+          <p className="text-xs text-[#667085]">
             Distribution of warehouse inventory
           </p>
         </span>
@@ -63,7 +64,7 @@ export const CommodityBreakdownChart = () => {
       </div>
 
       {isLoading ? (
-        <div className="flex items-center gap-2.5 w-full">
+        <div className="flex items-center gap-3 w-full">
           <Skeleton circle height={250} />
           <div className="flex flex-col gap-2.5 flex-1">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -85,35 +86,58 @@ export const CommodityBreakdownChart = () => {
           description="Your breakdown will appear here once deposits are recorded."
         />
       ) : (
-        <div className="flex items-center gap-2.5 w-full">
-          <RingProgress
-            sections={items.map((item) => ({
-              value: item.value,
-              color: item.color,
-              tooltip: item.name,
-            }))}
-            roundCaps
-            thickness={20}
-            size={250}
-            label={
-              <div className="flex flex-col items-center justify-center">
-                <h3 className="text-sm font-medium text-[#0E1C43]">
-                  {total.toFixed(0)}%
-                </h3>
-                <p className="text-xs text-[#0E1C43]">Total</p>
-              </div>
-            }
-          />
-          <div className="flex flex-col gap-2.5 flex-1 max-h-[250px] overflow-auto">
+        <div className="flex items-center gap-3 w-full">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="relative"
+          >
+            <RingProgress
+              sections={items.map((item) => ({
+                value: item.value,
+                color: item.color,
+                tooltip: item.name,
+              }))}
+              roundCaps
+              thickness={18}
+              size={240}
+              label={
+                <div className="flex flex-col items-center justify-center">
+                  <h3 className="text-2xl font-bold tracking-tight text-[#0E1C43] tabular-nums">
+                    {total.toFixed(0)}%
+                  </h3>
+                  <p className="text-[11px] uppercase tracking-wider text-[#667085] font-medium">
+                    Total
+                  </p>
+                </div>
+              }
+            />
+          </motion.div>
+          <motion.div
+            initial="hidden"
+            animate="show"
+            variants={{
+              hidden: {},
+              show: { transition: { staggerChildren: 0.05 } },
+            }}
+            className="flex flex-col gap-2 flex-1 max-h-[250px] overflow-auto pr-1"
+          >
             {items.map((item, idx) => (
-              <figure
+              <motion.figure
                 key={`${item.name}-${idx}`}
-                className="p-2 rounded-lg flex items-center justify-between gap-2.5 border border-gray-200"
+                variants={{
+                  hidden: { opacity: 0, x: 8 },
+                  show: { opacity: 1, x: 0 },
+                }}
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                whileHover={{ x: 2 }}
+                className="p-2.5 rounded-xl flex items-center justify-between gap-2.5 border border-gray-100 bg-white hover:shadow-[0_4px_12px_-6px_rgba(16,24,40,0.12)] transition-shadow"
                 style={{ backgroundColor: item.bgColor }}
               >
                 <span className="flex items-center gap-2.5">
                   <span
-                    className="w-2 h-2 rounded-full"
+                    className="w-2.5 h-2.5 rounded-full ring-2 ring-white"
                     style={{ backgroundColor: item.color }}
                   />
                   <p className="text-sm font-medium text-[#0E1C43]">
@@ -121,14 +145,14 @@ export const CommodityBreakdownChart = () => {
                   </p>
                 </span>
                 <p
-                  className="text-sm font-medium"
+                  className="text-sm font-semibold tabular-nums"
                   style={{ color: item.color }}
                 >
                   {item.value}%
                 </p>
-              </figure>
+              </motion.figure>
             ))}
-          </div>
+          </motion.div>
         </div>
       )}
     </figure>

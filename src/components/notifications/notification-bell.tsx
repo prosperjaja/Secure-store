@@ -1,6 +1,7 @@
 "use client";
 
 import { NotificationBing } from "iconsax-reactjs";
+import { motion } from "framer-motion";
 
 import { useDrawerContext } from "../providers/drawer-provider";
 import { useNotifications } from "../../hooks/notifications/use-notifications";
@@ -11,11 +12,12 @@ export const NotificationBell = () => {
   const { data } = useNotifications();
 
   const unread = (data ?? []).filter((n) => !n.isRead).length;
+  const hasUnread = unread > 0;
 
   const handleClick = () => {
     openDrawer({
       component: <NotificationDrawer />,
-      size: 420,
+      size: 460,
     });
   };
 
@@ -24,12 +26,30 @@ export const NotificationBell = () => {
       type="button"
       onClick={handleClick}
       aria-label="Open notifications"
-      className="relative p-1 cursor-pointer rounded-md hover:bg-white/40 transition-colors"
+      className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#172d71] hover:bg-[#F4F3FF] hover:text-[#5925DC] transition-colors duration-150 cursor-pointer"
     >
-      <NotificationBing size={18} color="#172d71" />
-      {unread > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#F04438] text-white text-[10px] font-semibold flex items-center justify-center leading-none">
-          {unread > 99 ? "99+" : unread}
+      <motion.span
+        animate={hasUnread ? { rotate: [0, -8, 8, -6, 6, 0] } : { rotate: 0 }}
+        transition={{
+          duration: 0.8,
+          repeat: hasUnread ? Infinity : 0,
+          repeatDelay: 4,
+          ease: "easeInOut",
+        }}
+        className="inline-flex"
+      >
+        <NotificationBing
+          size={18}
+          color="currentColor"
+          variant={hasUnread ? "Bold" : "Linear"}
+        />
+      </motion.span>
+      {hasUnread && (
+        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-gradient-to-br from-[#F04438] to-[#D92D20] text-white text-[10px] font-bold flex items-center justify-center leading-none ring-2 ring-white shadow-[0_2px_6px_-1px_rgba(240,68,56,0.5)]">
+          <span className="absolute inset-0 rounded-full bg-[#F04438] animate-ping opacity-50" />
+          <span className="relative tabular-nums">
+            {unread > 99 ? "99+" : unread}
+          </span>
         </span>
       )}
     </button>

@@ -18,9 +18,13 @@ export const ProfilePhoto = () => {
   };
 
   return (
-    <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6">
+    <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+      />
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-[#101828]">
+        <h2 className="text-base font-bold tracking-tight text-[#101828]">
           Change profile photo
         </h2>
         <p className="text-sm text-[#667085]">
@@ -31,7 +35,9 @@ export const ProfilePhoto = () => {
 
       {/* Image Upload Area */}
       <div className="flex flex-col gap-4">
-        <div className="border-2 border-dashed border-[#D0D5DD] rounded-xl p-12 flex flex-col items-center justify-center gap-4 bg-[#F9FAFB]">
+        <div className="relative border-2 border-dashed border-[#D0D5DD] rounded-xl p-12 flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-[#FBFAFF] via-white to-[#F4F3FF]/40 overflow-hidden">
+          <div className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-[#7a4cff]/10 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-12 -left-10 w-40 h-40 rounded-full bg-[#3850d9]/10 blur-3xl" />
           {selectedImage ? (
             <div className="flex flex-col items-center gap-4">
               <img
@@ -88,7 +94,7 @@ export const ProfilePhoto = () => {
             <Button
               variant="primary"
               classNames={{
-                root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg cursor-pointer",
+                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg cursor-pointer !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
               }}
             >
               Upload Photo
@@ -101,7 +107,7 @@ export const ProfilePhoto = () => {
         <Button
           variant="primary"
           classNames={{
-            root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
+            root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
           }}
         >
           Save Changes

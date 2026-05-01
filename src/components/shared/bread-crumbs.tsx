@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight2 } from "iconsax-reactjs";
+import { ArrowRight2, Home2 } from "iconsax-reactjs";
 
 export default function Breadcrumbs() {
   const pathname = usePathname();
@@ -31,36 +31,35 @@ export default function Breadcrumbs() {
   ];
 
   return (
-    <nav className="flex items-center space-x-1 text-sm">
+    <nav className="flex items-center gap-1 text-sm">
       {breadcrumbItems.map((item, index) => {
+        const isFirst = index === 0;
         const isLastItem = index === breadcrumbItems.length - 1;
 
         return (
           <div key={item.href} className="flex items-center">
-            {index === 0 ? (
+            {!isFirst && (
+              <ArrowRight2 size={14} className="mx-1 text-[#98A2B3]" />
+            )}
+            {isFirst ? (
               <Link
                 href={item.href}
-                className="flex items-center hover:text-gray-600 transition-colors text-[#172d71] text-[14px] font-medium"
+                className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[#475467] hover:text-[#3850d9] hover:bg-[#F4F3FF] transition-colors text-[13px] font-medium"
               >
-                {/* <Home size={16} className="mr-1" /> */}
+                <Home2 size={14} color="currentColor" variant="Bold" />
                 <span>{item.label}</span>
               </Link>
+            ) : isLastItem ? (
+              <span className="px-2 py-1 rounded-md bg-gradient-to-br from-[#F4F3FF] to-[#EEF2FF] text-[#3850d9] text-[13px] font-semibold tracking-tight ring-1 ring-inset ring-[#E0DDFF]">
+                {item.label}
+              </span>
             ) : (
-              <div className="flex items-center">
-                <ArrowRight2 size={16} className="mx-1 text-gray-400" />
-                {isLastItem ? (
-                  <span className="text-[#172d71] text-[14px] font-medium">
-                    {item.label}
-                  </span>
-                ) : (
-                  <Link
-                    href={item.href}
-                    className="hover:text-gray-600 transition-colors text-[#172d71] text-[14px] font-medium"
-                  >
-                    {item.label}
-                  </Link>
-                )}
-              </div>
+              <Link
+                href={item.href}
+                className="px-2 py-1 rounded-md text-[#475467] hover:text-[#3850d9] hover:bg-[#F4F3FF] transition-colors text-[13px] font-medium"
+              >
+                {item.label}
+              </Link>
             )}
           </div>
         );

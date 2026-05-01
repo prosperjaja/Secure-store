@@ -1,6 +1,8 @@
 "use client";
 
 import clsx from "clsx";
+import { motion } from "framer-motion";
+import { useReceiptStats } from "../../hooks/receipts/use-receipt-stats";
 
 export type ReceiptTab = "all" | "active" | "pledged" | "withdrawn";
 
@@ -17,24 +19,61 @@ interface SearchTabsProps {
 }
 
 export const SearchTabs = ({ value, onChange }: SearchTabsProps) => {
+  const { data } = useReceiptStats();
+
+  const counts: Record<ReceiptTab, number | undefined> = {
+    all: data?.totalIssued,
+    active:
+      data &&
+      Math.max(
+        (data.totalIssued ?? 0) -
+          (data.totalPledged ?? 0) -
+          (data.totalWithdrawn ?? 0),
+        0
+      ),
+    pledged: data?.totalPledged,
+    withdrawn: data?.totalWithdrawn,
+  };
+
   return (
     <div className="flex items-center justify-between gap-4 w-full">
-      <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
-        {TABS.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => onChange(tab.value)}
-            className={clsx(
-              "px-6 py-1.5 text-sm font-medium rounded-lg transition-colors cursor-pointer",
-              value === tab.value
-                ? "bg-white text-[#344054] shadow-sm border border-[#D0D5DD]"
-                : "bg-transparent text-[#667085]"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="flex items-center gap-1 bg-white/70 backdrop-blur border border-gray-200/70 rounded-xl p-1 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        {TABS.map((tab) => {
+          const active = value === tab.value;
+          const count = counts[tab.value];
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => onChange(tab.value)}
+              className={clsx(
+                "relative px-4 py-1.5 text-sm font-semibold rounded-lg transition-colors duration-200 cursor-pointer inline-flex items-center gap-2",
+                active ? "text-white" : "text-[#667085] hover:text-[#344054]"
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="receipt-tabs-active-pill"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_14px_-4px_rgba(74,58,255,0.5)]"
+                  transition={{ type: "spring", stiffness: 400, damping: 32 }}
+                />
+              )}
+              <span className="relative z-10">{tab.label}</span>
+              {typeof count === "number" && (
+                <span
+                  className={clsx(
+                    "relative z-10 inline-flex items-center justify-center min-w-[22px] h-[18px] px-1.5 text-[10px] font-bold rounded-full tabular-nums transition-colors",
+                    active
+                      ? "bg-white/25 text-white border border-white/30"
+                      : "bg-gray-100 text-[#475467] border border-gray-200/60"
+                  )}
+                >
+                  {count.toLocaleString()}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

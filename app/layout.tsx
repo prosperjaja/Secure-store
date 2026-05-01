@@ -11,11 +11,9 @@ const roboto = Roboto({
 });
 
 export const metadata: Metadata = {
-  title: "Secure Store",
-  description: "Secure Store",
-  icons: {
-    icon: "/favicon.ico",
-  },
+  title: "SecureStore — warehouse receipts, simplified",
+  description:
+    "Pledge, withdraw and trade your warehouse receipts in real time.",
 };
 
 export default function RootLayout({

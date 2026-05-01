@@ -161,15 +161,23 @@ export const Step1SelectCommodity = () => {
   return (
     <div className="flex flex-col gap-6 max-w-[720px]">
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-[#101828]">
+        <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
           Select commodity for withdrawal
         </h2>
+        <p className="text-sm text-[#667085]">
+          Tell us what you&apos;re withdrawing — we&apos;ll calculate the fees
+          on the next step.
+        </p>
       </div>
 
       <form
         onSubmit={form.onSubmit(onSubmit)}
-        className="flex flex-col gap-4"
+        className="relative bg-white border border-gray-100 rounded-2xl p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
       >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+        />
         <Select
           data={receiptOptions}
           rightSection={<ArrowDown2 size={16} color="#667085" />}
@@ -296,17 +304,16 @@ export const Step1SelectCommodity = () => {
           />
         </div>
 
-        <div className="bg-[#FEF6EE] border border-[#FDB022] rounded-lg p-4 flex items-start gap-3">
-          <InfoCircle
-            size={20}
-            color="#FDB022"
-            className="mt-0.5 flex-shrink-0"
-          />
-          <div className="flex flex-col gap-1">
-            <h4 className="text-sm font-semibold text-[#B54708]">
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#FFF8E6] via-white to-[#FFFAEB] border border-[#FDB022]/40 rounded-xl p-4 flex items-start gap-3 mt-1">
+          <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#FDB022]/15 blur-3xl" />
+          <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FEDF89] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+            <InfoCircle size={16} color="#B54708" variant="Bold" />
+          </span>
+          <div className="relative flex flex-col gap-1">
+            <h4 className="text-sm font-bold tracking-tight text-[#B54708]">
               Storage fees keep accruing
             </h4>
-            <p className="text-xs text-[#93370D]">
+            <p className="text-xs text-[#93370D] leading-relaxed">
               Fees are calculated based on the duration your commodities have
               been stored and will continue to accrue if withdrawal is not
               completed within 48 hours of approval.
@@ -321,7 +328,7 @@ export const Step1SelectCommodity = () => {
             loading={calculate.isPending}
             disabled={prefill.isFetching || !form.values.receiptId}
             classNames={{
-              root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+              root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50 disabled:!shadow-none",
             }}
           >
             Continue

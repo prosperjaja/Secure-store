@@ -1,6 +1,8 @@
 "use client";
 
 import clsx from "clsx";
+import { motion, AnimatePresence } from "framer-motion";
+import { TickCircle } from "iconsax-reactjs";
 
 import { TradeProvider, useTrade } from "./trade-context";
 import { Step1SelectMarketplace } from "./step1-select-marketplace";
@@ -38,67 +40,106 @@ const STEPS = [
   },
 ] as const;
 
+const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 const StepRail = () => {
   const { currentStep, goToStep } = useTrade();
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       {STEPS.map((step, index) => {
         const isActive = currentStep === step.number;
         const isCompleted = currentStep > step.number;
         const isUpcoming = currentStep < step.number;
+        const lineDone = currentStep > step.number;
+
         return (
-          <div key={step.number}>
+          <div key={step.number} className="flex flex-col gap-0.5">
             <button
               type="button"
               onClick={() => {
                 if (isCompleted) goToStep(step.number);
               }}
+              disabled={isUpcoming}
               className={clsx(
-                "w-full flex items-start gap-3 p-3 rounded-lg transition-colors text-left",
-                isActive && "bg-[#F5F3FF]",
-                isCompleted && "bg-white hover:bg-[#F9FAFB] cursor-pointer",
-                isUpcoming && "bg-white opacity-50 cursor-not-allowed"
+                "relative w-full flex items-start gap-3 px-2 py-2 rounded-xl transition-all text-left",
+                isActive &&
+                  "bg-white border border-[#E0DDFF] shadow-[0_2px_10px_-4px_rgba(56,80,217,0.18)]",
+                isCompleted &&
+                  "hover:bg-white hover:border hover:border-gray-100 cursor-pointer",
+                isUpcoming && "opacity-60 cursor-not-allowed"
               )}
             >
-              <div
+              <span
                 className={clsx(
-                  "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0",
-                  isActive && "bg-[#4F46E5] text-white",
-                  isCompleted && "bg-[#12B76A] text-white",
-                  isUpcoming && "bg-[#F2F4F7] text-[#667085]"
+                  "relative w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all flex-shrink-0",
+                  isActive &&
+                    "bg-gradient-to-br from-[#3850d9] to-[#7a4cff] text-white shadow-[0_6px_16px_-6px_rgba(74,58,255,0.5)]",
+                  isCompleted &&
+                    "bg-gradient-to-br from-[#12B76A] to-[#3CCB7F] text-white shadow-[0_6px_16px_-8px_rgba(18,183,106,0.45)]",
+                  isUpcoming && "bg-gray-100 text-[#98A2B3]"
                 )}
               >
-                {isCompleted ? (
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                    <path
-                      d="M13.3332 4L5.99984 11.3333L2.6665 8"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                ) : (
-                  <span className="text-sm font-semibold">{step.number}</span>
+                {isActive && (
+                  <motion.span
+                    aria-hidden
+                    className="absolute inset-0 rounded-full ring-4 ring-[#7a4cff]/15"
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.4, ease }}
+                  />
                 )}
-              </div>
-              <div className="flex-1">
+                {isCompleted ? (
+                  <motion.span
+                    key="check"
+                    initial={{ scale: 0, rotate: -90 }}
+                    animate={{ scale: 1, rotate: 0 }}
+                    transition={{
+                      type: "spring",
+                      stiffness: 300,
+                      damping: 20,
+                    }}
+                    className="relative inline-flex"
+                  >
+                    <TickCircle size={20} color="#fff" variant="Bold" />
+                  </motion.span>
+                ) : (
+                  <span className="relative">{step.number}</span>
+                )}
+              </span>
+              <div className="flex flex-col gap-0.5 pt-1.5 flex-1 min-w-0">
                 <h3
                   className={clsx(
-                    "text-sm font-medium",
-                    isActive ? "text-[#4F46E5]" : "text-[#344054]"
+                    "text-sm font-semibold tracking-tight transition-colors",
+                    isActive && "text-[#101828]",
+                    isCompleted && "text-[#101828]",
+                    isUpcoming && "text-[#667085]"
                   )}
                 >
                   {step.title}
                 </h3>
-                <p className="text-xs text-[#667085] mt-0.5">
+                <p
+                  className={clsx(
+                    "text-[11px] leading-relaxed transition-colors",
+                    isActive ? "text-[#475467]" : "text-[#98A2B3]"
+                  )}
+                >
                   {step.description}
                 </p>
               </div>
             </button>
             {index < STEPS.length - 1 && (
-              <div className="ml-7 h-6 border-l-2 border-[#E5E7EB]" />
+              <div className="flex items-center pl-6 pr-2 h-5">
+                <span className="relative w-0.5 h-full rounded-full bg-gray-200 overflow-hidden">
+                  <motion.span
+                    initial={{ scaleY: 0 }}
+                    animate={{ scaleY: lineDone ? 1 : 0 }}
+                    transition={{ duration: 0.4, ease }}
+                    style={{ originY: 0 }}
+                    className="absolute inset-0 bg-gradient-to-b from-[#3850d9] to-[#7a4cff] rounded-full"
+                  />
+                </span>
+              </div>
             )}
           </div>
         );
@@ -109,32 +150,43 @@ const StepRail = () => {
 
 const StepSwitch = () => {
   const { currentStep } = useTrade();
-  if (currentStep === 1) return <Step1SelectMarketplace />;
-  if (currentStep === 2) return <Step2SelectReceipt />;
-  if (currentStep === 3) return <Step3SetTradeDetails />;
-  if (currentStep === 4) return <Step4ReviewConfirm />;
-  return <Step5Success />;
+  return (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={currentStep}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: 0.3, ease }}
+      >
+        {currentStep === 1 && <Step1SelectMarketplace />}
+        {currentStep === 2 && <Step2SelectReceipt />}
+        {currentStep === 3 && <Step3SetTradeDetails />}
+        {currentStep === 4 && <Step4ReviewConfirm />}
+        {currentStep === 5 && <Step5Success />}
+      </motion.div>
+    </AnimatePresence>
+  );
 };
 
 export const TradeCommoditySetup = () => {
   return (
     <TradeProvider>
-      <div className="flex h-full overflow-hidden bg-white">
-        <aside className="w-72 flex-shrink-0 border-r border-[#E5E7EB] p-4 overflow-auto">
-          <div className="flex flex-col gap-2 mb-6">
-            <h2 className="text-xl font-semibold text-[#101828]">
-              Trade your commodity
+      <div className="flex h-full overflow-hidden">
+        <aside className="relative w-[280px] flex-shrink-0 bg-gradient-to-b from-white via-[#FAFAFC] to-[#F4F3FF]/30 border-r border-gray-100 flex flex-col gap-6 p-5 overflow-auto z-10">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-sm font-bold tracking-tight text-[#101828]">
+              Trade flow
             </h2>
-            <p className="text-sm text-[#667085]">
-              List your warehouse receipts on the exchange to sell your
-              commodities.
+            <p className="text-xs text-[#667085] leading-relaxed">
+              Five steps from receipt to exchange listing.
             </p>
           </div>
           <StepRail />
         </aside>
 
         <div className="flex-1 flex flex-col overflow-auto">
-          <div className="flex-1 overflow-auto p-6 flex flex-col gap-8">
+          <div className="flex-1 overflow-auto p-6 flex flex-col gap-6">
             <StepSwitch />
             <MarketplaceListings />
           </div>

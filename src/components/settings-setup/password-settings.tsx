@@ -63,14 +63,18 @@ export const PasswordSettings = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {/* Change Password */}
       <form
         onSubmit={form.onSubmit(handleSubmit)}
-        className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6"
+        className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
       >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+        />
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold text-[#101828]">Password</h2>
+          <h2 className="text-base font-bold tracking-tight text-[#101828]">Password</h2>
           <p className="text-sm text-[#667085]">
             Update the password you use to sign into SecureStore.
           </p>
@@ -124,7 +128,7 @@ export const PasswordSettings = () => {
               variant="primary"
               loading={change.isPending}
               classNames={{
-                root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
+                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
               }}
             >
               Update password
@@ -134,9 +138,13 @@ export const PasswordSettings = () => {
       </form>
 
       {/* Transaction PIN */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-6">
+      <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#12B76A] via-[#3CCB7F] to-[#12B76A] opacity-60"
+        />
         <div className="flex flex-col gap-1">
-          <h3 className="text-base font-semibold text-[#101828]">
+          <h3 className="text-base font-bold tracking-tight text-[#101828]">
             Transaction PIN
           </h3>
           <p className="text-sm text-[#667085]">
@@ -173,7 +181,7 @@ export const PasswordSettings = () => {
               variant="primary"
               disabled={pin.length !== 4}
               classNames={{
-                root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
+                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
               }}
             >
               Update PIN
@@ -183,10 +191,14 @@ export const PasswordSettings = () => {
       </div>
 
       {/* Two-Factor Authentication */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 flex flex-col gap-4">
+      <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#F79009] via-[#FDB022] to-[#F79009] opacity-60"
+        />
         <div className="flex items-center justify-between">
           <div className="flex flex-col gap-2">
-            <h3 className="text-lg font-semibold text-[#101828]">
+            <h3 className="text-base font-bold tracking-tight text-[#101828]">
               Two-factor Authentication
             </h3>
             <div className="flex flex-col gap-1">

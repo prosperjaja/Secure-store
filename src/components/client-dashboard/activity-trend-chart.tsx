@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Skeleton } from "@mantine/core";
+import { motion } from "framer-motion";
 import { ChartFilter } from "./chart-filter";
 import { useActivityTrend } from "../../hooks/dashboard/use-activity-trend";
 import { ActivityTrendRange } from "../../api/types/dashboard";
@@ -66,15 +67,17 @@ export const ActivityTrendChart = () => {
   const isEmpty = !isLoading && !isError && points.length === 0;
 
   return (
-    <figure className="flex-1 flex flex-col rounded-lg border bg-white border-gray-200 h-full p-3 gap-3">
+    <figure className="flex-1 flex flex-col rounded-2xl border bg-white border-gray-100 h-full p-4 gap-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       <div className="flex items-center justify-between gap-4">
-        <span className="flex flex-col gap-1">
-          <h3 className="text-lg font-medium text-[#0E1C43]">Activity Trend</h3>
+        <span className="flex flex-col gap-0.5">
+          <h3 className="text-base font-semibold tracking-tight text-[#0E1C43]">
+            Activity Trend
+          </h3>
           {isLoading ? (
             <Skeleton height={16} width={140} />
           ) : (
-            <p className="text-sm text-[#667085]">
-              <span className="text-xl font-bold text-[#0E1C43] leading-none mr-1.5">
+            <p className="text-xs text-[#667085]">
+              <span className="text-xl font-bold text-[#0E1C43] leading-none mr-1.5 tabular-nums tracking-tight">
                 {totalActivities.toLocaleString()}
               </span>
               total activities ({range})
@@ -102,14 +105,19 @@ export const ActivityTrendChart = () => {
           />
         ) : (
           <svg
+            key={range}
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             preserveAspectRatio="none"
             className="w-full h-full"
           >
             <defs>
               <linearGradient id="activityFill" x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor="#4A3AFF" stopOpacity="0.25" />
+                <stop offset="0%" stopColor="#4A3AFF" stopOpacity="0.28" />
                 <stop offset="100%" stopColor="#4A3AFF" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="activityStroke" x1="0" x2="1" y1="0" y2="0">
+                <stop offset="0%" stopColor="#3850d9" />
+                <stop offset="100%" stopColor="#7a4cff" />
               </linearGradient>
             </defs>
 
@@ -124,8 +132,8 @@ export const ActivityTrendChart = () => {
                     x2={WIDTH - PADDING_X}
                     y1={y}
                     y2={y}
-                    stroke="#E9EAF0"
-                    strokeDasharray="3 3"
+                    stroke="#EAECF0"
+                    strokeDasharray="3 4"
                   />
                   <text
                     x={PADDING_X - 6}
@@ -141,23 +149,34 @@ export const ActivityTrendChart = () => {
             })}
 
             {/* Area under line */}
-            {areaPath && <path d={areaPath} fill="url(#activityFill)" />}
+            {areaPath && (
+              <motion.path
+                d={areaPath}
+                fill="url(#activityFill)"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.6, delay: 0.4 }}
+              />
+            )}
 
             {/* Line */}
             {linePath && (
-              <path
+              <motion.path
                 d={linePath}
                 fill="none"
-                stroke="#4A3AFF"
-                strokeWidth={2}
+                stroke="url(#activityStroke)"
+                strokeWidth={2.5}
                 strokeLinejoin="round"
                 strokeLinecap="round"
+                initial={{ pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }}
               />
             )}
 
             {/* Data points */}
             {points.map((p, i) => (
-              <circle
+              <motion.circle
                 key={`${p.date}-${i}`}
                 cx={xAt(i)}
                 cy={yAt(p.activityCount)}
@@ -165,11 +184,18 @@ export const ActivityTrendChart = () => {
                 fill="#fff"
                 stroke="#4A3AFF"
                 strokeWidth={2}
+                initial={{ opacity: 0, scale: 0 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{
+                  duration: 0.25,
+                  delay: 0.5 + i * (0.6 / Math.max(points.length, 1)),
+                  ease: [0.22, 1, 0.36, 1],
+                }}
               >
                 <title>
                   {formatShortDate(p.date)} — {p.activityCount} activity
                 </title>
-              </circle>
+              </motion.circle>
             ))}
 
             {/* X-axis labels (first, middle, last to avoid crowding) */}

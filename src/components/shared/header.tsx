@@ -9,11 +9,17 @@ import { NotificationBell } from "../notifications/notification-bell";
 
 export const Header = () => {
   return (
-    <header className="w-full p-3 bg-[#f5f5f6] flex items-center gap-5 justify-between border-l-[0.5px] border-l-gray-400  border-b border-b-gray-400">
+    <header className="relative w-full px-4 py-3 flex items-center gap-5 justify-between bg-white/70 backdrop-blur-xl border-b border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       <Breadcrumbs />
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         <RoleSwitcher />
-        <IoMailOutline size={18} color="#172d71" className="cursor-pointer" />
+        <button
+          type="button"
+          aria-label="Open mailbox"
+          className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#172d71] hover:bg-[#F4F3FF] hover:text-[#5925DC] transition-colors duration-150 cursor-pointer"
+        >
+          <IoMailOutline size={18} color="currentColor" />
+        </button>
         <NotificationBell />
         <HeaderMenu />
       </div>

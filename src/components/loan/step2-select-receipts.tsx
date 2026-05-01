@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { Skeleton, Checkbox } from "@mantine/core";
 import clsx from "clsx";
+import { motion } from "framer-motion";
+import { ReceiptItem } from "iconsax-reactjs";
 
 import { Button } from "../ui/mantine/button";
 import { usePledgeableReceipts } from "../../hooks/loans/use-pledgeable-receipts";
@@ -12,6 +14,19 @@ import { formatUnit } from "../request-withdrawal/fee-utils";
 import { PledgeableReceipt } from "../../api/types/loans";
 
 const ALL_TAB = "__all__";
+
+const Field = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+}) => (
+  <div className="flex items-center justify-between">
+    <span className="text-xs text-[#667085]">{label}</span>
+    <span className="text-xs font-semibold text-[#101828]">{value}</span>
+  </div>
+);
 
 export const Step2SelectReceipts = () => {
   const { pledges, toggleReceipt, next, back } = useLoan();
@@ -64,7 +79,7 @@ export const Step2SelectReceipts = () => {
     <div className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold text-[#101828]">
+          <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
             Select Receipts to Pledge
           </h2>
           <p className="text-sm text-[#667085]">
@@ -72,7 +87,8 @@ export const Step2SelectReceipts = () => {
           </p>
         </div>
         {pledges.length > 0 && (
-          <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F4F3FF] text-[#4F46E5]">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-gradient-to-br from-[#F4F3FF] to-[#EEF2FF] text-[#3850d9] ring-1 ring-inset ring-[#E0DDFF]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#3850d9]" />
             {pledges.length} selected
           </span>
         )}
@@ -86,64 +102,107 @@ export const Step2SelectReceipts = () => {
       ) : (
         <>
           {commodities.length > 0 && (
-            <div className="flex items-center gap-2 border-b border-[#E5E7EB] overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setActiveTab(ALL_TAB)}
-                className={clsx(
-                  "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-                  activeTab === ALL_TAB
-                    ? "border-[#4F46E5] text-[#4F46E5]"
-                    : "border-transparent text-[#667085] hover:text-[#101828]"
-                )}
-              >
-                All ({receipts.length})
-              </button>
-              {commodities.map((c) => {
-                const count = receipts.filter((r) => r.commodity === c).length;
+            <div className="flex items-center gap-1 bg-white/70 backdrop-blur border border-gray-200/70 rounded-xl p-1 shadow-[0_1px_2px_rgba(16,24,40,0.04)] w-fit overflow-x-auto">
+              {[
+                { value: ALL_TAB, label: "All", count: receipts.length },
+                ...commodities.map((c) => ({
+                  value: c,
+                  label: c,
+                  count: receipts.filter((r) => r.commodity === c).length,
+                })),
+              ].map((tab) => {
+                const active = activeTab === tab.value;
                 return (
                   <button
-                    key={c}
+                    key={tab.value}
                     type="button"
-                    onClick={() => setActiveTab(c)}
+                    onClick={() => setActiveTab(tab.value)}
                     className={clsx(
-                      "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-                      activeTab === c
-                        ? "border-[#4F46E5] text-[#4F46E5]"
-                        : "border-transparent text-[#667085] hover:text-[#101828]"
+                      "relative px-3.5 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-2",
+                      active
+                        ? "text-white"
+                        : "text-[#667085] hover:text-[#344054]"
                     )}
                   >
-                    {c} ({count})
+                    {active && (
+                      <motion.span
+                        layoutId="loan-step2-tab-pill"
+                        className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
+                        transition={{
+                          type: "spring",
+                          stiffness: 400,
+                          damping: 32,
+                        }}
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                    <span
+                      className={clsx(
+                        "relative z-10 inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 text-[10px] font-bold rounded-full tabular-nums",
+                        active
+                          ? "bg-white/25 text-white border border-white/30"
+                          : "bg-gray-100 text-[#475467] border border-gray-200/60"
+                      )}
+                    >
+                      {tab.count}
+                    </span>
                   </button>
                 );
               })}
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <motion.div
+            initial="hidden"
+            animate="show"
+            variants={{
+              hidden: {},
+              show: { transition: { staggerChildren: 0.04 } },
+            }}
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+          >
             {filtered.map((r) => {
               const selected = isSelected(r);
               const unit = formatUnit(r.unit);
               return (
-                <button
+                <motion.button
                   key={r.id}
                   type="button"
                   onClick={() => toggleReceipt(r)}
+                  variants={{
+                    hidden: { opacity: 0, y: 8 },
+                    show: { opacity: 1, y: 0 },
+                  }}
+                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                  whileHover={{ y: -3 }}
                   className={clsx(
-                    "text-left border-2 rounded-xl p-5 flex flex-col gap-3 transition-all cursor-pointer hover:shadow-md",
+                    "relative text-left rounded-2xl p-5 flex flex-col gap-3 transition-all cursor-pointer overflow-hidden",
                     selected
-                      ? "border-[#4F46E5] bg-[#F5F5FF]"
-                      : "border-[#E5E7EB] bg-white"
+                      ? "bg-gradient-to-br from-[#F4F3FF] via-white to-[#EEF2FF] border border-[#3850d9] shadow-[0_18px_40px_-18px_rgba(56,80,217,0.45)]"
+                      : "bg-white border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-[0_18px_40px_-18px_rgba(16,24,40,0.18)]"
                   )}
                 >
+                  <span
+                    aria-hidden
+                    className={clsx(
+                      "pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] transition-opacity",
+                      selected ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+
                   <div className="flex items-start justify-between">
-                    <div className="flex flex-col gap-1">
-                      <span className="text-sm font-semibold text-[#101828]">
-                        Receipt ID: {r.receiptNumber}
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF]">
+                        <ReceiptItem size={18} color="#3850d9" variant="Bold" />
                       </span>
-                      <span className="w-fit px-2.5 py-1 rounded-full text-xs font-medium bg-[#ECFDF3] text-[#12B76A]">
-                        Eligible
-                      </span>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+                          Receipt ID
+                        </span>
+                        <span className="text-sm font-bold text-[#101828] tracking-tight">
+                          {r.receiptNumber}
+                        </span>
+                      </div>
                     </div>
                     <Checkbox
                       checked={selected}
@@ -154,43 +213,31 @@ export const Step2SelectReceipts = () => {
                     />
                   </div>
 
-                  <div className="flex flex-col gap-2 pt-3 border-t border-dashed border-[#E5E7EB]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-[#667085]">Commodity</span>
-                      <span className="text-xs font-medium text-[#101828]">
-                        {r.commodity ?? "—"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-[#667085]">
-                        Available quantity
-                      </span>
-                      <span className="text-xs font-medium text-[#101828]">
-                        {r.availableQuantity.toLocaleString()}
-                        {unit ? ` ${unit}` : ""}
-                      </span>
-                    </div>
-                    {r.grade && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#667085]">Grade</span>
-                        <span className="text-xs font-medium text-[#101828]">
-                          {r.grade}
+                  <span className="inline-flex w-fit items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold bg-[#ECFDF3] text-[#067647] ring-1 ring-inset ring-[#067647]/15">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#12B76A]" />
+                    Eligible
+                  </span>
+
+                  <div className="flex flex-col gap-2 pt-3 border-t border-dashed border-gray-200">
+                    <Field label="Commodity" value={r.commodity ?? "—"} />
+                    <Field
+                      label="Available quantity"
+                      value={
+                        <span className="tabular-nums">
+                          {r.availableQuantity.toLocaleString()}
+                          {unit ? ` ${unit}` : ""}
                         </span>
-                      </div>
-                    )}
+                      }
+                    />
+                    {r.grade && <Field label="Grade" value={r.grade} />}
                     {r.warehouse && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#667085]">Warehouse</span>
-                        <span className="text-xs font-medium text-[#101828]">
-                          {r.warehouse}
-                        </span>
-                      </div>
+                      <Field label="Warehouse" value={r.warehouse} />
                     )}
                   </div>
-                </button>
+                </motion.button>
               );
             })}
-          </div>
+          </motion.div>
         </>
       )}
 
@@ -207,7 +254,7 @@ export const Step2SelectReceipts = () => {
           disabled={pledges.length === 0}
           onClick={() => next()}
           classNames={{
-            root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50 disabled:!shadow-none",
           }}
         >
           Continue

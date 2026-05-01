@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import { InfoCircle, Printer } from "iconsax-reactjs";
+import { InfoCircle, Printer, ReceiptItem } from "iconsax-reactjs";
+import { motion } from "framer-motion";
 import { Button } from "../ui/mantine/button";
 import { useWithdrawal } from "./withdrawal-context";
 import { useCreateWithdrawal } from "../../hooks/withdrawals/use-create-withdrawal";
@@ -17,6 +18,24 @@ const formatDate = (value: string | Date | null | undefined) => {
     day: "2-digit",
   });
 };
+
+const Detail = ({ label, value }: { label: string; value: React.ReactNode }) => (
+  <div className="flex flex-col gap-1">
+    <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+      {label}
+    </span>
+    <span className="text-sm font-semibold text-[#101828]">{value}</span>
+  </div>
+);
+
+const SectionLabel = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex items-center gap-2 py-1">
+    <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
+      {children}
+    </span>
+    <span className="flex-1 h-px bg-gradient-to-r from-gray-200 to-transparent" />
+  </div>
+);
 
 export const Step2WithdrawalSummary = () => {
   const {
@@ -46,7 +65,7 @@ export const Step2WithdrawalSummary = () => {
             variant="primary"
             onClick={() => goToStep(1)}
             classNames={{
-              root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+              root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
             }}
           >
             Start over
@@ -102,11 +121,11 @@ export const Step2WithdrawalSummary = () => {
     <div className="flex flex-col gap-6 max-w-[860px]">
       <div className="flex items-center justify-between">
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold text-[#101828]">
+          <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
             Withdrawal summary
           </h2>
           <p className="text-sm text-[#667085]">
-            Confirm your details before proceeding to payment
+            Confirm your details before proceeding to payment.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -115,7 +134,7 @@ export const Step2WithdrawalSummary = () => {
             onClick={handlePrint}
             leftSection={<Printer size={16} color="#344054" />}
             classNames={{
-              root: "!rounded-lg !border-[#D0D5DD] !px-4 !h-10",
+              root: "!rounded-lg !border-[#D0D5DD] !px-4 !h-10 hover:!bg-gray-50 transition-colors",
             }}
           >
             Print summary
@@ -123,139 +142,162 @@ export const Step2WithdrawalSummary = () => {
         </div>
       </div>
 
-      <div ref={printRef} className="flex flex-col gap-6">
-        <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
-            <h3 className="text-sm font-semibold text-[#101828]">
-              Receipt ID: {details.receiptNumber}
-            </h3>
+      <div ref={printRef} className="flex flex-col gap-4">
+        {/* Receipt summary card */}
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden bg-white border border-gray-100 rounded-2xl p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+        >
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+          />
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF]">
+                <ReceiptItem size={18} color="#3850d9" variant="Bold" />
+              </span>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+                  Receipt ID
+                </span>
+                <span className="text-base font-bold text-[#101828] tracking-tight">
+                  {details.receiptNumber}
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-col gap-3">
-            <h4 className="text-xs font-medium text-[#667085] section">
-              Commodity information
-            </h4>
+            <SectionLabel>Commodity information</SectionLabel>
             <div className="grid grid-cols-3 gap-4">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">TYPE</span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {details.commodity}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">QUANTITY</span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {form.quantity}
-                  {unitLabel ? ` ${unitLabel}` : ""}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">QUALITY</span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {details.grade ?? "—"}
-                </span>
-              </div>
+              <Detail label="Type" value={details.commodity} />
+              <Detail
+                label="Quantity"
+                value={
+                  <span className="tabular-nums">
+                    {form.quantity}
+                    {unitLabel ? ` ${unitLabel}` : ""}
+                  </span>
+                }
+              />
+              <Detail label="Quality" value={details.grade ?? "—"} />
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 pt-3 border-t border-[#E5E7EB]">
-            <h4 className="text-xs font-medium text-[#667085] section">
-              Storage information
-            </h4>
+          <div className="flex flex-col gap-3">
+            <SectionLabel>Storage information</SectionLabel>
             <div className="grid grid-cols-3 gap-4">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">
-                  WAREHOUSE LOCATION
-                </span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {details.warehouseLocation ?? "—"}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">
-                  DATE DEPOSITED
-                </span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {formatDate(details.dateOfDeposit)}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">
-                  EXPIRY DATE
-                </span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {formatDate(details.expiryDate)}
-                </span>
-              </div>
+              <Detail
+                label="Warehouse location"
+                value={details.warehouseLocation ?? "—"}
+              />
+              <Detail
+                label="Date deposited"
+                value={formatDate(details.dateOfDeposit)}
+              />
+              <Detail
+                label="Expiry date"
+                value={formatDate(details.expiryDate)}
+              />
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 pt-3 border-t border-[#E5E7EB]">
-            <h4 className="text-xs font-medium text-[#667085] section">
-              Planned withdrawal
-            </h4>
+          <div className="flex flex-col gap-3">
+            <SectionLabel>Planned withdrawal</SectionLabel>
             <div className="grid grid-cols-2 gap-4">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#667085] muted">
-                  PLANNED DATE
-                </span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {formatDate(form.plannedDate)}
-                </span>
-              </div>
+              <Detail
+                label="Planned date"
+                value={formatDate(form.plannedDate)}
+              />
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 pt-3 border-t border-[#E5E7EB]">
-            <h4 className="text-xs font-medium text-[#667085] section">
-              Reason for withdrawal
-            </h4>
-            <p className="text-sm text-[#101828]">{form.reason}</p>
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-[#667085]">Description</span>
-            <span className="text-sm text-[#667085]">Amount (NGN)</span>
-          </div>
-          {lines.length === 0 ? (
-            <p className="text-sm text-[#667085]">
-              No breakdown was returned — the total below reflects the full fee.
+          <div className="flex flex-col gap-2">
+            <SectionLabel>Reason for withdrawal</SectionLabel>
+            <p className="text-sm text-[#475467] leading-relaxed">
+              {form.reason}
             </p>
-          ) : (
-            lines.map((line, idx) => (
-              <div
-                key={`${line.label}-${idx}`}
-                className="flex items-center justify-between py-3 border-b border-[#E5E7EB] row last:border-0"
-              >
-                <span className="text-sm text-[#101828]">{line.label}</span>
-                <span className="text-sm font-medium text-[#101828]">
-                  {formatCurrency(line.amount)}
-                </span>
-              </div>
-            ))
-          )}
-          <div className="flex items-center justify-between pt-3 total">
-            <span className="text-base font-semibold text-[#101828]">
-              Total
+          </div>
+        </motion.div>
+
+        {/* Fee breakdown — gradient totals row */}
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{
+            duration: 0.4,
+            ease: [0.22, 1, 0.36, 1],
+            delay: 0.08,
+          }}
+          className="bg-white border border-gray-100 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
+        >
+          <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gradient-to-r from-white via-[#FAFAFC] to-[#F4F3FF]/40">
+            <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
+              Description
             </span>
-            <span className="text-base font-semibold text-[#101828]">
-              {formatCurrency(total)}
+            <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
+              Amount (NGN)
             </span>
           </div>
-        </div>
+
+          <div className="flex flex-col px-5 py-3">
+            {lines.length === 0 ? (
+              <p className="text-sm text-[#667085] py-3 row">
+                No breakdown was returned — the total below reflects the full fee.
+              </p>
+            ) : (
+              lines.map((line, idx) => (
+                <div
+                  key={`${line.label}-${idx}`}
+                  className="flex items-center justify-between py-3 border-b border-dashed border-gray-200 last:border-0 row"
+                >
+                  <span className="text-sm text-[#475467] font-medium">
+                    {line.label}
+                  </span>
+                  <span className="text-sm font-semibold text-[#101828] tabular-nums">
+                    {formatCurrency(line.amount)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="relative overflow-hidden p-5 text-white total"
+            style={{
+              backgroundImage:
+                "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
+            }}
+          >
+            <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
+            <div className="relative flex items-center justify-between">
+              <span className="text-sm font-bold uppercase tracking-wider text-white/90">
+                Total
+              </span>
+              <span className="text-2xl font-bold tabular-nums bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent">
+                {formatCurrency(total)}
+              </span>
+            </div>
+          </div>
+        </motion.div>
       </div>
 
-      <div className="bg-[#FEF6EE] border border-[#FDB022] rounded-lg p-4 flex items-start gap-3">
-        <InfoCircle size={20} color="#FDB022" className="mt-0.5 flex-shrink-0" />
-        <div className="flex flex-col gap-1">
-          <h4 className="text-sm font-semibold text-[#B54708]">
+      {/* Warning notice */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#FFF8E6] via-white to-[#FFFAEB] border border-[#FDB022]/40 rounded-2xl p-4 flex items-start gap-3">
+        <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#FDB022]/15 blur-3xl" />
+        <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FEDF89] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <InfoCircle size={16} color="#B54708" variant="Bold" />
+        </span>
+        <div className="relative flex flex-col gap-1">
+          <h4 className="text-sm font-bold tracking-tight text-[#B54708]">
             Storage fees keep accruing
           </h4>
-          <p className="text-xs text-[#93370D]">
-            Fees continue to accrue if withdrawal is not completed within 48 hours
-            of approval.
+          <p className="text-xs text-[#93370D] leading-relaxed">
+            Fees continue to accrue if withdrawal is not completed within 48
+            hours of approval.
           </p>
         </div>
       </div>
@@ -274,7 +316,7 @@ export const Step2WithdrawalSummary = () => {
           loading={create.isPending}
           onClick={handleContinue}
           classNames={{
-            root: "!rounded-lg !bg-[#4F46E5] hover:!bg-[#4338CA] !px-6",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
           }}
         >
           Continue to payment

@@ -1,6 +1,8 @@
 "use client";
 
 import clsx from "clsx";
+import { motion } from "framer-motion";
+import { TickCircle } from "iconsax-reactjs";
 import { useWithdrawal } from "./withdrawal-context";
 
 const steps = [
@@ -22,51 +24,113 @@ export const WithdrawalStepSidebar = () => {
   const { currentStep } = useWithdrawal();
 
   return (
-    <aside className="w-[280px] bg-white border-r border-[#E5E7EB] flex flex-col p-6 gap-8">
-      {steps.map((step, index) => (
-        <div key={step.number} className="flex flex-col gap-2">
-          <div
-            className={clsx("flex items-start gap-3 transition-all", {
-              "opacity-100": currentStep >= step.number,
-              "opacity-40": currentStep < step.number,
-            })}
-          >
-            <span
-              className={clsx(
-                "w-10 h-10 rounded-full flex items-center justify-center text-sm font-semibold transition-all flex-shrink-0",
-                {
-                  "bg-[#4F46E5] text-white": currentStep === step.number,
-                  "bg-[#12B76A] text-white": currentStep > step.number,
-                  "bg-[#F3F4F6] text-[#667085]": currentStep < step.number,
-                }
-              )}
-            >
-              {currentStep > step.number ? "✓" : step.number}
-            </span>
-            <div className="flex flex-col gap-1">
-              <p
-                className={clsx("text-sm font-semibold transition-all", {
-                  "text-[#101828]": currentStep >= step.number,
-                  "text-[#667085]": currentStep < step.number,
-                })}
+    <aside className="relative w-[280px] bg-gradient-to-b from-white via-[#FAFAFC] to-[#F4F3FF]/30 border-r border-gray-100 flex flex-col p-6 gap-6 z-10">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-sm font-bold tracking-tight text-[#101828]">
+          Withdrawal request
+        </h2>
+        <p className="text-xs text-[#667085] leading-relaxed">
+          Four steps from receipt to release.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        {steps.map((step, index) => {
+          const isActive = currentStep === step.number;
+          const isDone = currentStep > step.number;
+          const isPending = currentStep < step.number;
+          const lineDone = currentStep > step.number;
+
+          return (
+            <div key={step.number} className="flex flex-col gap-0.5">
+              <div
+                className={clsx(
+                  "relative flex items-start gap-3 px-2 py-2 rounded-xl transition-all",
+                  isActive &&
+                    "bg-white border border-[#E0DDFF] shadow-[0_2px_10px_-4px_rgba(56,80,217,0.18)]"
+                )}
               >
-                {step.title}
-              </p>
-              <p className="text-xs text-[#667085]">{step.subtitle}</p>
+                <span
+                  className={clsx(
+                    "relative w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all flex-shrink-0",
+                    isActive &&
+                      "bg-gradient-to-br from-[#3850d9] to-[#7a4cff] text-white shadow-[0_6px_16px_-6px_rgba(74,58,255,0.5)]",
+                    isDone &&
+                      "bg-gradient-to-br from-[#12B76A] to-[#3CCB7F] text-white shadow-[0_6px_16px_-8px_rgba(18,183,106,0.45)]",
+                    isPending && "bg-gray-100 text-[#98A2B3]"
+                  )}
+                >
+                  {isActive && (
+                    <motion.span
+                      aria-hidden
+                      className="absolute inset-0 rounded-full ring-4 ring-[#7a4cff]/15"
+                      initial={{ opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{
+                        duration: 0.4,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                    />
+                  )}
+                  {isDone ? (
+                    <motion.span
+                      key="check"
+                      initial={{ scale: 0, rotate: -90 }}
+                      animate={{ scale: 1, rotate: 0 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 300,
+                        damping: 20,
+                      }}
+                      className="relative inline-flex"
+                    >
+                      <TickCircle size={20} color="#fff" variant="Bold" />
+                    </motion.span>
+                  ) : (
+                    <span className="relative">{step.number}</span>
+                  )}
+                </span>
+                <div className="flex flex-col gap-0.5 pt-1.5">
+                  <p
+                    className={clsx(
+                      "text-sm font-semibold tracking-tight transition-colors",
+                      isActive && "text-[#101828]",
+                      isDone && "text-[#101828]",
+                      isPending && "text-[#667085]"
+                    )}
+                  >
+                    {step.title}
+                  </p>
+                  <p
+                    className={clsx(
+                      "text-[11px] leading-relaxed transition-colors",
+                      isActive ? "text-[#475467]" : "text-[#98A2B3]"
+                    )}
+                  >
+                    {step.subtitle}
+                  </p>
+                </div>
+              </div>
+              {index < steps.length - 1 && (
+                <div className="flex items-center pl-6 pr-2 h-5">
+                  <span className="relative w-0.5 h-full rounded-full bg-gray-200 overflow-hidden">
+                    <motion.span
+                      initial={{ scaleY: 0 }}
+                      animate={{ scaleY: lineDone ? 1 : 0 }}
+                      transition={{
+                        duration: 0.4,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      style={{ originY: 0 }}
+                      className="absolute inset-0 bg-gradient-to-b from-[#3850d9] to-[#7a4cff] rounded-full"
+                    />
+                  </span>
+                </div>
+              )}
             </div>
-          </div>
-          {index < steps.length - 1 && (
-            <div className="flex items-center pl-5">
-              <span
-                className={clsx("w-0.5 h-8 transition-all", {
-                  "bg-[#4F46E5]": currentStep > step.number,
-                  "bg-[#E5E7EB]": currentStep <= step.number,
-                })}
-              />
-            </div>
-          )}
-        </div>
-      ))}
+          );
+        })}
+      </div>
     </aside>
   );
 };

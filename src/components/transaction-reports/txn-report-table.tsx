@@ -6,6 +6,8 @@ import clsx from "clsx";
 import { FaPrint } from "react-icons/fa6";
 import { IoEyeOutline } from "react-icons/io5";
 import { MdOutlineFileDownload } from "react-icons/md";
+import { motion } from "framer-motion";
+import { ArrowLeft, ArrowRight } from "iconsax-reactjs";
 
 import { useTransactions } from "../../hooks/transactions/use-transactions";
 import { TransactionType } from "./transaction-tabs";
@@ -28,13 +30,46 @@ const TAB_TO_BACKEND: Record<TransactionType, string | undefined> = {
   pledged: "PLEDGE",
 };
 
-const STATUS_STYLES: Record<string, string> = {
-  COMPLETED: "bg-[#ECFDF3] text-[#12B76A]",
-  APPROVED: "bg-[#ECFDF3] text-[#12B76A]",
-  PENDING: "bg-[#FEF6EE] text-[#FDB022]",
-  PENDING_PAYMENT: "bg-[#FEF6EE] text-[#FDB022]",
-  REJECTED: "bg-[#FEF3F2] text-[#F04438]",
-  CANCELLED: "bg-gray-100 text-gray-600",
+const STATUS_STYLES: Record<
+  string,
+  { dot: string; text: string; bg: string; ring: string }
+> = {
+  COMPLETED: {
+    dot: "bg-[#12B76A]",
+    text: "text-[#067647]",
+    bg: "bg-[#ECFDF3]",
+    ring: "ring-[#067647]/15",
+  },
+  APPROVED: {
+    dot: "bg-[#12B76A]",
+    text: "text-[#067647]",
+    bg: "bg-[#ECFDF3]",
+    ring: "ring-[#067647]/15",
+  },
+  PENDING: {
+    dot: "bg-[#F79009]",
+    text: "text-[#B54708]",
+    bg: "bg-[#FFFAEB]",
+    ring: "ring-[#B54708]/15",
+  },
+  PENDING_PAYMENT: {
+    dot: "bg-[#F79009]",
+    text: "text-[#B54708]",
+    bg: "bg-[#FFFAEB]",
+    ring: "ring-[#B54708]/15",
+  },
+  REJECTED: {
+    dot: "bg-[#F04438]",
+    text: "text-[#B42318]",
+    bg: "bg-[#FEF3F2]",
+    ring: "ring-[#B42318]/15",
+  },
+  CANCELLED: {
+    dot: "bg-[#667085]",
+    text: "text-[#475467]",
+    bg: "bg-[#F9FAFB]",
+    ring: "ring-[#475467]/15",
+  },
 };
 
 const pretty = (raw?: string) =>
@@ -71,6 +106,25 @@ const SkeletonRows = ({ count = 5 }: { count?: number }) =>
       ))}
     </Table.Tr>
   ));
+
+const ActionIcon = ({
+  children,
+  label,
+  onClick,
+}: {
+  children: React.ReactNode;
+  label: string;
+  onClick?: () => void;
+}) => (
+  <button
+    type="button"
+    aria-label={label}
+    onClick={onClick}
+    className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#475467] hover:bg-[#F4F3FF] hover:text-[#5925DC] transition-colors duration-150 cursor-pointer"
+  >
+    {children}
+  </button>
+);
 
 export const TxnReportTable = ({
   filterType = "all",
@@ -140,85 +194,126 @@ export const TxnReportTable = ({
     );
   }
 
-  const renderRow = (txn: TransactionRow) => (
-    <Table.Tr key={txn.id}>
-      <Table.Td className="font-medium">{txn.reference ?? txn.id}</Table.Td>
-      <Table.Td>
-        <span
-          className={clsx(
-            "px-2.5 py-1 rounded-full text-xs font-medium",
-            STATUS_STYLES[txn.status?.toUpperCase() ?? ""] ??
-              "bg-gray-100 text-gray-600"
-          )}
-        >
-          {pretty(txn.status) || "—"}
-        </span>
-      </Table.Td>
-      <Table.Td>{formatDate(txn.date)}</Table.Td>
-      <Table.Td>{pretty(txn.type)}</Table.Td>
-      <Table.Td>{txn.commodity ?? "—"}</Table.Td>
-      <Table.Td>
-        {typeof txn.quantity === "number" ? txn.quantity.toLocaleString() : "—"}
-      </Table.Td>
-      <Table.Td className="text-[#4F46E5]">
-        {txn.receiptNumber ?? "—"}
-      </Table.Td>
-      <Table.Td className="font-semibold">{formatMoney(txn.amount)}</Table.Td>
-      <Table.Td>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onView(txn.id)}
-            className="p-1.5 hover:bg-[#F3F4F6] rounded transition-colors cursor-pointer"
-            aria-label="View"
+  const renderRow = (txn: TransactionRow) => {
+    const style =
+      STATUS_STYLES[txn.status?.toUpperCase() ?? ""] ?? {
+        dot: "bg-[#667085]",
+        text: "text-[#475467]",
+        bg: "bg-[#F9FAFB]",
+        ring: "ring-[#475467]/15",
+      };
+    return (
+      <Table.Tr key={txn.id} className="group">
+        <Table.Td>
+          <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-1 h-5 rounded-full bg-gradient-to-b from-[#3850d9] to-[#7a4cff] opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+            <span className="text-sm font-semibold text-[#101828] tracking-tight">
+              {txn.reference ?? txn.id}
+            </span>
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <span
+            className={clsx(
+              "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full ring-1 ring-inset",
+              style.bg,
+              style.ring
+            )}
           >
-            <IoEyeOutline size={18} color="#667085" />
-          </button>
-          <button
-            type="button"
-            className="p-1.5 hover:bg-[#F3F4F6] rounded transition-colors cursor-pointer"
-            aria-label="Download"
-          >
-            <MdOutlineFileDownload size={18} color="#667085" />
-          </button>
-          <button
-            type="button"
-            className="p-1.5 hover:bg-[#F3F4F6] rounded transition-colors cursor-pointer"
-            aria-label="Print"
-          >
-            <FaPrint size={16} color="#667085" />
-          </button>
-        </div>
-      </Table.Td>
-    </Table.Tr>
-  );
+            <span className={clsx("w-1.5 h-1.5 rounded-full", style.dot)} />
+            <span className={clsx("text-xs font-semibold", style.text)}>
+              {pretty(txn.status) || "—"}
+            </span>
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm text-[#475467]">{formatDate(txn.date)}</span>
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm text-[#475467] font-medium">
+            {pretty(txn.type)}
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm text-[#475467]">
+            {txn.commodity ?? "—"}
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm text-[#475467] tabular-nums">
+            {typeof txn.quantity === "number"
+              ? txn.quantity.toLocaleString()
+              : "—"}
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm font-semibold text-[#5925DC]">
+            {txn.receiptNumber ?? "—"}
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm font-semibold text-[#101828] tabular-nums">
+            {formatMoney(txn.amount)}
+          </span>
+        </Table.Td>
+        <Table.Td>
+          <div className="flex items-center gap-1">
+            <ActionIcon label="View" onClick={() => onView(txn.id)}>
+              <IoEyeOutline size={16} />
+            </ActionIcon>
+            <ActionIcon label="Download">
+              <MdOutlineFileDownload size={16} />
+            </ActionIcon>
+            <ActionIcon label="Print">
+              <FaPrint size={14} />
+            </ActionIcon>
+          </div>
+        </Table.Td>
+      </Table.Tr>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      <div
+      <motion.div
+        key={`${filterType}-${page}-${search}`}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
         className={clsx(
-          "bg-white border border-[#E5E7EB] rounded-xl overflow-hidden",
+          "bg-white border border-gray-100 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] overflow-hidden",
           isFetching && "opacity-90"
         )}
       >
         <Table
+          highlightOnHover
           horizontalSpacing="md"
           verticalSpacing="md"
+          striped
+          stripedColor="#FCFBFF"
+          highlightOnHoverColor="#F4F3FF"
+          classNames={{
+            thead: "!bg-[#FAFAFB]",
+            tbody: "bg-white",
+          }}
           styles={{
             th: {
-              backgroundColor: "#F9FAFB",
-              color: "#667085",
+              color: "#475467",
               fontWeight: 600,
-              fontSize: "12px",
+              fontSize: "11px",
               textTransform: "uppercase",
+              letterSpacing: "0.05em",
               padding: "12px 16px",
-              borderBottom: "1px solid #E5E7EB",
+              borderBottom: "1px solid #F2F4F7",
+              position: "sticky",
+              top: 0,
+              zIndex: 1,
             },
             td: {
               color: "#101828",
               fontSize: "14px",
-              padding: "16px",
-              borderBottom: "1px solid #E5E7EB",
+              padding: "14px 16px",
+              borderBottom: "1px solid #F2F4F7",
             },
           }}
         >
@@ -243,22 +338,24 @@ export const TxnReportTable = ({
             )}
           </Table.Tbody>
         </Table>
-      </div>
+      </motion.div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between bg-white border border-gray-100 rounded-xl p-3 px-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
         <div className="text-sm text-[#667085]">
           {total > 0 ? (
             <>
               Showing{" "}
-              <span className="font-medium text-[#101828]">
+              <span className="font-semibold text-[#101828] tabular-nums">
                 {(page - 1) * pageSize + 1}
               </span>{" "}
               to{" "}
-              <span className="font-medium text-[#101828]">
+              <span className="font-semibold text-[#101828] tabular-nums">
                 {Math.min(page * pageSize, total)}
               </span>{" "}
               of{" "}
-              <span className="font-medium text-[#101828]">{total}</span>{" "}
+              <span className="font-semibold text-[#101828] tabular-nums">
+                {total}
+              </span>{" "}
               entries
             </>
           ) : (
@@ -270,21 +367,29 @@ export const TxnReportTable = ({
             type="button"
             onClick={() => onPageChange(Math.max(1, page - 1))}
             disabled={page <= 1 || isLoading}
-            className="px-3 py-2 border border-[#D0D5DD] rounded-lg text-sm font-medium text-[#344054] hover:bg-[#F9FAFB] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-3 py-1.5 border border-gray-200 bg-white rounded-lg text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
           >
+            <ArrowLeft size={14} color="#344054" />
             Previous
           </button>
           <span className="text-sm font-medium text-[#667085]">
-            Page <span className="text-[#101828]">{page}</span> of{" "}
-            <span className="text-[#101828]">{totalPages}</span>
+            Page{" "}
+            <span className="text-[#101828] font-semibold tabular-nums">
+              {page}
+            </span>{" "}
+            of{" "}
+            <span className="text-[#101828] font-semibold tabular-nums">
+              {totalPages}
+            </span>
           </span>
           <button
             type="button"
             onClick={() => onPageChange(Math.min(totalPages, page + 1))}
             disabled={page >= totalPages || isLoading}
-            className="px-3 py-2 border border-[#D0D5DD] rounded-lg text-sm font-medium text-[#344054] hover:bg-[#F9FAFB] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-3 py-1.5 border border-gray-200 bg-white rounded-lg text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
           >
             Next
+            <ArrowRight size={14} color="#344054" />
           </button>
         </div>
       </div>
