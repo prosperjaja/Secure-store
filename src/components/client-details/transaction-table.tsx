@@ -38,8 +38,8 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
 
   return (
     <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full">
+      <div className="w-full min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[900px]">
           <thead className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
             <tr>
               <th className="px-6 py-3 text-left">

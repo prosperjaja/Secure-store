@@ -4,9 +4,11 @@ export interface ClientRegistrationFormData {
   firstName?: string;
   lastName?: string;
   gender?: string;
+  /** ISO 3166-1 alpha-2 country code. */
   nationality?: string;
   dateOfBirth?: string;
-  focusCommodity?: string;
+  /** UUIDs of the commodities the client primarily handles (multi-select). */
+  focusCommodityIds?: string[];
   idDocument?: File;
 
   // Step 2: Contact Information
@@ -44,4 +46,6 @@ export interface ClientRegistrationFormData {
   occupation?: string;
   occupationDescription?: string;
   description?: string;
+  /** Client classification — FARMER | TRADER | PROCESSOR. */
+  type?: string;
 }

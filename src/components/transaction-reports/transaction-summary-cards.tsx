@@ -12,16 +12,12 @@ import { FaArrowRightArrowLeft } from "react-icons/fa6";
 import { MdOutlineCallReceived, MdOutlineCallMade } from "react-icons/md";
 import { GoLock } from "react-icons/go";
 
-import { useTransactionCounts } from "../../hooks/transactions/use-transaction-counts";
+import { useMeTransactionStats } from "../../hooks/me/use-me-transaction-stats";
+import { MeTransactionStats } from "../../api/types/me";
 
 type CardConfig = {
   label: string;
-  getValue: (counts: {
-    all: number;
-    withdrawal: number;
-    deposit: number;
-    pledge: number;
-  }) => number;
+  getValue: (stats: MeTransactionStats) => number;
   icon: React.ReactNode;
   iconColor: string;
   iconBg: string;
@@ -36,7 +32,7 @@ type CardConfig = {
 const cards: CardConfig[] = [
   {
     label: "TOTAL TRANSACTIONS",
-    getValue: (c) => c.all,
+    getValue: (s) => s.totalTransactions ?? 0,
     icon: <FaArrowRightArrowLeft size={18} />,
     iconColor: "#7C3AED",
     iconBg: "bg-[#F4F3FF]",
@@ -50,7 +46,7 @@ const cards: CardConfig[] = [
   },
   {
     label: "WITHDRAWALS",
-    getValue: (c) => c.withdrawal,
+    getValue: (s) => s.withdrawals ?? 0,
     icon: <MdOutlineCallMade size={18} />,
     iconColor: "#12B76A",
     iconBg: "bg-[#ECFDF3]",
@@ -64,7 +60,7 @@ const cards: CardConfig[] = [
   },
   {
     label: "DEPOSITS",
-    getValue: (c) => c.deposit,
+    getValue: (s) => s.deposits ?? 0,
     icon: <MdOutlineCallReceived size={18} />,
     iconColor: "#3850d9",
     iconBg: "bg-[#EEF2FF]",
@@ -78,7 +74,7 @@ const cards: CardConfig[] = [
   },
   {
     label: "PLEDGES",
-    getValue: (c) => c.pledge,
+    getValue: (s) => s.pledges ?? 0,
     icon: <GoLock size={18} />,
     iconColor: "#B54708",
     iconBg: "bg-[#FFFAEB]",
@@ -107,13 +103,22 @@ const Counter = ({ target }: { target: number }) => {
   return <motion.span>{rounded}</motion.span>;
 };
 
+const EMPTY_STATS: MeTransactionStats = {
+  totalTransactions: 0,
+  withdrawals: 0,
+  deposits: 0,
+  pledges: 0,
+  dispatches: 0,
+};
+
 export const TransactionSummaryCards = () => {
-  const { counts, isLoading } = useTransactionCounts();
+  const { data, isLoading } = useMeTransactionStats();
+  const stats = data ?? EMPTY_STATS;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
       {cards.map((card, idx) => {
-        const numeric = card.getValue(counts);
+        const numeric = card.getValue(stats);
         return (
           <motion.div
             key={idx}

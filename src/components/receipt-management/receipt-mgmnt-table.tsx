@@ -1,14 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
 import clsx from "clsx";
 import { Checkbox, Skeleton, Table } from "@mantine/core";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Filter,
-  SearchNormal,
-} from "iconsax-reactjs";
+import { ArrowLeft, ArrowRight, Filter, SearchNormal } from "iconsax-reactjs";
 import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
@@ -29,11 +23,23 @@ interface ReceiptMgmntTableProps {
   onView: (receiptId: string) => void;
 }
 
+/**
+ * Server-side status filter sent to /receipts?status=…
+ *
+ * Backend now accepts the tab keys directly:
+ *   ALL       → all non-SPLIT receipts (omit the param entirely)
+ *   ACTIVE    → status=ACTIVE only
+ *   LIENED    → PENDING_APPROVAL + HELD_WITHDRAWAL + HELD_LOAN + HELD_TRADE
+ *   CANCELLED → terminal-closed (WITHDRAWN, TRADED_OUT, SEIZED, EXPIRED, CANCELLED)
+ *
+ * No more client-side narrowing — the server returns exactly the rows for
+ * the tab.
+ */
 const TAB_TO_STATUS: Record<ReceiptTab, string | undefined> = {
   all: undefined,
   active: "ACTIVE",
-  pledged: "PLEDGED",
-  withdrawn: "WITHDRAWN",
+  liened: "LIENED",
+  cancelled: "CANCELLED",
 };
 
 const STATUS_STYLES: Record<
@@ -46,6 +52,12 @@ const STATUS_STYLES: Record<
     bg: "bg-[#ECFDF3]",
     ring: "ring-[#067647]/15",
   },
+  PENDING_APPROVAL: {
+    dot: "bg-[#F79009]",
+    text: "text-[#B54708]",
+    bg: "bg-[#FFFAEB]",
+    ring: "ring-[#B54708]/15",
+  },
   PARTIALLY_WITHDRAWN: {
     dot: "bg-[#B54708]",
     text: "text-[#B54708]",
@@ -57,6 +69,24 @@ const STATUS_STYLES: Record<
     text: "text-[#5925DC]",
     bg: "bg-[#F4F3FF]",
     ring: "ring-[#5925DC]/15",
+  },
+  HELD_LOAN: {
+    dot: "bg-[#5925DC]",
+    text: "text-[#5925DC]",
+    bg: "bg-[#F4F3FF]",
+    ring: "ring-[#5925DC]/15",
+  },
+  HELD_TRADE: {
+    dot: "bg-[#4A3AFF]",
+    text: "text-[#4A3AFF]",
+    bg: "bg-[#F4F3FF]",
+    ring: "ring-[#4A3AFF]/15",
+  },
+  HELD_WITHDRAWAL: {
+    dot: "bg-[#F79009]",
+    text: "text-[#B54708]",
+    bg: "bg-[#FFFAEB]",
+    ring: "ring-[#B54708]/15",
   },
   LIEN: {
     dot: "bg-[#F04438]",
@@ -97,19 +127,18 @@ const prettyStatus = (raw: string) =>
     .replace(/(^|\s)\w/g, (c) => c.toUpperCase());
 
 const StatusPill = ({ status }: { status: string }) => {
-  const style =
-    STATUS_STYLES[status?.toUpperCase()] ?? {
-      dot: "bg-[#667085]",
-      text: "text-[#475467]",
-      bg: "bg-[#F9FAFB]",
-      ring: "ring-[#475467]/15",
-    };
+  const style = STATUS_STYLES[status?.toUpperCase()] ?? {
+    dot: "bg-[#667085]",
+    text: "text-[#475467]",
+    bg: "bg-[#F9FAFB]",
+    ring: "ring-[#475467]/15",
+  };
   return (
     <span
       className={clsx(
         "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full w-fit ring-1 ring-inset",
         style.bg,
-        style.ring
+        style.ring,
       )}
     >
       <span className={clsx("w-1.5 h-1.5 rounded-full", style.dot)} />
@@ -150,7 +179,9 @@ export const ReceiptMgmntTable = ({
     search: search || undefined,
   });
 
-  const items = useMemo(() => data?.items ?? [], [data]);
+  // Backend already filtered by tab → straight read.
+  const items = data?.items ?? [];
+
   const pagination = data?.pagination;
   const isEmpty = !isLoading && !isError && items.length === 0;
 
@@ -159,23 +190,20 @@ export const ReceiptMgmntTable = ({
     : items.length === pageSize;
   const hasPreviousPage = page > 1;
 
+  // Prefer the new byGroup counts; fall back to the legacy aliases.
   const headerCount =
     tab === "all"
-      ? stats?.totalIssued
-      : tab === "pledged"
-      ? stats?.totalPledged
-      : tab === "withdrawn"
-      ? stats?.totalWithdrawn
-      : undefined;
+      ? (stats?.total ?? stats?.totalIssued)
+      : tab === "active"
+        ? (stats?.byGroup?.active ?? stats?.totalActive)
+        : tab === "liened"
+          ? (stats?.byGroup?.liened ?? stats?.totalPledged)
+          : stats?.byGroup?.cancelled;
 
   const head = (
     <Table.Tr>
       <Table.Th style={{ width: 44 }}>
-        <Checkbox
-          classNames={{ input: "cursor-pointer" }}
-          size="xs"
-          disabled
-        />
+        <Checkbox classNames={{ input: "cursor-pointer" }} size="xs" disabled />
       </Table.Th>
       <Table.Th className="!text-[11px] !font-semibold !text-[#475467] !uppercase !tracking-wider">
         Receipt
@@ -215,7 +243,24 @@ export const ReceiptMgmntTable = ({
         </span>
       </Table.Td>
       <Table.Td>
-        <StatusPill status={item.status} />
+        <div className="flex flex-col gap-1 items-start">
+          <StatusPill status={item.status} />
+          {item.request && (
+            <span
+              className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[10px] font-semibold text-[#475467] bg-[#F2F4F7] ring-1 ring-inset ring-[#475467]/15"
+              title={
+                item.request.reference
+                  ? `${prettyStatus(item.request.kind)} ${item.request.reference}`
+                  : prettyStatus(item.request.kind)
+              }
+            >
+              {prettyStatus(item.request.kind)}
+              {item.request.status
+                ? ` · ${prettyStatus(item.request.status)}`
+                : ""}
+            </span>
+          )}
+        </div>
       </Table.Td>
       <Table.Td>
         <span className="text-sm text-[#475467] font-medium">
@@ -229,9 +274,7 @@ export const ReceiptMgmntTable = ({
         </span>
       </Table.Td>
       <Table.Td>
-        <span className="text-sm text-[#475467]">
-          {item.warehouse ?? "—"}
-        </span>
+        <span className="text-sm text-[#475467]">{item.warehouse ?? "—"}</span>
       </Table.Td>
       <Table.Td>
         <span className="text-sm text-[#475467]">
@@ -262,9 +305,7 @@ export const ReceiptMgmntTable = ({
       <div className="relative flex items-center justify-between p-5 border-b border-gray-100 bg-gradient-to-r from-white via-[#FAFAFC] to-[#F4F3FF]/40">
         <div className="flex items-center gap-2">
           <h3 className="text-base font-semibold tracking-tight text-[#101828]">
-            {tab === "all"
-              ? "All receipts"
-              : `${prettyStatus(tab)} receipts`}
+            {tab === "all" ? "All receipts" : `${prettyStatus(tab)} receipts`}
           </h3>
           {typeof headerCount === "number" && (
             <span className="bg-[#F9F5FF] text-[#6941C6] text-xs font-semibold px-2 py-0.5 rounded-full ring-1 ring-inset ring-[#6941C6]/10 tabular-nums">
@@ -307,8 +348,8 @@ export const ReceiptMgmntTable = ({
             search
               ? "No receipts match your search"
               : tab === "all"
-              ? "No receipts yet"
-              : `No ${prettyStatus(tab).toLowerCase()} receipts`
+                ? "No receipts yet"
+                : `No ${prettyStatus(tab).toLowerCase()} receipts`
           }
           description={
             search
@@ -335,7 +376,7 @@ export const ReceiptMgmntTable = ({
               thead: "!bg-[#FAFAFB]",
               tbody: clsx(
                 "bg-white transition-opacity duration-200",
-                isFetching && "opacity-60"
+                isFetching && "opacity-60",
               ),
             }}
             styles={{

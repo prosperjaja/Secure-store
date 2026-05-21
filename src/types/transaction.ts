@@ -22,4 +22,9 @@ export interface ClientDetails {
   totalReceipt: number;
   underLien: number;
   cancelled: number;
+  /** Outstanding work the WM owes against this client (dispatches, etc.). */
+  actionNeeded?: {
+    withdrawalDispatches?: number;
+    total?: number;
+  };
 }

@@ -1,13 +1,59 @@
 "use client";
 
+import { useMemo, useState } from "react";
+
 import { CommodityOverviewCards } from "./overview-cards";
 import { RegisteredReceiptsTable } from "./registered-receipts-table";
 import { TextInput, Menu } from "@mantine/core";
-import { SearchNormal1, ArrowDown2, Add, ReceiptItem } from "iconsax-reactjs";
+import { useDebouncedValue } from "@mantine/hooks";
+import {
+  SearchNormal1,
+  ArrowDown2,
+  Add,
+  ReceiptItem,
+  Filter,
+  TickCircle,
+  CloseCircle,
+} from "iconsax-reactjs";
+import clsx from "clsx";
 import { motion } from "framer-motion";
 import { Button } from "../ui/mantine/button";
 import { useDrawerContext } from "../providers/drawer-provider";
-import { DepositCommodityForm } from "../commodity-deposit/deposit-commodity-form";
+import { DepositCommodityForm } from "../client-details/deposit-commodity-form";
+import { ReceiptDetailModal } from "../client-details/receipt-detail-modal";
+import { useWmCommodities } from "../../hooks/wm/use-wm-commodities";
+import { useWmCommodityReceipts } from "../../hooks/wm/use-wm-commodity-receipts";
+import { useWmCommodityStats } from "../../hooks/wm/use-wm-commodity-stats";
+import { WmCommodityReceipt } from "../../api/types/wm";
+
+const fmtDate = (v?: string | null) => {
+  if (!v) return "—";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString();
+};
+
+const toRow = (r: WmCommodityReceipt) => ({
+  id: r.id,
+  rawId: r.id,
+  receiptId: r.receiptNumber ?? r.receiptCode ?? r.receiptId ?? r.id,
+  name: r.clientName ?? r.name ?? "—",
+  commodity: r.commodity ?? r.commodityName ?? "—",
+  quantity:
+    r.quantity == null
+      ? "—"
+      : typeof r.quantity === "number"
+      ? r.quantity.toLocaleString()
+      : r.quantity,
+  netWeight:
+    typeof r.netWeightMt === "number"
+      ? `${r.netWeightMt}mt`
+      : r.unit && r.quantity != null
+      ? `${r.quantity} ${r.unit}`
+      : "—",
+  grade: r.grade ?? "—",
+  dateIssued: fmtDate(r.dateIssued ?? r.createdAt),
+  status: (r.status ?? r.group ?? "").toString(),
+});
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -16,134 +62,127 @@ const fadeUp = {
   show: { opacity: 1, y: 0 },
 };
 
-// Mock data
-const mockReceipts = [
-  {
-    id: "1",
-    receiptId: "WR-2025-01",
-    name: "Amina Bello",
-    commodity: "Maize",
-    quantity: 500,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "active" as const,
-  },
-  {
-    id: "2",
-    receiptId: "WR-2025-01",
-    name: "Emeka Obi",
-    commodity: "Shoes",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 2,
-    dateIssued: "2025-01-01",
-    status: "cancelled" as const,
-  },
-  {
-    id: "3",
-    receiptId: "WR-2025-01",
-    name: "Amina Bello",
-    commodity: "Maize",
-    quantity: 1500,
-    netWeight: "0.05mt",
-    grade: 3,
-    dateIssued: "2025-01-01",
-    status: "active" as const,
-  },
-  {
-    id: "4",
-    receiptId: "WR-2025-01",
-    name: "Emeka Obi",
-    commodity: "Maize",
-    quantity: 300,
-    netWeight: "0.05mt",
-    grade: 3,
-    dateIssued: "2025-01-01",
-    status: "pledge" as const,
-  },
-  {
-    id: "5",
-    receiptId: "WR-2025-01",
-    name: "Emeka Obi",
-    commodity: "Shoes",
-    quantity: 700,
-    netWeight: "0.05mt",
-    grade: 2,
-    dateIssued: "2025-01-01",
-    status: "active" as const,
-  },
-  {
-    id: "6",
-    receiptId: "WR-2025-01",
-    name: "Amina Bello",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "pledge" as const,
-  },
-  {
-    id: "7",
-    receiptId: "WR-2025-01",
-    name: "Emeka Obi",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 3,
-    dateIssued: "2025-01-01",
-    status: "cancelled" as const,
-  },
-  {
-    id: "8",
-    receiptId: "WR-2025-01",
-    name: "Emeka Obi",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 2,
-    dateIssued: "2025-01-01",
-    status: "active" as const,
-  },
-  {
-    id: "9",
-    receiptId: "WR-2025-01",
-    name: "Amina Bello",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "cancelled" as const,
-  },
-  {
-    id: "10",
-    receiptId: "WR-2025-01",
-    name: "Amina Bello",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "pledge" as const,
-  },
+// Dropdown label → the ?status enum the endpoint expects ("" = all).
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: "", label: "All status" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "CANCELLED", label: "Cancelled" },
+  { value: "PLEDGE", label: "Pledge" },
 ];
+
+interface FilterMenuProps {
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (v: string) => void;
+  defaultLabel: string;
+}
+
+const FilterMenu = ({
+  options,
+  value,
+  onChange,
+  defaultLabel,
+}: FilterMenuProps) => {
+  const active = value !== "";
+  const label = options.find((o) => o.value === value)?.label ?? defaultLabel;
+  return (
+    <Menu
+      shadow="lg"
+      width={220}
+      radius="md"
+      position="bottom-end"
+      transitionProps={{ transition: "pop", duration: 150 }}
+      classNames={{
+        dropdown:
+          "!p-1.5 !border !border-gray-100 !shadow-[0_16px_40px_-16px_rgba(16,24,40,0.28)]",
+      }}
+    >
+      <Menu.Target>
+        <button
+          className={clsx(
+            "inline-flex items-center gap-2 px-3.5 h-10 text-sm font-semibold rounded-lg border transition-colors cursor-pointer",
+            active
+              ? "bg-[#F4F3FF] text-[#5925DC] border-[#5925DC]/30"
+              : "bg-white text-[#344054] border-[#D0D5DD] hover:bg-gray-50"
+          )}
+        >
+          <Filter
+            size={15}
+            color={active ? "#5925DC" : "#667085"}
+            variant={active ? "Bold" : "Linear"}
+          />
+          {label}
+          <ArrowDown2 size={14} color={active ? "#5925DC" : "#667085"} />
+        </button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {options.map((o) => {
+          const selected = o.value === value;
+          return (
+            <Menu.Item
+              key={o.label}
+              onClick={() => onChange(o.value)}
+              className={clsx(
+                "!rounded-lg !text-sm !font-medium",
+                selected
+                  ? "!bg-[#F4F3FF] !text-[#5925DC]"
+                  : "!text-[#344054] hover:!bg-[#F4F3FF] hover:!text-[#5925DC]"
+              )}
+              rightSection={
+                selected ? (
+                  <TickCircle size={16} color="#5925DC" variant="Bold" />
+                ) : null
+              }
+            >
+              {o.label}
+            </Menu.Item>
+          );
+        })}
+      </Menu.Dropdown>
+    </Menu>
+  );
+};
 
 export const WarehouseManagerCommodityDashboard = () => {
   const { openDrawer, closeDrawer } = useDrawerContext();
+  const [status, setStatus] = useState<string>("");
+  const [commodityId, setCommodityId] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebouncedValue(search, 300);
+  const [page, setPage] = useState(1);
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(
+    null
+  );
+
+  const { data: commodities } = useWmCommodities();
+  const statsQuery = useWmCommodityStats();
+  const receiptsQuery = useWmCommodityReceipts({
+    search: debouncedSearch || undefined,
+    status: status || undefined,
+    commodityId: commodityId || undefined,
+    page,
+    limit: 10,
+  });
+  const rows = useMemo(
+    () => (receiptsQuery.data?.items ?? []).map(toRow),
+    [receiptsQuery.data]
+  );
+  const totalReceipts = receiptsQuery.data?.meta?.total;
+  const hasFilters = status !== "" || commodityId !== "";
+  const commodityOptions = useMemo(
+    () => [
+      { value: "", label: "All commodity" },
+      ...(commodities ?? []).map((c) => ({
+        value: c.id,
+        label: String(c.name ?? c.commodity ?? c.id),
+      })),
+    ],
+    [commodities]
+  );
 
   const handleNewDeposit = () => {
     openDrawer({
-      component: (
-        <DepositCommodityForm
-          onClose={closeDrawer}
-          onSuccess={() => {
-            // Optionally refresh the receipts table here
-            console.log("Receipt generated successfully!");
-          }}
-        />
-      ),
+      component: <DepositCommodityForm onClose={closeDrawer} />,
       size: "70%",
     });
   };
@@ -242,7 +281,10 @@ export const WarehouseManagerCommodityDashboard = () => {
         className="relative z-10 flex flex-col gap-6"
       >
         <motion.div variants={fadeUp} transition={{ duration: 0.45, ease }}>
-          <CommodityOverviewCards />
+          <CommodityOverviewCards
+            stats={statsQuery.data}
+            loading={statsQuery.isLoading}
+          />
         </motion.div>
 
         <motion.div
@@ -252,6 +294,11 @@ export const WarehouseManagerCommodityDashboard = () => {
         >
           <TextInput
             placeholder="Search receipt"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             rightSection={<SearchNormal1 size={16} color="#667085" />}
             classNames={{
               root: "w-80",
@@ -259,42 +306,45 @@ export const WarehouseManagerCommodityDashboard = () => {
             }}
           />
 
-          <div className="flex items-center gap-3">
-            <Menu shadow="md" width="target">
-              <Menu.Target>
-                <button className="flex items-center gap-2 px-4 py-1.5 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] cursor-pointer bg-white transition-colors">
-                  All Status
-                  <ArrowDown2 size={16} color="#667085" />
-                </button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item>All Status</Menu.Item>
-                <Menu.Item>Active</Menu.Item>
-                <Menu.Item>Cancelled</Menu.Item>
-                <Menu.Item>Pledge</Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
+          <div className="flex items-center gap-3 flex-wrap">
+            <FilterMenu
+              options={STATUS_OPTIONS}
+              value={status}
+              defaultLabel="All status"
+              onChange={(v) => {
+                setStatus(v);
+                setPage(1);
+              }}
+            />
+            <FilterMenu
+              options={commodityOptions}
+              value={commodityId}
+              defaultLabel="All commodity"
+              onChange={(v) => {
+                setCommodityId(v);
+                setPage(1);
+              }}
+            />
 
-            <Menu shadow="md" width="target">
-              <Menu.Target>
-                <button className="flex items-center gap-2 px-4 py-1.5 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] cursor-pointer bg-white transition-colors">
-                  All commodity
-                  <ArrowDown2 size={16} color="#667085" />
-                </button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item>All commodity</Menu.Item>
-                <Menu.Item>Maize</Menu.Item>
-                <Menu.Item>Cement</Menu.Item>
-                <Menu.Item>Shoes</Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
+            {hasFilters && (
+              <button
+                onClick={() => {
+                  setStatus("");
+                  setCommodityId("");
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1.5 h-10 px-3 text-sm font-medium text-[#B42318] hover:bg-[#FEF3F2] rounded-lg transition-colors cursor-pointer"
+              >
+                <CloseCircle size={15} color="#B42318" />
+                Clear
+              </button>
+            )}
 
             <Button
               onClick={handleNewDeposit}
               leftSection={<Add size={16} color="#fff" />}
               classNames={{
-                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !h-9 !px-4 !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
+                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !h-10 !px-4 !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
               }}
             >
               New Deposit
@@ -311,13 +361,39 @@ export const WarehouseManagerCommodityDashboard = () => {
             <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
               Registered receipt
             </h2>
-            <span className="px-2 py-0.5 bg-[#F9F5FF] text-[#6941C6] text-xs font-semibold rounded-full ring-1 ring-inset ring-[#6941C6]/10 tabular-nums">
-              100
-            </span>
+            {totalReceipts !== undefined && (
+              <span className="px-2 py-0.5 bg-[#F9F5FF] text-[#6941C6] text-xs font-semibold rounded-full ring-1 ring-inset ring-[#6941C6]/10 tabular-nums">
+                {totalReceipts}
+              </span>
+            )}
           </div>
-          <RegisteredReceiptsTable receipts={mockReceipts} />
+          {receiptsQuery.isError ? (
+            <div className="bg-white rounded-2xl border border-gray-100 py-16 text-center text-sm text-[#B42318]">
+              Couldn&apos;t load receipts.{" "}
+              <button
+                className="underline"
+                onClick={() => receiptsQuery.refetch()}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <RegisteredReceiptsTable
+              receipts={rows}
+              loading={receiptsQuery.isLoading}
+              meta={receiptsQuery.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              onView={setSelectedReceiptId}
+            />
+          )}
         </motion.div>
       </motion.div>
+
+      <ReceiptDetailModal
+        receiptId={selectedReceiptId}
+        onClose={() => setSelectedReceiptId(null)}
+      />
     </div>
   );
 };

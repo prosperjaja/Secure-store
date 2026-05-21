@@ -39,6 +39,7 @@ export const Step3SpecifyAmounts = () => {
     next,
     back,
     goToStep,
+    onBehalfClientId,
   } = useLoan();
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -86,22 +87,40 @@ export const Step3SpecifyAmounts = () => {
     if (!validate()) return;
     setSubmitting(true);
     try {
-      const results = await Promise.all(
-        pledges.map(async ({ receipt, amount }) => {
-          const { data } = await loanRoutes.calculate({
-            receiptId: receipt.id,
-            amount: Number(amount),
-            financierId: financier.id,
-          });
-          return [receipt.id, data.responseData] as const;
-        })
-      );
-      const map: Record<string, LoanCalculation> = {};
-      results.forEach(([id, calc]) => {
-        map[id] = calc;
-      });
-      setCalculations(map);
-      next();
+      if (onBehalfClientId) {
+        // No WM-on-behalf calculate endpoint — record principal only so the
+        // review/submit step has data; the financier confirms exact terms.
+        const map: Record<string, LoanCalculation> = {};
+        pledges.forEach(({ receipt, amount }) => {
+          const n = Number(amount);
+          map[receipt.id] = {
+            principal: n,
+            interest: 0,
+            totalRepayable: n,
+            monthlyPayment: 0,
+            tenureMonths: 0,
+          } as unknown as LoanCalculation;
+        });
+        setCalculations(map);
+        next();
+      } else {
+        const results = await Promise.all(
+          pledges.map(async ({ receipt, amount }) => {
+            const { data } = await loanRoutes.calculate({
+              receiptId: receipt.id,
+              amount: Number(amount),
+              financierId: financier.id,
+            });
+            return [receipt.id, data.responseData] as const;
+          })
+        );
+        const map: Record<string, LoanCalculation> = {};
+        results.forEach(([id, calc]) => {
+          map[id] = calc;
+        });
+        setCalculations(map);
+        next();
+      }
     } catch (err) {
       notifyError(err, "Could not calculate loan terms");
     } finally {

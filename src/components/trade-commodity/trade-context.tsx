@@ -4,7 +4,7 @@ import React, { createContext, useContext, useMemo, useState } from "react";
 import { CreateTradeResponse } from "../../api/types/trades";
 import { ReceiptListItem } from "../../api/types/receipts";
 
-export type TradeStep = 1 | 2 | 3 | 4 | 5;
+export type TradeStep = 1 | 2 | 3 | 4;
 
 export interface DemoMarketplace {
   id: string;
@@ -31,6 +31,9 @@ export const DEFAULT_MARKETPLACE: DemoMarketplace = {
 };
 
 interface TradeContextValue {
+  /** When set, the flow runs on behalf of this client via WM endpoints. */
+  onBehalfClientId?: string;
+
   currentStep: TradeStep;
   goToStep: (step: TradeStep) => void;
   next: () => void;
@@ -42,9 +45,6 @@ interface TradeContextValue {
   receipt: ReceiptListItem | null;
   setReceipt: (r: ReceiptListItem | null) => void;
 
-  pricePerUnit: number | "";
-  setPricePerUnit: (v: number | "") => void;
-
   trade: CreateTradeResponse | null;
   setTrade: (t: CreateTradeResponse | null) => void;
 
@@ -53,40 +53,41 @@ interface TradeContextValue {
 
 const TradeContext = createContext<TradeContextValue | undefined>(undefined);
 
-export const TradeProvider = ({ children }: { children: React.ReactNode }) => {
+export const TradeProvider = ({
+  children,
+  onBehalfClientId,
+}: {
+  children: React.ReactNode;
+  onBehalfClientId?: string;
+}) => {
   const [currentStep, setCurrentStep] = useState<TradeStep>(1);
   const [marketplace, setMarketplace] = useState<DemoMarketplace | null>(
     DEFAULT_MARKETPLACE
   );
   const [receipt, setReceipt] = useState<ReceiptListItem | null>(null);
-  const [pricePerUnit, setPricePerUnit] = useState<number | "">("");
   const [trade, setTrade] = useState<CreateTradeResponse | null>(null);
 
   const value = useMemo<TradeContextValue>(
     () => ({
+      onBehalfClientId,
       currentStep,
       goToStep: setCurrentStep,
-      next: () =>
-        setCurrentStep((s) => (s < 5 ? ((s + 1) as TradeStep) : s)),
-      back: () =>
-        setCurrentStep((s) => (s > 1 ? ((s - 1) as TradeStep) : s)),
+      next: () => setCurrentStep((s) => (s < 4 ? ((s + 1) as TradeStep) : s)),
+      back: () => setCurrentStep((s) => (s > 1 ? ((s - 1) as TradeStep) : s)),
       marketplace,
       setMarketplace,
       receipt,
       setReceipt,
-      pricePerUnit,
-      setPricePerUnit,
       trade,
       setTrade,
       reset: () => {
         setCurrentStep(1);
         setMarketplace(DEFAULT_MARKETPLACE);
         setReceipt(null);
-        setPricePerUnit("");
         setTrade(null);
       },
     }),
-    [currentStep, marketplace, receipt, pricePerUnit, trade]
+    [onBehalfClientId, currentStep, marketplace, receipt, trade]
   );
 
   return <TradeContext.Provider value={value}>{children}</TradeContext.Provider>;

@@ -1,12 +1,17 @@
 import { api } from "../../lib/axios-config";
+import { sanitizeParams } from "../../lib/sanitize-params";
 import { ApiResponse } from "../types/common";
 import {
-  AppNotification,
   NotificationActionResponse,
+  NotificationsListParams,
+  NotificationsListResponse,
 } from "../types/notifications";
 
 export const notificationRoutes = {
-  list: () => api.get<ApiResponse<AppNotification[]>>("/notifications"),
+  list: (params?: NotificationsListParams) =>
+    api.get<ApiResponse<NotificationsListResponse>>("/notifications", {
+      params: sanitizeParams(params),
+    }),
 
   markRead: (id: string) =>
     api.patch<ApiResponse<NotificationActionResponse>>(

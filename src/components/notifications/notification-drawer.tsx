@@ -10,6 +10,7 @@ import {
   TickCircle,
 } from "iconsax-reactjs";
 import { motion } from "framer-motion";
+import { useRouter } from "next/navigation";
 
 import { useNotifications } from "../../hooks/notifications/use-notifications";
 import { useMarkNotificationRead } from "../../hooks/notifications/use-mark-notification-read";
@@ -21,19 +22,40 @@ import { formatRelativeTime } from "./relative-time";
 
 type Tab = "all" | "unread";
 
+/** Map the backend's `relatedEntityType` to the in-app route. `null` means
+ *  the notification is still marked-read on click but doesn't navigate. */
+const deepLinkFor = (n: AppNotification): string | null => {
+  const id = n.relatedEntityId;
+  if (!id) return null;
+  switch (n.relatedEntityType) {
+    case "receipt":
+      return `/receipt-management?receipt=${encodeURIComponent(id)}`;
+    case "withdrawal":
+      return `/withdrawal-management?id=${encodeURIComponent(id)}`;
+    case "loan":
+      return `/loan?id=${encodeURIComponent(id)}`;
+    case "trade":
+      return `/trade-commodity?id=${encodeURIComponent(id)}`;
+    case "client":
+      return `/clients/${encodeURIComponent(id)}`;
+    default:
+      return null;
+  }
+};
+
 const NotificationItem = ({
   notification,
-  onRead,
+  onActivate,
 }: {
   notification: AppNotification;
-  onRead: (id: string) => void;
+  onActivate: (notification: AppNotification) => void;
 }) => {
   const isUnread = !notification.isRead;
 
   return (
     <motion.button
       type="button"
-      onClick={() => isUnread && onRead(notification.id)}
+      onClick={() => onActivate(notification)}
       variants={{
         hidden: { opacity: 0, y: 6 },
         show: { opacity: 1, y: 0 },
@@ -96,17 +118,16 @@ const NotificationItem = ({
 
 export const NotificationDrawer = () => {
   const { closeDrawer } = useDrawerContext();
-  const { data, isLoading, isError } = useNotifications();
+  const router = useRouter();
+  // Full feed — page 1, 20 rows. Bell handles its own polled unread query.
+  const { data, isLoading, isError } = useNotifications({ page: 1, limit: 20 });
   const markRead = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
 
   const [tab, setTab] = useState<Tab>("all");
 
-  const list = useMemo(() => data ?? [], [data]);
-  const unreadCount = useMemo(
-    () => list.filter((n) => !n.isRead).length,
-    [list]
-  );
+  const list = useMemo(() => data?.items ?? [], [data]);
+  const unreadCount = data?.meta.unreadCount ?? 0;
 
   const filtered = useMemo(
     () => (tab === "unread" ? list.filter((n) => !n.isRead) : list),
@@ -114,9 +135,18 @@ export const NotificationDrawer = () => {
   );
 
   const TABS: { value: Tab; label: string; count: number }[] = [
-    { value: "all", label: "All", count: list.length },
+    { value: "all", label: "All", count: data?.meta.total ?? list.length },
     { value: "unread", label: "Unread", count: unreadCount },
   ];
+
+  const handleActivate = (n: AppNotification) => {
+    if (!n.isRead) markRead.mutate(n.id);
+    const href = deepLinkFor(n);
+    if (href) {
+      closeDrawer();
+      router.push(href);
+    }
+  };
 
   return (
     <div className="flex flex-col h-full bg-white">
@@ -267,7 +297,7 @@ export const NotificationDrawer = () => {
               <NotificationItem
                 key={n.id}
                 notification={n}
-                onRead={(id) => markRead.mutate(id)}
+                onActivate={handleActivate}
               />
             ))}
           </motion.div>

@@ -2,7 +2,7 @@ import { api } from "../../lib/axios-config";
 import { sanitizeParams } from "../../lib/sanitize-params";
 import { ApiResponse } from "../types/common";
 import {
-  ReceiptListItem,
+  ReceiptDetail,
   ReceiptListParams,
   ReceiptListResponse,
   ReceiptStats,
@@ -17,7 +17,7 @@ export const receiptRoutes = {
   stats: () => api.get<ApiResponse<ReceiptStats>>("/receipts/stats"),
 
   detail: (id: string) =>
-    api.get<ApiResponse<ReceiptListItem>>(`/receipts/${id}`),
+    api.get<ApiResponse<ReceiptDetail>>(`/receipts/${id}`),
 
   pdf: (id: string) =>
     api.get<Blob>(`/receipts/${id}/pdf`, { responseType: "blob" }),

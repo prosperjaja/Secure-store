@@ -1,391 +1,470 @@
 "use client";
 
-import { useState } from "react";
-import { Checkbox } from "@mantine/core";
-import { ArrowLeft, ArrowRight } from "iconsax-reactjs";
+import { useMemo, useState } from "react";
+import { Select, Skeleton } from "@mantine/core";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Receipt1,
+  Refresh,
+  Warning2,
+} from "iconsax-reactjs";
 
-type Receipt = {
-  id: string;
-  receiptId: string;
-  clientName: string;
-  commodity: string;
-  weight: string;
-  depositDate: string;
-  storageFee: string;
-  status: "active" | "released" | "expired";
+import {
+  AdminWarehouseReceipt,
+  WAREHOUSE_RECEIPT_APPROVAL_STATUS_LABELS,
+  WAREHOUSE_RECEIPT_STATUS_LABELS,
+  WarehouseReceiptApprovalStatus,
+  WarehouseReceiptStatus,
+} from "../../api/types/admin-warehouses";
+import { useWarehouseReceipts } from "../../hooks/admin-warehouses/use-warehouse-receipts";
+
+type Props = {
+  warehouseId: string;
 };
 
-type Transaction = {
-  id: string;
-  transactionId: string;
-  clientName: string;
-  type: "deposit" | "withdrawal" | "fee_payment";
-  amount: string;
-  date: string;
-  status: "completed" | "pending" | "failed";
+const STATUS_TONES: Record<
+  string,
+  { bg: string; text: string; ring: string; dot: string }
+> = {
+  ACTIVE: {
+    bg: "bg-[#ECFDF3]",
+    text: "text-[#067647]",
+    ring: "ring-[#ABEFC6]",
+    dot: "bg-[#12B76A]",
+  },
+  PLEDGED: {
+    bg: "bg-[#EFF8FF]",
+    text: "text-[#175CD3]",
+    ring: "ring-[#B2DDFF]",
+    dot: "bg-[#175CD3]",
+  },
+  LIEN: {
+    bg: "bg-[#FFFAEB]",
+    text: "text-[#B54708]",
+    ring: "ring-[#FEDF89]",
+    dot: "bg-[#F79009]",
+  },
+  WITHDRAWN: {
+    bg: "bg-[#F2F4F7]",
+    text: "text-[#475467]",
+    ring: "ring-[#E4E7EC]",
+    dot: "bg-[#98A2B3]",
+  },
+  PARTIALLY_WITHDRAWN: {
+    bg: "bg-[#F4F3FF]",
+    text: "text-[#5925DC]",
+    ring: "ring-[#E9D7FE]",
+    dot: "bg-[#5925DC]",
+  },
+  TRADED: {
+    bg: "bg-[#F4F3FF]",
+    text: "text-[#5925DC]",
+    ring: "ring-[#E9D7FE]",
+    dot: "bg-[#7a4cff]",
+  },
+  CANCELLED: {
+    bg: "bg-[#F2F4F7]",
+    text: "text-[#475467]",
+    ring: "ring-[#E4E7EC]",
+    dot: "bg-[#98A2B3]",
+  },
+  EXPIRED: {
+    bg: "bg-[#FEF3F2]",
+    text: "text-[#B42318]",
+    ring: "ring-[#FECDCA]",
+    dot: "bg-[#F04438]",
+  },
 };
 
-type WarehouseReceiptsTableProps = {
-  receipts: Receipt[];
-  transactions: Transaction[];
-};
-
-const receiptStatusStyles = {
-  active: {
-    color: "#16A34A",
-    dotColor: "#16A34A",
-    bg: "#f0fdf4",
+const APPROVAL_TONES: Record<
+  string,
+  { bg: string; text: string; ring: string }
+> = {
+  PENDING: {
+    bg: "bg-[#FFFAEB]",
+    text: "text-[#B54708]",
+    ring: "ring-[#FEDF89]",
   },
-  released: {
-    color: "#4F46E5",
-    dotColor: "#4F46E5",
-    bg: "#eef2ff",
+  APPROVED: {
+    bg: "bg-[#ECFDF3]",
+    text: "text-[#067647]",
+    ring: "ring-[#ABEFC6]",
   },
-  expired: {
-    color: "#EF4444",
-    dotColor: "#EF4444",
-    bg: "#fef2f2",
+  REJECTED: {
+    bg: "bg-[#FEF3F2]",
+    text: "text-[#B42318]",
+    ring: "ring-[#FECDCA]",
   },
 };
 
-const transactionStatusStyles = {
-  completed: {
-    color: "#16A34A",
-    dotColor: "#16A34A",
-    bg: "#f0fdf4",
-  },
-  pending: {
-    color: "#F59E0B",
-    dotColor: "#F59E0B",
-    bg: "#fefce8",
-  },
-  failed: {
-    color: "#EF4444",
-    dotColor: "#EF4444",
-    bg: "#fef2f2",
-  },
+const RECEIPT_STATUS_OPTIONS = Object.entries(
+  WAREHOUSE_RECEIPT_STATUS_LABELS
+).map(([value, label]) => ({ value, label }));
+
+const APPROVAL_STATUS_OPTIONS = Object.entries(
+  WAREHOUSE_RECEIPT_APPROVAL_STATUS_LABELS
+).map(([value, label]) => ({ value, label }));
+
+const PAGE_LIMIT = 10;
+
+const formatDate = (d?: string | null) => {
+  if (!d) return "—";
+  const date = new Date(d);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 };
 
-const transactionTypeLabels = {
-  deposit: "Deposit",
-  withdrawal: "Withdrawal",
-  fee_payment: "Fee Payment",
+const formatWeight = (r: AdminWarehouseReceipt): string => {
+  if (typeof r.weightMt === "number") return `${r.weightMt} MT`;
+  if (typeof r.quantity === "number") {
+    return `${r.quantity}${r.unit ? ` ${r.unit}` : ""}`;
+  }
+  return "—";
 };
 
-export const WarehouseReceiptsTable = ({
-  receipts,
-  transactions,
-}: WarehouseReceiptsTableProps) => {
-  const [activeTab, setActiveTab] = useState<"receipts" | "transactions">(
-    "receipts"
+const formatFee = (r: AdminWarehouseReceipt): string => {
+  if (typeof r.storageFee !== "number") return "—";
+  const currency = r.currency ?? "NGN";
+  const symbol =
+    currency === "NGN"
+      ? "₦"
+      : currency === "USD"
+      ? "$"
+      : currency === "EUR"
+      ? "€"
+      : currency === "GBP"
+      ? "£"
+      : "";
+  return `${symbol}${r.storageFee.toLocaleString()}`;
+};
+
+const clientName = (r: AdminWarehouseReceipt): string =>
+  r.clientName ||
+  r.client?.name ||
+  [r.client?.firstName, r.client?.lastName]
+    .filter(Boolean)
+    .join(" ")
+    .trim() ||
+  "—";
+
+const commodityName = (r: AdminWarehouseReceipt): string =>
+  r.commodityName || r.commodity?.name || "—";
+
+export const WarehouseReceiptsTable = ({ warehouseId }: Props) => {
+  const [status, setStatus] = useState<WarehouseReceiptStatus | "">("");
+  const [approvalStatus, setApprovalStatus] = useState<
+    WarehouseReceiptApprovalStatus | ""
+  >("");
+  const [page, setPage] = useState(1);
+
+  const params = useMemo(
+    () => ({
+      ...(status ? { status } : {}),
+      ...(approvalStatus ? { approvalStatus } : {}),
+      page,
+      limit: PAGE_LIMIT,
+    }),
+    [status, approvalStatus, page]
   );
 
-  const tabs = [
-    { id: "receipts" as const, label: "Registered receipt" },
-    { id: "transactions" as const, label: "Transaction report" },
-  ];
+  const receipts = useWarehouseReceipts(warehouseId, params);
+
+  const items = receipts.data?.items ?? [];
+  const meta = receipts.data?.meta;
+  const totalPages = meta?.totalPages ?? 1;
+  const hasActiveFilters = Boolean(status || approvalStatus);
+
+  const resetFilters = () => {
+    setStatus("");
+    setApprovalStatus("");
+    setPage(1);
+  };
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Tabs */}
-      <div className="flex items-center gap-2 bg-[#F3F4F6] p-1 rounded-lg w-fit">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
-              activeTab === tab.id
-                ? "bg-white text-[#101828] shadow-sm"
-                : "text-[#667085] hover:text-[#101828]"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+    // `min-w-0` lets this grid item shrink below the inner table's
+    // 900px min-content width, so the table's own `overflow-x-auto`
+    // engages instead of stretching the whole page horizontally.
+    <div className="flex flex-col gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="text-lg font-semibold text-[#101828]">Receipts</h2>
+        <div className="flex items-center gap-3 flex-wrap">
+          <Select
+            placeholder="All statuses"
+            value={status || null}
+            onChange={(value) => {
+              setStatus((value ?? "") as WarehouseReceiptStatus | "");
+              setPage(1);
+            }}
+            data={RECEIPT_STATUS_OPTIONS}
+            clearable
+            classNames={{
+              input: "!h-10 !rounded-lg border-[#D0D5DD] !w-44 bg-white",
+            }}
+          />
+          <Select
+            placeholder="All approvals"
+            value={approvalStatus || null}
+            onChange={(value) => {
+              setApprovalStatus(
+                (value ?? "") as WarehouseReceiptApprovalStatus | ""
+              );
+              setPage(1);
+            }}
+            data={APPROVAL_STATUS_OPTIONS}
+            clearable
+            classNames={{
+              input: "!h-10 !rounded-lg border-[#D0D5DD] !w-44 bg-white",
+            }}
+          />
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-xs font-semibold text-[#5925DC] hover:underline cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Receipts Table */}
-      {activeTab === "receipts" && (
-        <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
-          <table className="w-full">
-            <thead>
-              <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
-                <th className="py-3 px-4 text-left">
-                  <Checkbox size="xs" />
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Receipt ID
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Client Name
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Commodity
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Weight
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Deposit Date
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Storage Fee
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  <div className="flex items-center gap-1">
-                    Status
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 12 12"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <path
-                        d="M6 2.5V9.5M6 9.5L3 6.5M6 9.5L9 6.5"
-                        stroke="#667085"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </div>
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {receipts.map((receipt) => {
-                const statusStyle = receiptStatusStyles[receipt.status];
-                return (
-                  <tr
-                    key={receipt.id}
-                    className="border-b border-[#E5E7EB] hover:bg-[#F9FAFB]"
-                  >
-                    <td className="py-3 px-4">
-                      <Checkbox size="xs" />
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {receipt.receiptId}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {receipt.clientName}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {receipt.commodity}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {receipt.weight}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {receipt.depositDate}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {receipt.storageFee}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-lg w-fit"
-                        style={{ backgroundColor: statusStyle.bg }}
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: statusStyle.dotColor }}
-                        />
-                        <span
-                          className="text-sm capitalize"
-                          style={{ color: statusStyle.color }}
-                        >
-                          {receipt.status}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <p className="text-sm font-medium text-[#4F46E5] py-1 px-2 w-fit hover:bg-blue-50 rounded-2xl cursor-pointer">
-                        View
-                      </p>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
-          {/* Pagination */}
-          <div className="flex items-center justify-between px-4 py-3 border-t border-[#E5E7EB]">
-            <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer">
-              <ArrowLeft size={16} color="#344054" />
-              Previous
-            </button>
-            <div className="flex items-center gap-1">
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-white bg-[#4F46E5] rounded-lg">
-                1
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                2
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                3
-              </button>
-              <span className="text-sm text-[#667085]">...</span>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                8
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                9
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                10
-              </button>
-            </div>
-            <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer">
-              Next
-              <ArrowRight size={16} color="#344054" />
-            </button>
+      <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
+        {receipts.isLoading ? (
+          <Tableskeleton />
+        ) : receipts.isError ? (
+          <div className="p-6">
+            <ErrorPanel
+              title="Couldn't load receipts"
+              onRetry={() => receipts.refetch()}
+              isRetrying={receipts.isFetching}
+            />
           </div>
-        </div>
-      )}
-
-      {/* Transactions Table */}
-      {activeTab === "transactions" && (
-        <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
-          <table className="w-full">
-            <thead>
-              <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
-                <th className="py-3 px-4 text-left">
-                  <Checkbox size="xs" />
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Transaction ID
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Client Name
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Type
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Amount
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Date
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  <div className="flex items-center gap-1">
-                    Status
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 12 12"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <path
-                        d="M6 2.5V9.5M6 9.5L3 6.5M6 9.5L9 6.5"
-                        stroke="#667085"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </div>
-                </th>
-                <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map((transaction) => {
-                const statusStyle =
-                  transactionStatusStyles[transaction.status];
-                return (
-                  <tr
-                    key={transaction.id}
-                    className="border-b border-[#E5E7EB] hover:bg-[#F9FAFB]"
-                  >
-                    <td className="py-3 px-4">
-                      <Checkbox size="xs" />
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {transaction.transactionId}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {transaction.clientName}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {transactionTypeLabels[transaction.type]}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {transaction.amount}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-[#101828]">
-                      {transaction.date}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-lg w-fit"
-                        style={{ backgroundColor: statusStyle.bg }}
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: statusStyle.dotColor }}
-                        />
-                        <span
-                          className="text-sm capitalize"
-                          style={{ color: statusStyle.color }}
-                        >
-                          {transaction.status}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <p className="text-sm font-medium text-[#4F46E5] py-1 px-2 w-fit hover:bg-blue-50 rounded-2xl cursor-pointer">
-                        View
-                      </p>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
-          {/* Pagination */}
-          <div className="flex items-center justify-between px-4 py-3 border-t border-[#E5E7EB]">
-            <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer">
-              <ArrowLeft size={16} color="#344054" />
-              Previous
-            </button>
-            <div className="flex items-center gap-1">
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-white bg-[#4F46E5] rounded-lg">
-                1
+        ) : items.length === 0 ? (
+          <div className="p-10 flex flex-col items-center text-center gap-2">
+            <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#F4F3FF] text-[#5925DC]">
+              <Receipt1 size={22} color="currentColor" variant="Bold" />
+            </span>
+            <p className="text-base font-semibold text-[#101828]">
+              {hasActiveFilters
+                ? "No receipts match your filters"
+                : "No receipts yet"}
+            </p>
+            <p className="text-sm text-[#667085] max-w-sm">
+              {hasActiveFilters
+                ? "Adjust the filters above or clear them."
+                : "Receipts issued at this warehouse will appear here."}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-1 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
+              >
+                Clear filters
               </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                2
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                3
-              </button>
-              <span className="text-sm text-[#667085]">...</span>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                8
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                9
-              </button>
-              <button className="w-8 h-8 flex items-center justify-center text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg cursor-pointer">
-                10
-              </button>
-            </div>
-            <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer">
-              Next
-              <ArrowRight size={16} color="#344054" />
-            </button>
+            )}
           </div>
-        </div>
-      )}
+        ) : (
+          <>
+            <div className="w-full min-w-0 overflow-x-auto">
+              <table className="w-full min-w-[900px]">
+                <thead>
+                  <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
+                    <Th>Receipt</Th>
+                    <Th>Client</Th>
+                    <Th>Commodity</Th>
+                    <Th align="right">Weight</Th>
+                    <Th>Deposit date</Th>
+                    <Th align="right">Storage fee</Th>
+                    <Th>Status</Th>
+                    <Th>Approval</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((r) => {
+                    const statusKey = String(r.status ?? "").toUpperCase();
+                    const tone =
+                      STATUS_TONES[statusKey] ?? STATUS_TONES.WITHDRAWN;
+                    const approvalKey = String(
+                      r.approvalStatus ?? ""
+                    ).toUpperCase();
+                    const approvalTone =
+                      APPROVAL_TONES[approvalKey] ?? null;
+                    return (
+                      <tr
+                        key={r.id}
+                        className="border-b last:border-b-0 border-[#E5E7EB] hover:bg-[#FBFAFF]/50 transition-colors"
+                      >
+                        <td className="py-3 px-4 text-sm font-medium text-[#101828] font-mono">
+                          {r.receiptNumber ?? r.id}
+                        </td>
+                        <td className="py-3 px-4 text-sm text-[#101828]">
+                          {clientName(r)}
+                        </td>
+                        <td className="py-3 px-4 text-sm text-[#475467]">
+                          {commodityName(r)}
+                        </td>
+                        <td className="py-3 px-4 text-sm text-[#475467] text-right tabular-nums">
+                          {formatWeight(r)}
+                        </td>
+                        <td className="py-3 px-4 text-sm text-[#475467]">
+                          {formatDate(r.depositDate ?? r.createdAt)}
+                        </td>
+                        <td className="py-3 px-4 text-sm text-[#475467] text-right tabular-nums">
+                          {formatFee(r)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${tone.bg} ${tone.text} ${tone.ring}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${tone.dot}`}
+                            />
+                            {WAREHOUSE_RECEIPT_STATUS_LABELS[
+                              statusKey as WarehouseReceiptStatus
+                            ] ?? statusKey}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          {approvalKey && approvalTone ? (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${approvalTone.bg} ${approvalTone.text} ${approvalTone.ring}`}
+                            >
+                              {WAREHOUSE_RECEIPT_APPROVAL_STATUS_LABELS[
+                                approvalKey as WarehouseReceiptApprovalStatus
+                              ] ?? approvalKey}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-[#98A2B3]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {totalPages > 1 && (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                total={meta?.total}
+                onPageChange={setPage}
+                isFetching={receipts.isFetching}
+              />
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };
+
+const Th = ({
+  children,
+  align = "left",
+}: {
+  children: React.ReactNode;
+  align?: "left" | "right";
+}) => (
+  <th
+    className={`py-3 px-4 text-${align} text-xs font-medium text-[#667085] whitespace-nowrap`}
+  >
+    {children}
+  </th>
+);
+
+const Tableskeleton = () => (
+  <div className="p-4 flex flex-col gap-3">
+    {Array.from({ length: 5 }).map((_, i) => (
+      <div key={i} className="flex items-center gap-3">
+        <Skeleton height={14} width={90} />
+        <Skeleton height={14} width={120} />
+        <Skeleton height={14} width={80} />
+        <Skeleton height={14} width={70} />
+        <Skeleton height={14} width={90} />
+        <Skeleton height={14} width={70} />
+        <Skeleton height={18} width={70} radius="xl" />
+        <Skeleton height={18} width={70} radius="xl" />
+      </div>
+    ))}
+  </div>
+);
+
+const ErrorPanel = ({
+  title,
+  onRetry,
+  isRetrying,
+}: {
+  title: string;
+  onRetry: () => void;
+  isRetrying: boolean;
+}) => (
+  <div className="flex items-center gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3">
+    <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
+      <Warning2 size={16} color="currentColor" variant="Bold" />
+    </span>
+    <div className="flex-1 flex flex-col">
+      <span className="text-sm font-semibold text-[#B42318]">{title}</span>
+      <span className="text-xs text-[#B42318]/80">Please retry.</span>
+    </div>
+    <button
+      type="button"
+      onClick={onRetry}
+      disabled={isRetrying}
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+    >
+      <Refresh
+        size={12}
+        color="currentColor"
+        className={isRetrying ? "animate-spin" : undefined}
+      />
+      {isRetrying ? "Retrying…" : "Retry"}
+    </button>
+  </div>
+);
+
+const Pagination = ({
+  page,
+  totalPages,
+  total,
+  onPageChange,
+  isFetching,
+}: {
+  page: number;
+  totalPages: number;
+  total?: number;
+  onPageChange: (page: number) => void;
+  isFetching: boolean;
+}) => (
+  <div className="flex items-center justify-between px-4 py-3 border-t border-[#E5E7EB]">
+    <button
+      type="button"
+      onClick={() => onPageChange(Math.max(1, page - 1))}
+      disabled={page <= 1 || isFetching}
+      className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <ArrowLeft size={16} color="#344054" />
+      Previous
+    </button>
+    <span className="text-xs text-[#667085]">
+      Page {page} of {totalPages}
+      {typeof total === "number" ? ` · ${total} receipts` : ""}
+    </span>
+    <button
+      type="button"
+      onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+      disabled={page >= totalPages || isFetching}
+      className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      Next
+      <ArrowRight size={16} color="#344054" />
+    </button>
+  </div>
+);

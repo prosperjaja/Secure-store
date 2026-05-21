@@ -10,6 +10,8 @@ import {
   LoanRecord,
   PledgeableReceipt,
   PledgeableReceiptsParams,
+  RejectLoanPayload,
+  RepayLoanPayload,
 } from "../types/loans";
 
 export const loanRoutes = {
@@ -27,4 +29,14 @@ export const loanRoutes = {
     api.post<ApiResponse<LoanRecord>>("/loans", data),
 
   detail: (id: string) => api.get<ApiResponse<LoanDetail>>(`/loans/${id}`),
+
+  // Admin-only (TENANT_ADMIN / GLOBAL_ADMIN).
+  approve: (id: string) =>
+    api.post<ApiResponse<LoanRecord>>(`/loans/${id}/approve`),
+
+  reject: (id: string, data?: RejectLoanPayload) =>
+    api.post<ApiResponse<LoanRecord>>(`/loans/${id}/reject`, data ?? {}),
+
+  repay: (id: string, data?: RepayLoanPayload) =>
+    api.post<ApiResponse<LoanRecord>>(`/loans/${id}/repay`, data ?? {}),
 };

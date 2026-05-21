@@ -24,6 +24,38 @@ const getAccessToken = (): string | null => {
   return window.localStorage.getItem(TOKEN_STORAGE_KEY);
 };
 
+/**
+ * Resolve the `X-Active-Role` header value for the current request.
+ *
+ * The backend honors `X-Active-Role` as a *down-scope* hint: a privileged
+ * user (admin/manager) can explicitly act as a lower-privilege persona for
+ * a single request, and the backend's `forClientScope` / `RolesGuard` /
+ * warehouse-scoping all read from this header instead of the raw JWT roles.
+ *
+ * We only send it when the user actually has more than one role — single-
+ * role users have nothing to down-scope to, and the header would just be
+ * noise on the wire (the backend would ignore it for unknown roles anyway).
+ *
+ * Header value matches the backend role enum: UPPER_SNAKE_CASE.
+ */
+const getActiveRoleHeader = (): string | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      role?: string;
+      roles?: string[];
+    };
+    const roles = Array.isArray(parsed.roles) ? parsed.roles : [];
+    if (roles.length <= 1) return null;
+    if (!parsed.role) return null;
+    return parsed.role.toUpperCase();
+  } catch {
+    return null;
+  }
+};
+
 const clearSession = () => {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -45,6 +77,10 @@ const createApiInstance = (): AxiosInstance => {
     const token = getAccessToken();
     if (token && config.headers) {
       config.headers.set("Authorization", `Bearer ${token}`);
+    }
+    const activeRole = getActiveRoleHeader();
+    if (activeRole && config.headers) {
+      config.headers.set("X-Active-Role", activeRole);
     }
     return config;
   });

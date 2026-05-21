@@ -6,7 +6,13 @@ import { motion } from "framer-motion";
 import { Button } from "../ui/mantine/button";
 import { useWithdrawal } from "./withdrawal-context";
 import { useCreateWithdrawal } from "../../hooks/withdrawals/use-create-withdrawal";
-import { formatCurrency, formatUnit, toFeeLines } from "./fee-utils";
+import {
+  formatCurrency,
+  formatPeriod,
+  formatPolicySummary,
+  formatUnit,
+  toFeeLines,
+} from "./fee-utils";
 
 const formatDate = (value: string | Date | null | undefined) => {
   if (!value) return "—";
@@ -39,6 +45,7 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
 
 export const Step2WithdrawalSummary = () => {
   const {
+    onBehalfClientId,
     form,
     prefill,
     selectedReceipt,
@@ -49,7 +56,7 @@ export const Step2WithdrawalSummary = () => {
     goToStep,
   } = useWithdrawal();
 
-  const create = useCreateWithdrawal();
+  const create = useCreateWithdrawal(onBehalfClientId);
   const printRef = useRef<HTMLDivElement>(null);
 
   // Defensive routing — if a user reloads directly onto step 2 we'll have
@@ -76,9 +83,14 @@ export const Step2WithdrawalSummary = () => {
   }
 
   const details = prefill.receiptDetails;
-  const unitLabel = formatUnit(selectedReceipt?.unit);
+  // Prefer the prefill unit — it's the receipt's canonical unit. Fall back
+  // to the selected receipt row when the prefill predates the new field.
+  const unitLabel = formatUnit(details.unit ?? selectedReceipt?.unit);
   const lines = toFeeLines(calculation.breakdown);
   const total = calculation.totalFee;
+  const policy = calculation.breakdown?.policy ?? prefill.policy ?? null;
+  const policySummary = formatPolicySummary(policy);
+  const periodSummary = formatPeriod(calculation.breakdown?.period);
 
   const handlePrint = () => {
     if (!printRef.current) return;
@@ -236,9 +248,14 @@ export const Step2WithdrawalSummary = () => {
           className="bg-white border border-gray-100 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
         >
           <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gradient-to-r from-white via-[#FAFAFC] to-[#F4F3FF]/40">
-            <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-              Description
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
+                Description
+              </span>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-[#FFFAEB] text-[#B54708] ring-1 ring-inset ring-[#FEDF89]">
+                Estimated
+              </span>
+            </div>
             <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
               Amount (NGN)
             </span>
@@ -266,6 +283,24 @@ export const Step2WithdrawalSummary = () => {
             )}
           </div>
 
+          {/* Fee provenance — what policy drove these numbers and over what period. */}
+          {(policySummary || periodSummary) && (
+            <div className="px-5 pb-4 -mt-1 flex flex-col gap-1">
+              {policySummary && (
+                <p className="text-[11px] text-[#475467] leading-relaxed">
+                  <span className="font-semibold text-[#344054]">Policy:</span>{" "}
+                  {policySummary}.
+                </p>
+              )}
+              {periodSummary && (
+                <p className="text-[11px] text-[#475467] leading-relaxed">
+                  <span className="font-semibold text-[#344054]">Period:</span>{" "}
+                  {periodSummary}.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="relative overflow-hidden p-5 text-white total"
             style={{
               backgroundImage:
@@ -275,12 +310,16 @@ export const Step2WithdrawalSummary = () => {
             <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
             <div className="relative flex items-center justify-between">
               <span className="text-sm font-bold uppercase tracking-wider text-white/90">
-                Total
+                Estimated total
               </span>
               <span className="text-2xl font-bold tabular-nums bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent">
                 {formatCurrency(total)}
               </span>
             </div>
+            <p className="relative mt-1 text-[11px] text-white/65">
+              Final amount is recomputed at dispatch and may differ as storage
+              accrues.
+            </p>
           </div>
         </motion.div>
       </div>

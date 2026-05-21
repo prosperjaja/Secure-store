@@ -15,6 +15,7 @@ import {
   ReceiptItem,
 } from "iconsax-reactjs";
 import { useCommodityOverview } from "../../hooks/commodities/use-commodity-overview";
+import { CommodityOverview } from "../../api/types/commodities";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 
 interface CommoditySummaryStatsProps {
@@ -36,7 +37,7 @@ type StatCard = {
   accentFrom: string;
   accentTo: string;
   valueClass: string;
-  getValue: (o: { totalQuantity: number; availableQuantity: number }) => number;
+  getValue: (o: CommodityOverview) => number;
   label: string;
   subtext: string;
   withUnit?: boolean;
@@ -86,9 +87,20 @@ const stats: StatCard[] = [
     accentFrom: "from-[#F79009]",
     accentTo: "to-[#FDB022]",
     valueClass: "text-[#B54708]",
-    getValue: (o) => Math.max(o.totalQuantity - o.availableQuantity, 0),
+    // Backend ships `lockedQuantity` directly (HELD_WITHDRAWAL + HELD_LOAN
+    // + HELD_TRADE). Fall back to `total − available − pending` for
+    // pre-migration payloads that don't include it yet.
+    getValue: (o) =>
+      typeof o.lockedQuantity === "number"
+        ? o.lockedQuantity
+        : Math.max(
+            o.totalQuantity -
+              o.availableQuantity -
+              (o.pendingQuantity ?? 0),
+            0
+          ),
     label: "Locked",
-    subtext: "Pledged or withdrawn against deposits",
+    subtext: "Held against a withdrawal, loan or trade",
     withUnit: true,
   },
   {
@@ -102,9 +114,9 @@ const stats: StatCard[] = [
     accentFrom: "from-[#5925DC]",
     accentTo: "to-[#7a4cff]",
     valueClass: "text-[#5925DC]",
-    getValue: () => 0,
+    getValue: (o) => o.activeReceiptCount ?? 0,
     label: "Active Receipts",
-    subtext: "Backend field pending",
+    subtext: "Receipts currently free to act on",
     withUnit: false,
   },
 ];

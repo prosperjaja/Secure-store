@@ -30,7 +30,12 @@ export const TxnReportsSetup = () => {
   const [activeTab, setActiveTab] = useState<TransactionType>("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The new /me/transactions/:type/:id detail endpoint needs both pieces, so
+  // we track them as a tuple rather than a bare id.
+  const [selected, setSelected] = useState<{
+    type: string;
+    id: string;
+  } | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const handleTabChange = (next: TransactionType) => {
@@ -192,15 +197,16 @@ export const TxnReportsSetup = () => {
               page={page}
               pageSize={PAGE_SIZE}
               onPageChange={setPage}
-              onView={setSelectedId}
+              onView={(type, id) => setSelected({ type: String(type), id })}
             />
           </motion.div>
         </motion.div>
       </div>
 
       <TransactionDetailModal
-        transactionId={selectedId}
-        onClose={() => setSelectedId(null)}
+        type={selected?.type ?? null}
+        transactionId={selected?.id ?? null}
+        onClose={() => setSelected(null)}
       />
     </div>
   );

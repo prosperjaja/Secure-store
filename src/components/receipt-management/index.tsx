@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ReceiptItem, Add } from "iconsax-reactjs";
+import { ArrowLeft } from "iconsax-reactjs";
 import { motion } from "framer-motion";
 
 import { StatsCards } from "./stats-cards";
@@ -82,59 +82,29 @@ export const ReceiptManagement = () => {
             }}
           />
 
-          <div className="relative flex items-center justify-between gap-6">
-            <div className="flex items-start gap-3">
-              <button
-                onClick={() => router.back()}
-                aria-label="Go back"
-                className="p-2 rounded-xl bg-white/10 border border-white/15 backdrop-blur hover:bg-white/20 transition-colors cursor-pointer"
-              >
-                <ArrowLeft size={18} color="#fff" />
-              </button>
-              <div className="flex flex-col gap-2">
-                <span className="inline-flex items-center gap-1.5 self-start text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2.5 py-1 rounded-full text-white/95">
-                  <span className="relative flex h-1.5 w-1.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-300" />
-                  </span>
-                  Live overview
-                </span>
-                <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-                  Receipt Management
-                </h1>
-                <p className="text-sm text-white/75 max-w-md">
-                  Track, manage and act on every warehouse receipt issued to your account.
-                </p>
-              </div>
-            </div>
-
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.18, duration: 0.5, ease }}
-              className="hidden lg:flex items-center gap-3"
+          <div className="relative flex items-start gap-3">
+            <button
+              onClick={() => router.back()}
+              aria-label="Go back"
+              className="p-2 rounded-xl bg-white/10 border border-white/15 backdrop-blur hover:bg-white/20 transition-colors cursor-pointer"
             >
-              <div className="relative flex items-center gap-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xl px-4 py-3 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.4)]">
-                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/15 border border-white/20">
-                  <ReceiptItem size={20} color="#fff" variant="Bold" />
+              <ArrowLeft size={18} color="#fff" />
+            </button>
+            <div className="flex flex-col gap-2">
+              <span className="inline-flex items-center gap-1.5 self-start text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2.5 py-1 rounded-full text-white/95">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-300" />
                 </span>
-                <div className="flex flex-col">
-                  <span className="text-[10px] uppercase tracking-wider text-white/70 font-semibold">
-                    Quick action
-                  </span>
-                  <span className="text-sm font-semibold text-white">
-                    New receipt request
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="ml-2 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#3850d9] hover:bg-white/95 transition-colors cursor-pointer shadow-[0_4px_12px_-4px_rgba(0,0,0,0.25)]"
-                  aria-label="New"
-                >
-                  <Add size={18} color="#3850d9" />
-                </button>
-              </div>
-            </motion.div>
+                Live overview
+              </span>
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
+                Receipt Management
+              </h1>
+              <p className="text-sm text-white/75 max-w-md">
+                Track, manage and act on every warehouse receipt issued to your account.
+              </p>
+            </div>
           </div>
         </motion.section>
 

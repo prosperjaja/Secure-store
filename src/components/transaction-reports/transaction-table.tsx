@@ -5,13 +5,15 @@ import { ArrowLeft, ArrowRight } from "iconsax-reactjs";
 import clsx from "clsx";
 import { motion } from "framer-motion";
 
+import { ManagerListMeta } from "@/src/api/types/managers";
+
 interface Transaction {
   id: string;
   transactionId: string;
-  status: "success" | "failed" | "pending";
+  status: string;
   clientName: string;
   date: string;
-  type: "withdrawal" | "pledge" | "lien" | "deposit";
+  type: string;
   commodity: string;
   quantity: string;
   receiptId: string;
@@ -19,6 +21,11 @@ interface Transaction {
 
 interface TransactionTableProps {
   transactions: Transaction[];
+  loading?: boolean;
+  meta?: ManagerListMeta;
+  page?: number;
+  onPageChange?: (page: number) => void;
+  onView?: (id: string) => void;
 }
 
 const STATUS_STYLES: Record<
@@ -45,7 +52,39 @@ const STATUS_STYLES: Record<
   },
 };
 
-export const TransactionTable = ({ transactions }: TransactionTableProps) => {
+const styleFor = (raw?: string) => {
+  const s = (raw ?? "").toUpperCase();
+  if (["COMPLETED", "ACTIVE", "APPROVED", "SUCCESS"].includes(s))
+    return STATUS_STYLES.success;
+  if (["FAILED", "REJECTED", "CANCELLED", "EXPIRED"].includes(s))
+    return STATUS_STYLES.failed;
+  return STATUS_STYLES.pending;
+};
+
+const prettyStatus = (raw?: string) =>
+  raw
+    ? raw
+        .replace(/_/g, " ")
+        .toLowerCase()
+        .replace(/^\w/, (c) => c.toUpperCase())
+    : "—";
+
+export const TransactionTable = ({
+  transactions,
+  loading,
+  meta,
+  page = 1,
+  onPageChange,
+  onView,
+}: TransactionTableProps) => {
+  const totalPages = meta?.totalPages ?? 1;
+  const canPrev = page > 1;
+  const canNext = totalPages ? page < totalPages : false;
+  const pageNumbers: (number | "...")[] =
+    !totalPages || totalPages <= 7
+      ? Array.from({ length: Math.max(totalPages, 1) }, (_, i) => i + 1)
+      : ([1, 2, 3, "...", totalPages - 1, totalPages] as (number | "...")[]);
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -53,8 +92,8 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
       className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] overflow-hidden"
     >
-      <div className="overflow-x-auto">
-        <table className="w-full">
+      <div className="w-full min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[900px]">
           <thead className="bg-[#FAFAFB] border-b border-gray-100 sticky top-0 z-10">
             <tr>
               <th className="px-6 py-3 text-left">
@@ -81,9 +120,28 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
             </tr>
           </thead>
           <tbody className="bg-white">
-            {transactions.map((transaction, idx) => {
-              const style =
-                STATUS_STYLES[transaction.status] ?? STATUS_STYLES.pending;
+            {loading ? (
+              Array.from({ length: 6 }).map((_, idx) => (
+                <tr key={idx} className="border-b border-gray-100">
+                  {Array.from({ length: 10 }).map((__, c) => (
+                    <td key={c} className="px-6 py-4">
+                      <div className="h-4 w-20 rounded bg-gray-100 animate-pulse" />
+                    </td>
+                  ))}
+                </tr>
+              ))
+            ) : transactions.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={10}
+                  className="px-6 py-14 text-center text-sm text-[#667085]"
+                >
+                  No transactions found.
+                </td>
+              </tr>
+            ) : (
+              transactions.map((transaction, idx) => {
+              const style = styleFor(transaction.status);
               return (
                 <tr
                   key={transaction.id ?? idx}
@@ -116,8 +174,7 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
                       <span
                         className={clsx("w-1.5 h-1.5 rounded-full", style.dot)}
                       />
-                      {transaction.status.charAt(0).toUpperCase() +
-                        transaction.status.slice(1)}
+                      {prettyStatus(transaction.status)}
                     </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-[#475467]">
@@ -127,7 +184,7 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
                     {transaction.date}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] capitalize font-medium">
-                    {transaction.type}
+                    {(transaction.type ?? "").toLowerCase() || "—"}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
                     {transaction.commodity}
@@ -141,6 +198,7 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
                   <td className="px-6 py-4 whitespace-nowrap">
                     <button
                       type="button"
+                      onClick={() => onView?.(transaction.id)}
                       className="text-sm font-semibold text-[#475467] hover:text-[#5925DC] hover:bg-[#F4F3FF] rounded-lg py-1 px-2.5 inline-flex items-center justify-center cursor-pointer transition-colors"
                     >
                       View
@@ -148,35 +206,51 @@ export const TransactionTable = ({ transactions }: TransactionTableProps) => {
                   </td>
                 </tr>
               );
-            })}
+              })
+            )}
           </tbody>
         </table>
       </div>
 
       {/* Pagination */}
       <div className="flex items-center justify-between px-6 py-4 border-t border-gray-100 bg-gradient-to-r from-[#FAFAFB] via-white to-[#FAFAFB]">
-        <button className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] cursor-pointer">
+        <button
+          onClick={() => canPrev && onPageChange?.(page - 1)}
+          disabled={!canPrev}
+          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        >
           <ArrowLeft size={16} color="#344054" />
           Previous
         </button>
 
         <div className="flex items-center gap-1.5">
-          {[1, 2, 3, "...", 8, 9, 10].map((page, index) => (
-            <button
-              key={index}
-              className={clsx(
-                "w-9 h-9 rounded-lg text-sm font-semibold transition-colors cursor-pointer tabular-nums",
-                page === 1
-                  ? "bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] text-white shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
-                  : "text-[#475467] hover:bg-[#F4F3FF] hover:text-[#5925DC]"
-              )}
-            >
-              {page}
-            </button>
-          ))}
+          {pageNumbers.map((p, index) =>
+            p === "..." ? (
+              <span key={`e${index}`} className="px-2 text-[#475467]">
+                …
+              </span>
+            ) : (
+              <button
+                key={p}
+                onClick={() => onPageChange?.(p)}
+                className={clsx(
+                  "w-9 h-9 rounded-lg text-sm font-semibold transition-colors cursor-pointer tabular-nums",
+                  p === page
+                    ? "bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] text-white shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
+                    : "text-[#475467] hover:bg-[#F4F3FF] hover:text-[#5925DC]"
+                )}
+              >
+                {p}
+              </button>
+            )
+          )}
         </div>
 
-        <button className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] cursor-pointer">
+        <button
+          onClick={() => canNext && onPageChange?.(page + 1)}
+          disabled={!canNext}
+          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        >
           Next
           <ArrowRight size={16} color="#344054" />
         </button>

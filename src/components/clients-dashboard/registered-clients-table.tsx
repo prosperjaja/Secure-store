@@ -1,207 +1,284 @@
 "use client";
 
-import { Checkbox, Menu } from "@mantine/core";
-import { More } from "iconsax-reactjs";
+import { Menu } from "@mantine/core";
+import { More, Eye, Edit2, ArrowLeft, ArrowRight } from "iconsax-reactjs";
+import clsx from "clsx";
 import { useRouter } from "next/navigation";
 
-interface Client {
-  id: string;
-  clientId: string;
-  name: string;
-  type: string;
-  allReceipts: number;
-  lastDeposit: string;
-  outstandingFee: number;
-  status: "active" | "inactive";
-}
+import {
+  WmClient,
+  WM_CLIENT_STATUS_LABELS,
+  wmClientCode,
+  wmClientFullName,
+  wmClientId,
+  wmClientLastDeposit,
+  wmClientOutstandingFee,
+} from "@/src/api/types/wm";
+import { ManagerListMeta } from "@/src/api/types/managers";
+import { EmptyState } from "@/src/components/shared/empty-state";
 
 interface RegisteredClientsTableProps {
-  clients: Client[];
+  clients: WmClient[];
+  loading?: boolean;
+  meta?: ManagerListMeta;
+  page: number;
+  onPageChange: (page: number) => void;
+  onUpdate?: (client: WmClient) => void;
 }
+
+const statusStyle = (status?: string) => {
+  switch ((status ?? "").toUpperCase()) {
+    case "ACTIVE":
+      return "text-[#067647] bg-[#ECFDF3] ring-[#067647]/15";
+    case "INACTIVE":
+    case "SUSPENDED":
+      return "text-[#B42318] bg-[#FEF3F2] ring-[#B42318]/15";
+    case "PENDING":
+      return "text-[#B54708] bg-[#FFFAEB] ring-[#B54708]/15";
+    default:
+      return "text-[#475467] bg-[#F9FAFB] ring-[#475467]/15";
+  }
+};
+
+const statusDot = (status?: string) => {
+  switch ((status ?? "").toUpperCase()) {
+    case "ACTIVE":
+      return "bg-[#12B76A]";
+    case "INACTIVE":
+    case "SUSPENDED":
+      return "bg-[#F04438]";
+    case "PENDING":
+      return "bg-[#F79009]";
+    default:
+      return "bg-[#667085]";
+  }
+};
+
+const fmtDate = (s?: string | null) => {
+  if (!s) return "—";
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
+};
 
 export const RegisteredClientsTable = ({
   clients,
+  loading,
+  meta,
+  page,
+  onPageChange,
+  onUpdate,
 }: RegisteredClientsTableProps) => {
   const { push } = useRouter();
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "active":
-        return "text-green-700 bg-green-50";
-      case "inactive":
-        return "text-red-700 bg-red-50";
-      default:
-        return "text-gray-700 bg-gray-50";
-    }
-  };
 
-  const getStatusDotColor = (status: string) => {
-    switch (status) {
-      case "active":
-        return "bg-green-700";
-      case "inactive":
-        return "bg-red-700";
-      default:
-        return "bg-gray-700";
-    }
-  };
+  const totalPages = meta?.totalPages ?? 1;
+  const canPrev = page > 1;
+  const canNext = totalPages ? page < totalPages : clients.length > 0;
+
+  const pageNumbers: (number | "...")[] = (() => {
+    if (!totalPages || totalPages <= 7)
+      return Array.from({ length: Math.max(totalPages, 1) }, (_, i) => i + 1);
+    const pages: (number | "...")[] = [1, 2, 3];
+    if (page > 4) pages.push("...");
+    if (page > 3 && page < totalPages - 2) pages.push(page);
+    pages.push("...", totalPages - 1, totalPages);
+    return Array.from(new Set(pages)) as (number | "...")[];
+  })();
 
   return (
-    <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full">
-          <thead className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] overflow-hidden">
+      <div className="w-full min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[860px]">
+          <thead className="bg-[#FAFAFB] border-b border-gray-100">
             <tr>
-              <th className="px-6 py-3 text-left">
-                <Checkbox size="xs" />
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Client ID
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Name
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Type
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                All receipts
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Last Deposit
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Outstanding fee
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Status ↓
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-[#667085] uppercase tracking-wider">
-                Action
-              </th>
+              {[
+                "Client ID",
+                "Name",
+                "Type",
+                "All receipts",
+                "Last deposit",
+                "Outstanding fee",
+                "Status",
+                "Action",
+              ].map((h) => (
+                <th
+                  key={h}
+                  className="px-6 py-3 text-left text-[11px] font-semibold text-[#475467] uppercase tracking-wider whitespace-nowrap"
+                >
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
-          <tbody className="bg-white divide-y divide-[#E5E7EB]">
-            {clients.map((client, idx) => (
-              <tr key={idx} className="hover:bg-[#F9FAFB]">
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <Checkbox size="xs" />
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-[#101828]">
-                  {client.clientId}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-[#667085]">
-                  {client.name}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-[#667085]">
-                  {client.type}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-[#667085]">
-                  {client.allReceipts}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-[#667085]">
-                  {client.lastDeposit}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-[#667085]">
-                  {client.outstandingFee.toLocaleString()}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(
-                      client.status
-                    )}`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${getStatusDotColor(
-                        client.status
-                      )}`}
-                    ></span>
-                    {client.status.charAt(0).toUpperCase() +
-                      client.status.slice(1)}
-                  </span>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-[#667085]">
-                  <Menu shadow="md" width={150}>
-                    <Menu.Target>
-                      <button className="p-1 hover:bg-gray-100 rounded cursor-pointer">
-                        <More size={16} color="#667085" className="rotate-90" />
-                      </button>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item>
-                        <p
-                          className="text-sm font-medium text-gray-700"
-                          onClick={() => push(`/clients/${client.id}`)}
-                        >
-                          View
-                        </p>
-                      </Menu.Item>
-                      <Menu.Item>
-                        <p className="text-sm font-medium text-gray-700">
-                          Update
-                        </p>
-                      </Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
+          <tbody className="bg-white">
+            {loading ? (
+              Array.from({ length: 6 }).map((_, idx) => (
+                <tr key={idx} className="border-b border-gray-100 last:border-0">
+                  {Array.from({ length: 8 }).map((__, c) => (
+                    <td key={c} className="px-6 py-4">
+                      <div className="h-4 w-20 rounded bg-gray-100 animate-pulse" />
+                    </td>
+                  ))}
+                </tr>
+              ))
+            ) : clients.length === 0 ? (
+              <tr>
+                <td colSpan={8}>
+                  <EmptyState
+                    title="No clients found"
+                    description="Register a client to get started."
+                  />
                 </td>
               </tr>
-            ))}
+            ) : (
+              clients.map((client, idx) => {
+                const receipts =
+                  client.receiptsCount ?? client.totalReceipts ?? 0;
+                const cid = wmClientId(client);
+                return (
+                  <tr
+                    key={cid}
+                    className={clsx(
+                      "border-b border-gray-100 last:border-0 transition-colors hover:!bg-[#F4F3FF]",
+                      idx % 2 === 1 && "bg-[#FCFBFF]"
+                    )}
+                  >
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-[#101828]">
+                      {wmClientCode(client)}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-[#344054]">
+                      {wmClientFullName(client) || "—"}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] capitalize">
+                      {(client.type ?? "—").toString().toLowerCase()}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                      {receipts}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
+                      {fmtDate(wmClientLastDeposit(client))}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                      {wmClientOutstandingFee(client)}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ring-1 ring-inset ${statusStyle(
+                          client.status
+                        )}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${statusDot(
+                            client.status
+                          )}`}
+                        />
+                        {WM_CLIENT_STATUS_LABELS[
+                          (client.status ?? "").toUpperCase()
+                        ] ??
+                          client.status ??
+                          "Unknown"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <Menu
+                        shadow="lg"
+                        width={172}
+                        radius="md"
+                        position="bottom-end"
+                        withArrow
+                        transitionProps={{
+                          transition: "pop",
+                          duration: 150,
+                        }}
+                        classNames={{
+                          dropdown:
+                            "!p-1.5 !border !border-gray-100 !shadow-[0_16px_40px_-16px_rgba(16,24,40,0.28)]",
+                          item: "!rounded-lg !text-sm !font-medium !text-[#344054] hover:!bg-[#F4F3FF] hover:!text-[#5925DC]",
+                        }}
+                      >
+                        <Menu.Target>
+                          <button
+                            aria-label="Row actions"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#667085] hover:bg-[#F4F3FF] hover:text-[#5925DC] transition-colors cursor-pointer"
+                          >
+                            <More
+                              size={18}
+                              color="currentColor"
+                              className="rotate-90"
+                            />
+                          </button>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Label className="!text-[10px] !uppercase !tracking-wider !text-[#98A2B3]">
+                            Actions
+                          </Menu.Label>
+                          <Menu.Item
+                            leftSection={
+                              <Eye size={16} color="currentColor" />
+                            }
+                            onClick={() => push(`/clients/${cid}`)}
+                          >
+                            View profile
+                          </Menu.Item>
+                          <Menu.Item
+                            leftSection={
+                              <Edit2 size={16} color="currentColor" />
+                            }
+                            onClick={() => onUpdate?.(client)}
+                          >
+                            Update client
+                          </Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
 
       {/* Pagination */}
-      <div className="flex items-center justify-between px-6 py-4 border-t border-[#E5E7EB]">
-        <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD]">
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M12.5 5L7.5 10L12.5 15"
-              stroke="currentColor"
-              strokeWidth="1.67"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+      <div className="flex items-center justify-between px-6 py-4 border-t border-gray-100 bg-gradient-to-r from-[#FAFAFB] via-white to-[#FAFAFB]">
+        <button
+          onClick={() => canPrev && onPageChange(page - 1)}
+          disabled={!canPrev}
+          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <ArrowLeft size={16} color="#344054" />
           Previous
         </button>
 
-        <div className="flex items-center gap-2">
-          {[1, 2, 3, "...", 8, 9, 10].map((page, index) => (
-            <button
-              key={index}
-              className={`w-10 h-10 rounded-lg text-sm font-medium ${
-                page === 1
-                  ? "bg-[#F9FAFB] text-[#344054]"
-                  : "text-[#667085] hover:bg-gray-50"
-              }`}
-            >
-              {page}
-            </button>
-          ))}
+        <div className="flex items-center gap-1.5">
+          {pageNumbers.map((p, index) =>
+            p === "..." ? (
+              <span key={`e${index}`} className="px-2 text-[#475467]">
+                …
+              </span>
+            ) : (
+              <button
+                key={p}
+                onClick={() => onPageChange(p)}
+                className={clsx(
+                  "w-9 h-9 rounded-lg text-sm font-semibold transition-colors cursor-pointer tabular-nums",
+                  p === page
+                    ? "bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] text-white shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
+                    : "text-[#475467] hover:bg-[#F4F3FF] hover:text-[#5925DC]"
+                )}
+              >
+                {p}
+              </button>
+            )
+          )}
         </div>
 
-        <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD]">
+        <button
+          onClick={() => canNext && onPageChange(page + 1)}
+          disabled={!canNext}
+          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] disabled:opacity-40 disabled:cursor-not-allowed"
+        >
           Next
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M7.5 15L12.5 10L7.5 5"
-              stroke="currentColor"
-              strokeWidth="1.67"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <ArrowRight size={16} color="#344054" />
         </button>
       </div>
     </div>

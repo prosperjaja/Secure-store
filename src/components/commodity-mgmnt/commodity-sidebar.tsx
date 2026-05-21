@@ -10,6 +10,7 @@ import { TextInput } from "../ui/mantine/TextInput";
 import { useMyCommodities } from "../../hooks/commodities/use-my-commodities";
 import { EmptyState } from "../shared/empty-state";
 import { ClientCommodity } from "../../api/types/commodities";
+import { formatUnit } from "../request-withdrawal/fee-utils";
 
 interface CommoditySidebarProps {
   selectedCommodityId: string | null;
@@ -108,12 +109,47 @@ export const CommoditySidebar = ({
                 >
                   {commodity.name}
                 </span>
-                {typeof commodity.totalQuantity === "number" && (
-                  <span className="text-[11px] text-[#667085] tabular-nums">
-                    {commodity.totalQuantity.toLocaleString()}
-                    {commodity.unit ? ` ${commodity.unit}` : ""}
-                  </span>
-                )}
+                {(() => {
+                  const total =
+                    typeof commodity.totalQuantity === "number"
+                      ? commodity.totalQuantity
+                      : null;
+                  const available =
+                    typeof commodity.availableQuantity === "number"
+                      ? commodity.availableQuantity
+                      : null;
+                  const unit = formatUnit(commodity.unit);
+                  if (total === null && available === null) return null;
+                  const isPartial =
+                    total !== null &&
+                    available !== null &&
+                    available !== total;
+                  const primary = isPartial
+                    ? `${(available ?? 0).toLocaleString()} / ${total!.toLocaleString()}`
+                    : `${(available ?? total ?? 0).toLocaleString()}`;
+                  return (
+                    <span className="flex items-center gap-1.5 text-[11px] text-[#667085]">
+                      <span className="tabular-nums">{primary}</span>
+                      {unit && (
+                        <span
+                          className={clsx(
+                            "inline-flex items-center px-1 py-px rounded text-[9px] font-bold uppercase tracking-wider ring-1 ring-inset",
+                            active
+                              ? "bg-[#F4F3FF] text-[#5925DC] ring-[#E0DDFF]"
+                              : "bg-gray-50 text-[#475467] ring-gray-200"
+                          )}
+                        >
+                          {unit}
+                        </span>
+                      )}
+                      {isPartial && (
+                        <span className="text-[10px] text-[#98A2B3]">
+                          available
+                        </span>
+                      )}
+                    </span>
+                  );
+                })()}
               </div>
             </button>
           );

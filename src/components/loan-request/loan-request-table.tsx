@@ -99,8 +99,9 @@ export const LoanRequestTable = ({
   const showMaturity = activeTab !== "all";
 
   return (
-    <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
-      <table className="w-full">
+    <div className="w-full min-w-0 bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
+      <div className="w-full min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[900px]">
         <thead>
           <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
             <th className="py-3 px-4 text-left">
@@ -228,6 +229,7 @@ export const LoanRequestTable = ({
           })}
         </tbody>
       </table>
+      </div>
 
       {/* Pagination */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-[#E5E7EB]">

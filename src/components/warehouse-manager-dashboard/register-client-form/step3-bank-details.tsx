@@ -1,8 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
+import { Bank, Profile2User } from "iconsax-reactjs";
+
 import { TextInput } from "../../ui/mantine/TextInput";
 import { Select } from "../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../types/client-registration";
+import { useBanks } from "../../../hooks/reference/use-banks";
+import { SectionHeading } from "./ui";
 
 interface Step3Props {
   formData: ClientRegistrationFormData;
@@ -13,6 +18,8 @@ export const Step3BankDetails = ({
   formData,
   onFormDataChange,
 }: Step3Props) => {
+  const banks = useBanks();
+
   const handleChange = (
     field: keyof ClientRegistrationFormData,
     value: string | null
@@ -23,16 +30,34 @@ export const Step3BankDetails = ({
     });
   };
 
+  // Paystack returns duplicate bank names (different `code`/`type` rows can
+  // share a display name, e.g. multiple "Zenith Bank" entries). Mantine's
+  // Select rejects duplicate option values, so dedupe by name — the first
+  // hit wins.
+  const bankOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { value: string; label: string }[] = [];
+    for (const b of banks.data?.banks ?? []) {
+      const name = b.name?.trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      out.push({ value: name, label: name });
+    }
+    return out;
+  }, [banks.data]);
+
+  const bankFromFallback = banks.data?.meta?.source === "fallback";
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold text-[#101828]">Bank details</h3>
-        <p className="text-sm text-[#667085]">
-          How can we reach the depositor?
-        </p>
-      </div>
+      <SectionHeading
+        icon={Bank}
+        title="Bank details"
+        subtitle="Where payouts and fees are settled"
+        grad="from-[#7A4CFF] to-[#B692FF]"
+      />
 
-      <div className="grid grid-cols-2 gap-4 bg-[#F9F8F8] p-3 rounded-xl">
+      <div className="grid grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
         {/* Account Name */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-[#344054]">
@@ -57,40 +82,46 @@ export const Step3BankDetails = ({
           />
         </div>
 
-        {/* Bank Name */}
+        {/* Bank Name — sourced from /reference/banks (Paystack-backed) */}
         <div className="flex flex-col gap-2 col-span-2">
           <label className="text-sm font-medium text-[#344054]">
             Bank Name
           </label>
           <Select
-            placeholder="Select your bank here"
+            placeholder={
+              banks.isLoading ? "Loading banks…" : "Select your bank here"
+            }
             value={formData.bankName || ""}
             onChange={(value) => handleChange("bankName", value)}
-            data={[
-              { value: "first-bank", label: "First Bank of Nigeria" },
-              { value: "gtb", label: "Guaranty Trust Bank" },
-              { value: "access", label: "Access Bank" },
-              { value: "zenith", label: "Zenith Bank" },
-            ]}
+            data={bankOptions}
+            searchable
+            disabled={banks.isLoading}
+            nothingFoundMessage={
+              banks.isError ? "Couldn't load banks" : "No matches"
+            }
             styles={{
               dropdown: { color: "#000" },
             }}
           />
+          {bankFromFallback && (
+            <span className="text-[11px] text-[#98A2B3]">
+              Showing the cached bank list — live directory is temporarily
+              unavailable.
+            </span>
+          )}
         </div>
       </div>
 
       {/* Next of Kin Details */}
       <div className="flex flex-col gap-6 pt-6 border-t border-[#E5E7EB]">
-        <div className="flex flex-col gap-2">
-          <h3 className="text-lg font-semibold text-[#101828]">
-            Next of Kin details
-          </h3>
-          <p className="text-sm text-[#667085]">
-            How can we reach the depositor?
-          </p>
-        </div>
+        <SectionHeading
+          icon={Profile2User}
+          title="Next of kin"
+          subtitle="Emergency contact for this client"
+          grad="from-[#F79009] to-[#FDB022]"
+        />
 
-        <div className="grid grid-cols-2 gap-4 bg-[#F9F8F8] p-3 rounded-xl">
+        <div className="grid grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
           {/* Full Name */}
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium text-[#344054]">
@@ -115,7 +146,7 @@ export const Step3BankDetails = ({
             />
           </div>
 
-          {/* Phone Number */}
+          {/* Phone Number — digits-only, optional leading + for the dial code */}
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium text-[#344054]">
               Phone Number
@@ -123,7 +154,15 @@ export const Step3BankDetails = ({
             <TextInput
               placeholder="+234"
               value={formData.nokPhone || ""}
-              onChange={(e) => handleChange("nokPhone", e.target.value)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const hasPlus = raw.startsWith("+");
+                const digits = raw.replace(/\D/g, "");
+                handleChange("nokPhone", hasPlus ? `+${digits}` : digits);
+              }}
+              inputMode="tel"
+              type="tel"
+              maxLength={16}
             />
           </div>
 

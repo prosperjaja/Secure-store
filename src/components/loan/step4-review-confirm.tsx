@@ -8,7 +8,7 @@ import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
 import { useLoan } from "./loan-context";
-import { loanRoutes } from "../../api";
+import { loanRoutes, wmRoutes } from "../../api";
 import { notifyError, notifySuccess } from "../../lib/notifications";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 import { EmptyState } from "../shared/empty-state";
@@ -51,6 +51,7 @@ export const Step4ReviewConfirm = () => {
     setLoans,
     back,
     goToStep,
+    onBehalfClientId,
   } = useLoan();
 
   const [submitting, setSubmitting] = useState(false);
@@ -109,12 +110,15 @@ export const Step4ReviewConfirm = () => {
     try {
       const records = await Promise.all(
         pledges.map(async ({ receipt, amount }) => {
-          const { data } = await loanRoutes.create({
+          const payload = {
             receiptId: receipt.id,
             amount: Number(amount),
             financierId: financier.id,
             notes: notes.trim() || undefined,
-          });
+          };
+          const { data } = onBehalfClientId
+            ? await wmRoutes.createClientLoan(onBehalfClientId, payload)
+            : await loanRoutes.create(payload);
           return data.responseData as LoanRecord;
         })
       );

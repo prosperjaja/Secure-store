@@ -11,11 +11,16 @@ import { Button } from "../ui/mantine/button";
 import { useEligibleReceipts } from "../../hooks/withdrawals/use-eligible-receipts";
 import { useWithdrawalPrefill } from "../../hooks/withdrawals/use-withdrawal-prefill";
 import { useCalculateWithdrawal } from "../../hooks/withdrawals/use-calculate-withdrawal";
+import { useCreateWithdrawal } from "../../hooks/withdrawals/use-create-withdrawal";
+import { useMeInventoryWarehouses } from "../../hooks/me/use-me-inventory-warehouses";
+import { useMeInventoryCommodities } from "../../hooks/me/use-me-inventory-commodities";
 import { useWithdrawal } from "./withdrawal-context";
 import { EmptyState } from "../shared/empty-state";
-import { formatUnit } from "./fee-utils";
+import { formatPolicySummary, formatUnit } from "./fee-utils";
 
 type FormValues = {
+  warehouseId: string;
+  commodityId: string;
   receiptId: string;
   reason: string;
   quantity: number | "";
@@ -30,53 +35,101 @@ const todayIsoDate = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-const schema = yup.object({
-  receiptId: yup.string().required("Please select a receipt"),
-  reason: yup
-    .string()
-    .trim()
-    .min(3, "Tell us why you're withdrawing")
-    .required("Reason is required"),
-  quantity: yup
-    .number()
-    .typeError("Enter a numeric quantity")
-    .positive("Quantity must be greater than zero")
-    .required("Quantity is required"),
-  plannedDate: yup
-    .string()
-    .required("Pick a planned withdrawal date")
-    .test(
-      "is-today-or-later",
-      "Date must be today or later",
-      (value) => !!value && value >= todayIsoDate()
-    ),
-});
+const buildSchema = (requireWarehouse: boolean) =>
+  yup.object({
+    warehouseId: requireWarehouse
+      ? yup.string().required("Pick a warehouse first")
+      : yup.string().nullable().optional(),
+    commodityId: requireWarehouse
+      ? yup.string().required("Pick a commodity in this warehouse")
+      : yup.string().nullable().optional(),
+    receiptId: yup.string().required("Please select a receipt"),
+    reason: yup
+      .string()
+      .trim()
+      .min(3, "Tell us why you're withdrawing")
+      .required("Reason is required"),
+    quantity: yup
+      .number()
+      .typeError("Enter a numeric quantity")
+      .positive("Quantity must be greater than zero")
+      .required("Quantity is required"),
+    plannedDate: yup
+      .string()
+      .required("Pick a planned withdrawal date")
+      .test(
+        "is-today-or-later",
+        "Date must be today or later",
+        (value) => !!value && value >= todayIsoDate()
+      ),
+  });
 
 export const Step1SelectCommodity = () => {
   const {
+    onBehalfClientId,
     form: saved,
     setForm,
     setPrefill,
     setSelectedReceipt,
     setCalculation,
+    setWithdrawal,
+    goToStep,
     next,
   } = useWithdrawal();
+  const create = useCreateWithdrawal(onBehalfClientId);
+  const isClientSelf = !onBehalfClientId;
 
-  const eligible = useEligibleReceipts();
-  const receipts = eligible.data ?? [];
+  // Cascading lookups — only for client-self. WM-on-behalf reuses the existing
+  // manager-scoped eligible-receipt endpoint (no cascading available yet).
+  const warehouses = useMeInventoryWarehouses();
 
   const form = useForm<FormValues>({
     initialValues: {
+      warehouseId: saved.warehouseId ?? "",
+      commodityId: saved.commodityId ?? "",
       receiptId: saved.receiptId ?? "",
       reason: saved.reason ?? "",
       quantity: saved.quantity,
       plannedDate: saved.plannedDate,
     },
-    validate: yupResolver(schema),
+    validate: yupResolver(buildSchema(isClientSelf)),
     validateInputOnBlur: true,
   });
 
-  const prefill = useWithdrawalPrefill(form.values.receiptId || null);
+  const commodities = useMeInventoryCommodities(
+    isClientSelf ? form.values.warehouseId || null : null
+  );
+
+  // When the cascading selectors change, narrow the receipts list accordingly.
+  const eligible = useEligibleReceipts(
+    onBehalfClientId,
+    isClientSelf
+      ? {
+          warehouseId: form.values.warehouseId || undefined,
+          commodityId: form.values.commodityId || undefined,
+        }
+      : undefined
+  );
+  const receipts = eligible.data ?? [];
+
+  // Clear the downstream selection if a higher level changes.
+  useEffect(() => {
+    if (!isClientSelf) return;
+    if (form.values.commodityId) form.setFieldValue("commodityId", "");
+    if (form.values.receiptId) form.setFieldValue("receiptId", "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.values.warehouseId]);
+
+  useEffect(() => {
+    if (!isClientSelf) return;
+    if (form.values.receiptId) form.setFieldValue("receiptId", "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.values.commodityId]);
+
+  const prefill = useWithdrawalPrefill(
+    form.values.receiptId || null,
+    onBehalfClientId
+  );
 
   // Push prefill up to context so other steps can read it without refetching.
   useEffect(() => {
@@ -93,6 +146,35 @@ export const Step1SelectCommodity = () => {
 
   const calculate = useCalculateWithdrawal();
 
+  const warehouseOptions = useMemo(
+    () =>
+      (warehouses.data ?? []).map((w) => ({
+        value: w.id,
+        label: `${w.name}${
+          typeof w.eligibleReceiptCount === "number"
+            ? ` · ${w.eligibleReceiptCount} eligible`
+            : ""
+        }`,
+      })),
+    [warehouses.data]
+  );
+
+  const commodityOptions = useMemo(
+    () =>
+      (commodities.data ?? []).map((c) => {
+        const unit = formatUnit(c.unit ?? undefined);
+        const qty =
+          typeof c.eligibleQuantity === "number"
+            ? `${c.eligibleQuantity.toLocaleString()}${unit ? ` ${unit}` : ""}`
+            : null;
+        return {
+          value: c.id,
+          label: qty ? `${c.name} · ${qty} available` : c.name,
+        };
+      }),
+    [commodities.data]
+  );
+
   const receiptOptions = useMemo(
     () =>
       receipts.map((r) => ({
@@ -106,8 +188,21 @@ export const Step1SelectCommodity = () => {
   const details = prefillData?.receiptDetails;
   const pickedReceipt =
     receipts.find((r) => r.id === form.values.receiptId) ?? null;
-  const unit = pickedReceipt?.unit;
+  // Prefer the prefill's unit — it's the canonical receipt unit, while the
+  // EligibleReceipt unit can be missing on older shapes.
+  const unit = details?.unit ?? pickedReceipt?.unit;
   const unitLabel = formatUnit(unit);
+
+  const policy = prefillData?.policy ?? null;
+  const policySummary = formatPolicySummary(policy);
+  // Soft hint only after the user has actually picked a receipt — there's
+  // nothing to say while the receipt selector is empty and the prefill
+  // hasn't run yet.
+  const showPolicyMissingHint =
+    !prefill.isFetching &&
+    Boolean(form.values.receiptId) &&
+    prefillData != null &&
+    !policy;
 
   const onSubmit = async (values: FormValues) => {
     if (values.quantity === "" || !values.plannedDate) return;
@@ -124,22 +219,40 @@ export const Step1SelectCommodity = () => {
       return;
     }
 
-    const calculation = await calculate.mutateAsync({
-      receiptId: values.receiptId,
-      quantity: quantityNum,
-    });
-
-    setCalculation(calculation);
     setForm({
+      warehouseId: values.warehouseId || null,
+      commodityId: values.commodityId || null,
       receiptId: values.receiptId,
       reason: values.reason,
       quantity: values.quantity,
       plannedDate: values.plannedDate,
     });
+
+    if (onBehalfClientId) {
+      // No WM-on-behalf calculate / payment flow — the manager submits the
+      // request directly and the client settles fees separately.
+      const withdrawal = await create.mutateAsync({
+        receiptId: values.receiptId,
+        quantity: quantityNum,
+        reason: values.reason,
+        plannedDate: values.plannedDate,
+      });
+      setCalculation(null);
+      setWithdrawal(withdrawal);
+      goToStep(4);
+      return;
+    }
+
+    const calculation = await calculate.mutateAsync({
+      receiptId: values.receiptId,
+      quantity: quantityNum,
+    });
+    setCalculation(calculation);
     next();
   };
 
-  if (eligible.isLoading) {
+  // Loading states for the cascading selectors (client-self only).
+  if (isClientSelf && warehouses.isLoading) {
     return (
       <div className="flex flex-col gap-4 max-w-[720px]">
         {Array.from({ length: 5 }).map((_, i) => (
@@ -149,7 +262,18 @@ export const Step1SelectCommodity = () => {
     );
   }
 
-  if (!eligible.isLoading && receipts.length === 0) {
+  if (isClientSelf && (warehouses.data ?? []).length === 0) {
+    return (
+      <EmptyState
+        title="No warehouses with eligible stock"
+        description="When you have approved receipts in a warehouse you can withdraw from, they'll show up here."
+      />
+    );
+  }
+
+  // For the WM on-behalf flow, fall back to the original "no eligible receipts"
+  // state when the manager-scoped endpoint comes back empty.
+  if (!isClientSelf && !eligible.isLoading && receipts.length === 0) {
     return (
       <EmptyState
         title="No receipts are eligible for withdrawal"
@@ -158,6 +282,9 @@ export const Step1SelectCommodity = () => {
     );
   }
 
+  const warehousePicked = Boolean(form.values.warehouseId);
+  const commodityPicked = Boolean(form.values.commodityId);
+
   return (
     <div className="flex flex-col gap-6 max-w-[720px]">
       <div className="flex flex-col gap-1">
@@ -165,8 +292,9 @@ export const Step1SelectCommodity = () => {
           Select commodity for withdrawal
         </h2>
         <p className="text-sm text-[#667085]">
-          Tell us what you&apos;re withdrawing — we&apos;ll calculate the fees
-          on the next step.
+          {isClientSelf
+            ? "Pick the warehouse, then the commodity, then the receipt you're withdrawing against."
+            : "Tell us what you're withdrawing — we'll calculate the fees on the next step."}
         </p>
       </div>
 
@@ -178,12 +306,58 @@ export const Step1SelectCommodity = () => {
           aria-hidden
           className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
         />
+
+        {isClientSelf && (
+          <div className="grid grid-cols-2 gap-4">
+            <Select
+              data={warehouseOptions}
+              rightSection={<ArrowDown2 size={16} color="#667085" />}
+              placeholder="Pick a warehouse"
+              label="Warehouse"
+              searchable
+              classNames={{
+                label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
+                input: "!h-11 !text-sm !border-[#D0D5DD]",
+                dropdown: "!text-[#475467]",
+              }}
+              {...form.getInputProps("warehouseId")}
+            />
+            <Select
+              data={commodityOptions}
+              rightSection={<ArrowDown2 size={16} color="#667085" />}
+              placeholder={
+                !warehousePicked
+                  ? "Pick a warehouse first"
+                  : commodities.isLoading
+                  ? "Loading…"
+                  : "Pick a commodity"
+              }
+              label="Commodity"
+              searchable
+              disabled={!warehousePicked || commodities.isLoading}
+              classNames={{
+                label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
+                input: "!h-11 !text-sm !border-[#D0D5DD]",
+                dropdown: "!text-[#475467]",
+              }}
+              {...form.getInputProps("commodityId")}
+            />
+          </div>
+        )}
+
         <Select
           data={receiptOptions}
           rightSection={<ArrowDown2 size={16} color="#667085" />}
-          placeholder="Select a receipt for withdrawal"
+          placeholder={
+            isClientSelf && !commodityPicked
+              ? "Pick a commodity first"
+              : eligible.isLoading
+              ? "Loading receipts…"
+              : "Select a receipt for withdrawal"
+          }
           label="Select receipt"
           searchable
+          disabled={isClientSelf && (!commodityPicked || eligible.isLoading)}
           classNames={{
             label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
             input: "!h-11 !text-sm !border-[#D0D5DD]",
@@ -303,6 +477,41 @@ export const Step1SelectCommodity = () => {
             {...form.getInputProps("plannedDate")}
           />
         </div>
+
+        {/* Fee context — policy summary when one resolves, soft hint when not.
+            Hidden until the user has actually selected a receipt. */}
+        {policy && policySummary && (
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#F0F5FF] via-white to-[#F4F3FF]/40 border border-[#B2DDFF]/50 rounded-xl p-4 flex items-start gap-3 mt-1">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#B2DDFF] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+              <InfoCircle size={16} color="#175CD3" variant="Bold" />
+            </span>
+            <div className="relative flex flex-col gap-1">
+              <h4 className="text-sm font-bold tracking-tight text-[#175CD3]">
+                Storage fee for this commodity
+              </h4>
+              <p className="text-xs text-[#1849A9] leading-relaxed">
+                {policySummary}.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {showPolicyMissingHint && (
+          <div className="relative overflow-hidden bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl p-4 flex items-start gap-3 mt-1">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-gray-200 flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+              <InfoCircle size={16} color="#475467" variant="Bold" />
+            </span>
+            <div className="relative flex flex-col gap-1">
+              <h4 className="text-sm font-bold tracking-tight text-[#344054]">
+                Storage fee will be calculated later
+              </h4>
+              <p className="text-xs text-[#475467] leading-relaxed">
+                The storage fee will be applied at withdrawal time once your
+                admin configures a policy for this commodity.
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="relative overflow-hidden bg-gradient-to-br from-[#FFF8E6] via-white to-[#FFFAEB] border border-[#FDB022]/40 rounded-xl p-4 flex items-start gap-3 mt-1">
           <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#FDB022]/15 blur-3xl" />

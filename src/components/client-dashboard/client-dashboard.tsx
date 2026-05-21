@@ -8,6 +8,7 @@ import { ClientDashboardCharts } from "./client-dashboard-charts";
 import { ClientDashboardTable } from "./client-dashboard-table";
 import { QuickActions } from "./quick-actions";
 import { useAuth } from "../../contexts/auth-context";
+import { getTimeOfDayGreeting } from "../../lib/greeting";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 12 },
@@ -25,6 +26,8 @@ const formatToday = () =>
 
 export const ClientDashboard = () => {
   const { user } = useAuth();
+  const greeting = getTimeOfDayGreeting();
+  const firstName = user?.firstName?.trim();
 
   return (
     <div className="relative flex flex-col h-full p-4 gap-4 overflow-auto">
@@ -52,10 +55,15 @@ export const ClientDashboard = () => {
       >
         <div className="flex flex-col gap-0.5">
           <h3 className="text-2xl font-semibold tracking-tight text-[#0E1C43]">
-            Welcome back,{" "}
-            <span className="bg-gradient-to-r from-[#3850d9] to-[#7a4cff] bg-clip-text text-transparent">
-              {user?.firstName || "User"}
-            </span>
+            {greeting}
+            {firstName && (
+              <>
+                ,{" "}
+                <span className="bg-gradient-to-r from-[#3850d9] to-[#7a4cff] bg-clip-text text-transparent">
+                  {firstName}
+                </span>
+              </>
+            )}
           </h3>
           <p className="text-sm text-[#667085]">
             Here&apos;s what&apos;s happening with your warehouse today

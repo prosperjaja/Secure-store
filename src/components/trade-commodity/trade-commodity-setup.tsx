@@ -7,7 +7,6 @@ import { TickCircle } from "iconsax-reactjs";
 import { TradeProvider, useTrade } from "./trade-context";
 import { Step1SelectMarketplace } from "./step1-select-marketplace";
 import { Step2SelectReceipt } from "./step2-select-receipt";
-import { Step3SetTradeDetails } from "./step3-set-trade-details";
 import { Step4ReviewConfirm } from "./step4-review-confirm";
 import { Step5Success } from "./step5-success";
 import { MarketplaceListings } from "./marketplace-listings";
@@ -25,16 +24,11 @@ const STEPS = [
   },
   {
     number: 3,
-    title: "Set trade details",
-    description: "Set the asking price",
-  },
-  {
-    number: 4,
     title: "Review & confirm",
     description: "Push to the exchange",
   },
   {
-    number: 5,
+    number: 4,
     title: "Done",
     description: "Listing live",
   },
@@ -161,17 +155,20 @@ const StepSwitch = () => {
       >
         {currentStep === 1 && <Step1SelectMarketplace />}
         {currentStep === 2 && <Step2SelectReceipt />}
-        {currentStep === 3 && <Step3SetTradeDetails />}
-        {currentStep === 4 && <Step4ReviewConfirm />}
-        {currentStep === 5 && <Step5Success />}
+        {currentStep === 3 && <Step4ReviewConfirm />}
+        {currentStep === 4 && <Step5Success />}
       </motion.div>
     </AnimatePresence>
   );
 };
 
-export const TradeCommoditySetup = () => {
+export const TradeCommoditySetup = ({
+  onBehalfClientId,
+}: {
+  onBehalfClientId?: string;
+} = {}) => {
   return (
-    <TradeProvider>
+    <TradeProvider onBehalfClientId={onBehalfClientId}>
       <div className="flex h-full overflow-hidden">
         <aside className="relative w-[280px] flex-shrink-0 bg-gradient-to-b from-white via-[#FAFAFC] to-[#F4F3FF]/30 border-r border-gray-100 flex flex-col gap-6 p-5 overflow-auto z-10">
           <div className="flex flex-col gap-1">
@@ -179,7 +176,7 @@ export const TradeCommoditySetup = () => {
               Trade flow
             </h2>
             <p className="text-xs text-[#667085] leading-relaxed">
-              Five steps from receipt to exchange listing.
+              Pricing is handled by the exchange — you just push the receipt.
             </p>
           </div>
           <StepRail />

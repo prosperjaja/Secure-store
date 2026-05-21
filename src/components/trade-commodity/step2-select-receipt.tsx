@@ -8,19 +8,42 @@ import { Select } from "../ui/mantine/select";
 import { TextInput } from "../ui/mantine/TextInput";
 import { Button } from "../ui/mantine/button";
 import { useReceipts } from "../../hooks/receipts/use-receipts";
+import { useEligibleReceipts } from "../../hooks/withdrawals/use-eligible-receipts";
 import { useTrade } from "./trade-context";
 import { EmptyState } from "../shared/empty-state";
 import { formatUnit } from "../request-withdrawal/fee-utils";
+import { ReceiptListItem } from "../../api/types/receipts";
 
 export const Step2SelectReceipt = () => {
-  const { receipt, setReceipt, next, back } = useTrade();
+  const { receipt, setReceipt, next, back, onBehalfClientId } = useTrade();
 
-  const { data, isLoading, isError } = useReceipts({
-    status: "ACTIVE",
-    limit: 50,
-  });
+  // Client-self goes through /receipts; WM-on-behalf reuses the eligible-
+  // receipts endpoint (ACTIVE + APPROVED + leaf for the selected client).
+  const self = useReceipts({ status: "ACTIVE", limit: 50 });
+  const onBehalf = useEligibleReceipts(onBehalfClientId);
 
-  const receipts = useMemo(() => data?.items ?? [], [data]);
+  const isLoading = onBehalfClientId ? onBehalf.isLoading : self.isLoading;
+  const isError = onBehalfClientId ? onBehalf.isError : self.isError;
+
+  const receipts = useMemo<ReceiptListItem[]>(() => {
+    if (onBehalfClientId) {
+      return (onBehalf.data ?? []).map(
+        (r) =>
+          ({
+            id: r.id,
+            receiptNumber: r.receiptNumber,
+            commodity: r.commodity,
+            quantity: r.availableQuantity,
+            availableQuantity: r.availableQuantity,
+            unit: r.unit,
+            warehouse: r.warehouse,
+            grade: r.grade,
+            status: "ACTIVE",
+          } as unknown as ReceiptListItem)
+      );
+    }
+    return self.data?.items ?? [];
+  }, [onBehalfClientId, onBehalf.data, self.data]);
 
   const options = useMemo(
     () =>
@@ -180,7 +203,7 @@ export const Step2SelectReceipt = () => {
             root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !h-11 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50 disabled:!shadow-none",
           }}
         >
-          Set trade details
+          Review &amp; confirm
         </Button>
       </div>
     </div>

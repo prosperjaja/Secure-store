@@ -1,0 +1,226 @@
+import { api } from "../../lib/axios-config";
+import { sanitizeParams } from "../../lib/sanitize-params";
+import { ApiResponse } from "../types/common";
+import {
+  EligibleReceipt,
+  CreateWithdrawalPayload,
+  CreateWithdrawalResponse,
+} from "../types/withdrawals";
+import {
+  PledgeableReceipt,
+  PledgeableReceiptsParams,
+  CreateLoanPayload,
+  LoanRecord,
+} from "../types/loans";
+import {
+  CreateTradePayload,
+  CreateTradeResponse,
+} from "../types/trades";
+import {
+  CreateWmClientPayload,
+  CreateWmClientResponse,
+  CreateWmDepositPayload,
+  UpdateWmClientPayload,
+  WmClient,
+  WmClientDetail,
+  WmClientListParams,
+  WmClientListResponse,
+  WmClientReceiptsParams,
+  WmClientReceiptsResponse,
+  WmClientsStats,
+  WmClientTransactionsParams,
+  WmClientTransactionsResponse,
+  WmDashboard,
+  WmFinancierRaw,
+  WmCommodity,
+  WmCommodityDetail,
+  WmCommodityGradingParameters,
+  WmCommodityListResponse,
+  WmCommodityReceiptsParams,
+  WmCommodityReceiptsResponse,
+  WmCommodityStats,
+  WmDeposit,
+  WmDepositPreviewGradingPayload,
+  WmDepositPreviewGradingResponse,
+  WmReceiptDetail,
+  WmTransactionDetail,
+  WmTransactionReportListResponse,
+  WmTransactionReportParams,
+  WmTransactionStats,
+  WmWarehouse,
+  WmWithdrawalDetail,
+  WmWithdrawalListParams,
+  WmWithdrawalListResponse,
+  WmWithdrawalStats,
+} from "../types/wm";
+
+/**
+ * Manager-facing portal endpoints (the WM's own resources).
+ * Distinct from `managerRoutes`, which is the tenant-admin's /admin/managers.
+ */
+export const wmRoutes = {
+  /* Dashboard — live, warehouse-scoped aggregates */
+  dashboard: () => api.get<ApiResponse<WmDashboard>>("/manager/dashboard"),
+
+  /* Clients */
+  listClients: (params?: WmClientListParams) =>
+    api.get<ApiResponse<WmClientListResponse | WmClient[]>>(
+      "/manager/clients",
+      { params: sanitizeParams(params) }
+    ),
+
+  createClient: (data: CreateWmClientPayload) =>
+    api.post<ApiResponse<CreateWmClientResponse>>("/manager/clients", data),
+
+  clientsStats: () =>
+    api.get<ApiResponse<WmClientsStats>>("/manager/clients/stats"),
+
+  getClient: (id: string) =>
+    api.get<ApiResponse<WmClientDetail>>(`/manager/clients/${id}`),
+
+  clientReceipts: (id: string, params?: WmClientReceiptsParams) =>
+    api.get<ApiResponse<WmClientReceiptsResponse | WmClientReceiptsResponse["data"]>>(
+      `/manager/clients/${id}/receipts`,
+      { params: sanitizeParams(params) }
+    ),
+
+  clientTransactions: (id: string, params?: WmClientTransactionsParams) =>
+    api.get<
+      ApiResponse<
+        WmClientTransactionsResponse | WmClientTransactionsResponse["data"]
+      >
+    >(`/manager/clients/${id}/transactions`, {
+      params: sanitizeParams(params),
+    }),
+
+  updateClient: (id: string, data: UpdateWmClientPayload) =>
+    api.patch<ApiResponse<WmClient>>(`/manager/clients/${id}`, data),
+
+  /* Warehouses assigned to the current manager (+ accepted commodities) */
+  warehouses: () =>
+    api.get<ApiResponse<WmWarehouse[] | { data: WmWarehouse[] }>>(
+      "/manager/warehouses"
+    ),
+
+  /* Grading parameters to render the deposit form for a commodity */
+  commodityGradingParameters: (commodityId: string) =>
+    api.get<ApiResponse<WmCommodityGradingParameters>>(
+      `/manager/commodities/${commodityId}/grading-parameters`
+    ),
+
+  /* Create a graded deposit (PENDING_APPROVAL) */
+  createDeposit: (data: CreateWmDepositPayload) =>
+    api.post<ApiResponse<WmDeposit>>("/manager/deposits", data),
+
+  /**
+   * Stateless pre-flight grading score for a candidate deposit. Same
+   * `measurements` shape as `createDeposit`, no writes — used on the review
+   * step to render the computed grade (or REJECTED) before the WM submits.
+   */
+  previewDepositGrading: (data: WmDepositPreviewGradingPayload) =>
+    api.post<ApiResponse<WmDepositPreviewGradingResponse>>(
+      "/manager/deposits/preview-grading",
+      data
+    ),
+
+  /* Explicit receipt detail: node + provenance + descendants + ledger */
+  receiptDetail: (id: string) =>
+    api.get<ApiResponse<WmReceiptDetail>>(`/manager/receipts/${id}`),
+
+  /* Withdrawal requests */
+  withdrawals: (params?: WmWithdrawalListParams) =>
+    api.get<
+      ApiResponse<WmWithdrawalListResponse | WmWithdrawalListResponse["data"]>
+    >("/manager/withdrawals", { params: sanitizeParams(params) }),
+
+  withdrawalsStats: () =>
+    api.get<ApiResponse<WmWithdrawalStats>>("/manager/withdrawals/stats"),
+
+  withdrawalDetail: (id: string) =>
+    api.get<ApiResponse<WmWithdrawalDetail>>(`/manager/withdrawals/${id}`),
+
+  /* ─────── On-behalf-of: selection lookups + creation ─────── */
+  financiers: () =>
+    api.get<ApiResponse<WmFinancierRaw[]>>("/manager/financiers"),
+
+  clientEligibleReceipts: (clientId: string) =>
+    api.get<ApiResponse<EligibleReceipt[]>>(
+      `/manager/clients/${clientId}/eligible-receipts`
+    ),
+
+  clientPledgeableReceipts: (
+    clientId: string,
+    params?: PledgeableReceiptsParams
+  ) =>
+    api.get<ApiResponse<PledgeableReceipt[]>>(
+      `/manager/clients/${clientId}/pledgeable-receipts`,
+      { params: sanitizeParams(params) }
+    ),
+
+  createClientWithdrawal: (
+    clientId: string,
+    payload: CreateWithdrawalPayload
+  ) =>
+    api.post<ApiResponse<CreateWithdrawalResponse>>(
+      `/manager/clients/${clientId}/withdrawals`,
+      payload
+    ),
+
+  createClientLoan: (clientId: string, payload: CreateLoanPayload) =>
+    api.post<ApiResponse<LoanRecord>>(
+      `/manager/clients/${clientId}/loans`,
+      payload
+    ),
+
+  createClientTrade: (clientId: string, payload: CreateTradePayload) =>
+    api.post<ApiResponse<CreateTradeResponse>>(
+      `/manager/clients/${clientId}/trades`,
+      payload
+    ),
+
+  /* Transaction reports (manager-wide) */
+  transactions: (params?: WmTransactionReportParams) =>
+    api.get<
+      ApiResponse<
+        WmTransactionReportListResponse | WmTransactionReportListResponse["data"]
+      >
+    >("/manager/transactions", { params: sanitizeParams(params) }),
+
+  transactionsStats: () =>
+    api.get<ApiResponse<WmTransactionStats>>("/manager/transactions/stats"),
+
+  transactionDetail: (type: string, id: string) =>
+    api.get<ApiResponse<WmTransactionDetail>>(
+      `/manager/transactions/${type}/${id}`
+    ),
+
+  /* Commodities (+ active volume) — filter dropdown / overview + detail */
+  commodities: () =>
+    api.get<
+      ApiResponse<WmCommodityListResponse | WmCommodity[]>
+    >("/manager/commodities"),
+
+  commodityDetail: (id: string) =>
+    api.get<ApiResponse<WmCommodityDetail>>(`/manager/commodities/${id}`),
+
+  /* Commodity Management — registered-receipt table + overview cards */
+  commodityReceipts: (params?: WmCommodityReceiptsParams) =>
+    api.get<
+      ApiResponse<
+        WmCommodityReceiptsResponse | WmCommodityReceiptsResponse["data"]
+      >
+    >("/manager/commodity-receipts", { params: sanitizeParams(params) }),
+
+  commodityStats: () =>
+    api.get<ApiResponse<WmCommodityStats>>("/manager/commodity-stats"),
+
+  /**
+   * Trigger dispatch for an approved withdrawal.
+   * NOTE: path/payload assumed from the /manager/* REST convention —
+   * confirm against the backend (see WithdrawalDetailModal).
+   */
+  dispatchWithdrawal: (id: string) =>
+    api.post<ApiResponse<WmWithdrawalDetail>>(
+      `/manager/withdrawals/${id}/dispatch`
+    ),
+};

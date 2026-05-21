@@ -25,3 +25,49 @@ body {
   color: var(--foreground);
   font-family: var(--font-roboto);
 }
+
+/* ---------------------------------------------------------------
+ * Mantine Combobox / Select / MultiSelect option visibility.
+ * Mantine's default option text was rendering faint inside our
+ * theme — force dark text + clear hover/selected states everywhere.
+ * --------------------------------------------------------------- */
+.mantine-Combobox-dropdown,
+.mantine-Select-dropdown,
+.mantine-MultiSelect-dropdown {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 12px 32px -16px rgba(16, 24, 40, 0.18),
+    0 4px 8px rgba(16, 24, 40, 0.04);
+}
+
+.mantine-Combobox-option,
+.mantine-Select-option,
+.mantine-MultiSelect-option {
+  color: #101828;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: 6px;
+  margin: 2px 4px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mantine-Combobox-option[data-hovered],
+.mantine-Combobox-option[data-combobox-active],
+.mantine-Combobox-option:hover {
+  background: #f4f3ff;
+  color: #5925dc;
+}
+
+.mantine-Combobox-option[data-combobox-selected],
+.mantine-Combobox-option[data-selected] {
+  background: #eef2ff;
+  color: #3850d9;
+  font-weight: 600;
+}
+
+.mantine-Combobox-empty {
+  color: #667085;
+  font-size: 13px;
+  padding: 12px;
+}

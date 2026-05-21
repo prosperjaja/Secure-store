@@ -22,9 +22,13 @@ export interface TradeListing {
   status?: string;
 }
 
+/**
+ * Pricing is exchange-driven now — the backend stores price 0 on create
+ * and a (deferred) settlement webhook carries the real numbers. The client
+ * just nominates the receipt to push to the exchange.
+ */
 export interface CreateTradePayload {
   receiptId: string;
-  pricePerUnit: number;
 }
 
 export interface CreateTradeResponse {

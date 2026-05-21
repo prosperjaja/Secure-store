@@ -9,6 +9,8 @@ import {
   useTransform,
 } from "framer-motion";
 
+import { WmTransactionStats } from "@/src/api/types/wm";
+
 type CardDef = {
   title: string;
   value: number;
@@ -106,7 +108,28 @@ const Counter = ({ target }: { target: number }) => {
   return <motion.span>{rounded}</motion.span>;
 };
 
-export const TransactionOverviewCards = () => {
+const valueFor = (title: string, stats?: WmTransactionStats): number => {
+  switch (title) {
+    case "TOTAL TRANSACTION":
+      return stats?.totalTransaction ?? stats?.total ?? 0;
+    case "TOTAL DEPOSIT":
+      return stats?.totalDeposit ?? stats?.deposit ?? 0;
+    case "TOTAL PLEDGES":
+      return stats?.totalPledges ?? stats?.pledges ?? 0;
+    case "TOTAL DISPATCHES":
+      return stats?.totalDispatches ?? stats?.dispatches ?? 0;
+    default:
+      return 0;
+  }
+};
+
+export const TransactionOverviewCards = ({
+  stats,
+  loading,
+}: {
+  stats?: WmTransactionStats;
+  loading?: boolean;
+}) => {
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
       {cards.map((card, index) => {
@@ -138,7 +161,11 @@ export const TransactionOverviewCards = () => {
               <h3
                 className={`text-3xl font-bold tracking-tight tabular-nums ${card.valueClass}`}
               >
-                <Counter target={card.value} />
+                {loading ? (
+                  <span className="inline-block h-8 w-16 rounded bg-black/5 animate-pulse" />
+                ) : (
+                  <Counter target={valueFor(card.title, stats)} />
+                )}
               </h3>
               <p className="text-xs font-medium text-[#475467] leading-relaxed">
                 {card.subtitle}

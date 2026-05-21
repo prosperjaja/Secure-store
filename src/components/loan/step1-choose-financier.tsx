@@ -34,8 +34,8 @@ const Field = ({
 );
 
 export const Step1ChooseFinancier = () => {
-  const { data, isLoading, isError } = useFinanciers();
-  const { financier, setFinancier, next } = useLoan();
+  const { financier, setFinancier, next, onBehalfClientId } = useLoan();
+  const { data, isLoading, isError } = useFinanciers(onBehalfClientId);
 
   const financiers = data ?? [];
 

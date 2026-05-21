@@ -89,9 +89,13 @@ const StepHero = () => {
   );
 };
 
-export const RequestWithdrawalSetup = () => {
+export const RequestWithdrawalSetup = ({
+  onBehalfClientId,
+}: {
+  onBehalfClientId?: string;
+} = {}) => {
   return (
-    <WithdrawalProvider>
+    <WithdrawalProvider onBehalfClientId={onBehalfClientId}>
       <div className="relative flex h-full overflow-hidden">
         {/* Decorative backdrop */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">

@@ -1,9 +1,13 @@
 "use client";
 
+import { Personalcard } from "iconsax-reactjs";
+
 import { TextInput } from "../../ui/mantine/TextInput";
 import { Textarea } from "../../ui/mantine/textarea";
-import { Button } from "../../ui/mantine/button";
+import { Select } from "../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../types/client-registration";
+import { WM_CLIENT_TYPE_OPTIONS } from "../../../api/types/wm";
+import { SectionHeading } from "./ui";
 
 interface Step4Props {
   formData: ClientRegistrationFormData;
@@ -16,56 +20,41 @@ export const Step4AccountLinking = ({
 }: Step4Props) => {
   const handleChange = (
     field: keyof ClientRegistrationFormData,
-    value: string
+    value: string | null
   ) => {
     onFormDataChange({
       ...formData,
-      [field]: value,
+      [field]: value ?? undefined,
     });
-  };
-
-  const generateWarehouseId = () => {
-    const randomId = `WH-${Math.floor(
-      1000 + Math.random() * 9000
-    )}-${Math.floor(1000 + Math.random() * 9000)}`;
-    handleChange("warehouseId", randomId);
   };
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold text-[#101828]">
-          Account Linking
-        </h3>
-        <p className="text-sm text-[#667085]">
-          Set up warehouse account details
-        </p>
-      </div>
+      <SectionHeading
+        icon={Personalcard}
+        title="Account linking"
+        subtitle="Classify the client and add a brief profile"
+        grad="from-[#F04438] to-[#FB6C5F]"
+      />
 
-      <div className="flex flex-col gap-4 bg-[#F9F8F8] p-3 rounded-xl">
-        {/* Warehouse ID */}
+      <div className="flex flex-col gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        {/* Client Type */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-[#344054]">
-            Warehouse ID
+            Client type
           </label>
-          <div className="flex gap-2">
-            <TextInput
-              value={formData.warehouseId || ""}
-              readOnly
-              classNames={{
-                root: "flex-1",
-                input: "bg-[#F9FAFB]",
-              }}
-            />
-            <Button
-              onClick={generateWarehouseId}
-              classNames={{
-                root: "!bg-[#4F46E5] hover:!bg-[#4338CA] !rounded-lg",
-              }}
-            >
-              Generate
-            </Button>
-          </div>
+          <Select
+            placeholder="Select client type"
+            value={formData.type || ""}
+            onChange={(value) => handleChange("type", value)}
+            data={WM_CLIENT_TYPE_OPTIONS.map((o) => ({
+              value: o.value,
+              label: o.label,
+            }))}
+            styles={{
+              dropdown: { color: "#000" },
+            }}
+          />
         </div>
 
         {/* Occupation */}

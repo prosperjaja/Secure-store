@@ -9,10 +9,14 @@ import { MdOutlineFileDownload } from "react-icons/md";
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowRight } from "iconsax-reactjs";
 
-import { useTransactions } from "../../hooks/transactions/use-transactions";
+import { useMeTransactions } from "../../hooks/me/use-me-transactions";
 import { TransactionType } from "./transaction-tabs";
-import { TransactionRow } from "../../api/types/transactions";
+import {
+  MeTransactionRow,
+  MeTransactionType,
+} from "../../api/types/me";
 import { EmptyState } from "../shared/empty-state";
+import { formatUnit } from "../request-withdrawal/fee-utils";
 
 interface TxnReportTableProps {
   filterType?: TransactionType;
@@ -20,14 +24,17 @@ interface TxnReportTableProps {
   page: number;
   pageSize?: number;
   onPageChange: (page: number) => void;
-  onView: (id: string) => void;
+  /** Detail modal needs both `type` and `id` — the new detail endpoint is
+   *  GET /me/transactions/:type/:id. */
+  onView: (type: MeTransactionType | string, id: string) => void;
 }
 
-const TAB_TO_BACKEND: Record<TransactionType, string | undefined> = {
+const TAB_TO_BACKEND: Record<TransactionType, MeTransactionType | undefined> = {
   all: undefined,
   withdrawal: "WITHDRAWAL",
   deposit: "DEPOSIT",
   pledged: "PLEDGE",
+  trade: "TRADE",
 };
 
 const STATUS_STYLES: Record<
@@ -58,6 +65,12 @@ const STATUS_STYLES: Record<
     bg: "bg-[#FFFAEB]",
     ring: "ring-[#B54708]/15",
   },
+  PENDING_APPROVAL: {
+    dot: "bg-[#F79009]",
+    text: "text-[#B54708]",
+    bg: "bg-[#FFFAEB]",
+    ring: "ring-[#B54708]/15",
+  },
   REJECTED: {
     dot: "bg-[#F04438]",
     text: "text-[#B42318]",
@@ -72,20 +85,40 @@ const STATUS_STYLES: Record<
   },
 };
 
-const pretty = (raw?: string) =>
+const TYPE_TONES: Record<
+  string,
+  { bg: string; text: string; ring: string }
+> = {
+  DEPOSIT: { bg: "bg-[#EEF2FF]", text: "text-[#1D4ED8]", ring: "ring-[#1D4ED8]/15" },
+  WITHDRAWAL: {
+    bg: "bg-[#ECFDF3]",
+    text: "text-[#067647]",
+    ring: "ring-[#067647]/15",
+  },
+  LOAN: { bg: "bg-[#F4F3FF]", text: "text-[#5925DC]", ring: "ring-[#5925DC]/15" },
+  PLEDGE: {
+    bg: "bg-[#FFFAEB]",
+    text: "text-[#B54708]",
+    ring: "ring-[#B54708]/15",
+  },
+  TRADE: { bg: "bg-[#F4F3FF]", text: "text-[#4A3AFF]", ring: "ring-[#4A3AFF]/15" },
+};
+
+const COUNTERPARTY_TONES: Record<
+  string,
+  { bg: string; text: string; ring: string }
+> = {
+  BUY: { bg: "bg-[#ECFDF3]", text: "text-[#067647]", ring: "ring-[#067647]/15" },
+  SELL: { bg: "bg-[#FEF3F2]", text: "text-[#B42318]", ring: "ring-[#B42318]/15" },
+};
+
+const pretty = (raw?: string | null) =>
   (raw ?? "")
     .toLowerCase()
     .replace(/_/g, " ")
     .replace(/(^|\s)\w/g, (c) => c.toUpperCase());
 
-const formatMoney = (amount?: number) =>
-  typeof amount === "number"
-    ? `₦${new Intl.NumberFormat("en-NG", {
-        maximumFractionDigits: 2,
-      }).format(amount)}`
-    : "—";
-
-const formatDate = (value?: string) => {
+const formatDate = (value?: string | null) => {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
@@ -94,6 +127,17 @@ const formatDate = (value?: string) => {
     month: "short",
     day: "2-digit",
   });
+};
+
+const formatQuantity = (
+  qty?: number | string | null,
+  unit?: string | null
+): string => {
+  if (qty == null) return "—";
+  const num =
+    typeof qty === "number" ? qty.toLocaleString() : String(qty);
+  const u = formatUnit(unit);
+  return u ? `${num} ${u}` : num;
 };
 
 const SkeletonRows = ({ count = 5 }: { count?: number }) =>
@@ -136,12 +180,16 @@ export const TxnReportTable = ({
 }: TxnReportTableProps) => {
   const backendType = TAB_TO_BACKEND[filterType];
 
-  const { data, isLoading, isError, isFetching } = useTransactions({
+  const { data, isLoading, isError, isFetching } = useMeTransactions({
     type: backendType,
+    search: search.trim() || undefined,
     page,
     limit: pageSize,
   });
 
+  // Server-side search is supported (and authoritative for paging), but we
+  // also keep a defensive client-side narrowing for snappier feel while the
+  // server response is in flight or for the search-during-typing case.
   const items = useMemo(() => {
     const list = data?.items ?? [];
     if (!search.trim()) return list;
@@ -152,7 +200,8 @@ export const TxnReportTable = ({
         t.reference,
         t.receiptNumber,
         t.commodity,
-        t.warehouse,
+        t.warehouseId,
+        t.counterparty,
         t.type,
         t.status,
       ]
@@ -161,9 +210,9 @@ export const TxnReportTable = ({
     );
   }, [data, search]);
 
-  const pagination = data?.pagination;
-  const totalPages = pagination?.totalPages ?? 1;
-  const total = pagination?.total ?? 0;
+  const meta = data?.meta;
+  const totalPages = meta?.totalPages ?? 1;
+  const total = meta?.total ?? 0;
 
   if (isError) {
     return (
@@ -194,44 +243,62 @@ export const TxnReportTable = ({
     );
   }
 
-  const renderRow = (txn: TransactionRow) => {
-    const style =
-      STATUS_STYLES[txn.status?.toUpperCase() ?? ""] ?? {
+  const renderRow = (txn: MeTransactionRow) => {
+    const statusKey = (txn.status ?? "").toUpperCase();
+    const statusStyle =
+      STATUS_STYLES[statusKey] ?? {
         dot: "bg-[#667085]",
         text: "text-[#475467]",
         bg: "bg-[#F9FAFB]",
         ring: "ring-[#475467]/15",
       };
+    const typeKey = (txn.type ?? "").toUpperCase();
+    const typeStyle = TYPE_TONES[typeKey];
+    const counterpartyKey = (txn.counterparty ?? "").toUpperCase();
+    const counterpartyStyle = COUNTERPARTY_TONES[counterpartyKey];
+
     return (
       <Table.Tr key={txn.id} className="group">
         <Table.Td>
           <span className="inline-flex items-center gap-2">
             <span className="inline-flex items-center justify-center w-1 h-5 rounded-full bg-gradient-to-b from-[#3850d9] to-[#7a4cff] opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-            <span className="text-sm font-semibold text-[#101828] tracking-tight">
+            <span className="text-sm font-semibold text-[#101828] tracking-tight font-mono">
               {txn.reference ?? txn.id}
             </span>
           </span>
         </Table.Td>
         <Table.Td>
+          {typeStyle ? (
+            <span
+              className={clsx(
+                "inline-flex items-center px-2 py-0.5 rounded-full ring-1 ring-inset text-[10px] font-semibold",
+                typeStyle.bg,
+                typeStyle.text,
+                typeStyle.ring
+              )}
+            >
+              {pretty(txn.type)}
+            </span>
+          ) : (
+            <span className="text-sm text-[#475467] font-medium">
+              {pretty(txn.type)}
+            </span>
+          )}
+        </Table.Td>
+        <Table.Td>
           <span
             className={clsx(
               "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full ring-1 ring-inset",
-              style.bg,
-              style.ring
+              statusStyle.bg,
+              statusStyle.ring
             )}
           >
-            <span className={clsx("w-1.5 h-1.5 rounded-full", style.dot)} />
-            <span className={clsx("text-xs font-semibold", style.text)}>
+            <span
+              className={clsx("w-1.5 h-1.5 rounded-full", statusStyle.dot)}
+            />
+            <span className={clsx("text-xs font-semibold", statusStyle.text)}>
               {pretty(txn.status) || "—"}
             </span>
-          </span>
-        </Table.Td>
-        <Table.Td>
-          <span className="text-sm text-[#475467]">{formatDate(txn.date)}</span>
-        </Table.Td>
-        <Table.Td>
-          <span className="text-sm text-[#475467] font-medium">
-            {pretty(txn.type)}
           </span>
         </Table.Td>
         <Table.Td>
@@ -241,24 +308,38 @@ export const TxnReportTable = ({
         </Table.Td>
         <Table.Td>
           <span className="text-sm text-[#475467] tabular-nums">
-            {typeof txn.quantity === "number"
-              ? txn.quantity.toLocaleString()
-              : "—"}
+            {formatQuantity(txn.quantity, txn.unit)}
           </span>
         </Table.Td>
         <Table.Td>
-          <span className="text-sm font-semibold text-[#5925DC]">
+          <span className="text-sm font-semibold text-[#5925DC] font-mono">
             {txn.receiptNumber ?? "—"}
           </span>
         </Table.Td>
         <Table.Td>
-          <span className="text-sm font-semibold text-[#101828] tabular-nums">
-            {formatMoney(txn.amount)}
-          </span>
+          {counterpartyStyle ? (
+            <span
+              className={clsx(
+                "inline-flex items-center px-2 py-0.5 rounded-full ring-1 ring-inset text-[10px] font-bold",
+                counterpartyStyle.bg,
+                counterpartyStyle.text,
+                counterpartyStyle.ring
+              )}
+            >
+              {counterpartyKey}
+            </span>
+          ) : (
+            <span className="text-sm text-[#475467]">
+              {txn.counterparty ?? "—"}
+            </span>
+          )}
+        </Table.Td>
+        <Table.Td>
+          <span className="text-sm text-[#475467]">{formatDate(txn.date)}</span>
         </Table.Td>
         <Table.Td>
           <div className="flex items-center gap-1">
-            <ActionIcon label="View" onClick={() => onView(txn.id)}>
+            <ActionIcon label="View" onClick={() => onView(txn.type, txn.id)}>
               <IoEyeOutline size={16} />
             </ActionIcon>
             <ActionIcon label="Download">
@@ -320,13 +401,13 @@ export const TxnReportTable = ({
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Reference</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th>Date</Table.Th>
               <Table.Th>Type</Table.Th>
+              <Table.Th>Status</Table.Th>
               <Table.Th>Commodity</Table.Th>
               <Table.Th>Quantity</Table.Th>
               <Table.Th>Receipt</Table.Th>
-              <Table.Th>Amount</Table.Th>
+              <Table.Th>Counterparty</Table.Th>
+              <Table.Th>Date</Table.Th>
               <Table.Th>Action</Table.Th>
             </Table.Tr>
           </Table.Thead>

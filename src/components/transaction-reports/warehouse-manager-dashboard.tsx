@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { TransactionOverviewCards } from "./overview-cards";
 import { TransactionTable } from "./transaction-table";
+import { WmTransactionDetailModal } from "./wm-transaction-detail-modal";
 import { TextInput } from "@mantine/core";
+import { useDebouncedValue } from "@mantine/hooks";
 import { SearchNormal1, Filter, ArrowLeft, Chart } from "iconsax-reactjs";
 import { Button } from "@/src/components/ui/mantine/button";
 import { FaDownload } from "react-icons/fa6";
@@ -11,126 +13,16 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { motion } from "framer-motion";
 
+import { useWmTransactions } from "@/src/hooks/wm/use-wm-transactions";
+import { useWmTransactionsStats } from "@/src/hooks/wm/use-wm-transactions-stats";
+import { WmTransactionReport, WmTransactionType } from "@/src/api/types/wm";
+
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 const fadeUp = {
   hidden: { opacity: 0, y: 12 },
   show: { opacity: 1, y: 0 },
 };
-
-// Mock data
-const mockAllTransactions = [
-  {
-    id: "1",
-    transactionId: "TXN-2025-001",
-    status: "success" as const,
-    clientName: "Amina Bello",
-    date: "2025-01-15",
-    type: "deposit" as const,
-    commodity: "Maize",
-    quantity: "50.5",
-    receiptId: "RCP-2025-001",
-  },
-  {
-    id: "2",
-    transactionId: "TXN-2025-002",
-    status: "pending" as const,
-    clientName: "Emeka Obi",
-    date: "2025-01-14",
-    type: "withdrawal" as const,
-    commodity: "Rice",
-    quantity: "30.0",
-    receiptId: "RCP-2025-002",
-  },
-  {
-    id: "3",
-    transactionId: "TXN-2025-003",
-    status: "success" as const,
-    clientName: "Fatima Yusuf",
-    date: "2025-01-13",
-    type: "pledge" as const,
-    commodity: "Wheat",
-    quantity: "45.2",
-    receiptId: "RCP-2025-003",
-  },
-  {
-    id: "4",
-    transactionId: "TXN-2025-004",
-    status: "failed" as const,
-    clientName: "Chukwudi Eze",
-    date: "2025-01-12",
-    type: "deposit" as const,
-    commodity: "Sorghum",
-    quantity: "25.8",
-    receiptId: "RCP-2025-004",
-  },
-  {
-    id: "5",
-    transactionId: "TXN-2025-005",
-    status: "success" as const,
-    clientName: "Aisha Mohammed",
-    date: "2025-01-11",
-    type: "withdrawal" as const,
-    commodity: "Maize",
-    quantity: "60.0",
-    receiptId: "RCP-2025-005",
-  },
-  {
-    id: "6",
-    transactionId: "TXN-2025-006",
-    status: "pending" as const,
-    clientName: "Oluwaseun Adeyemi",
-    date: "2025-01-10",
-    type: "pledge" as const,
-    commodity: "Rice",
-    quantity: "35.5",
-    receiptId: "RCP-2025-006",
-  },
-  {
-    id: "7",
-    transactionId: "TXN-2025-007",
-    status: "success" as const,
-    clientName: "Zainab Ibrahim",
-    date: "2025-01-09",
-    type: "deposit" as const,
-    commodity: "Wheat",
-    quantity: "40.0",
-    receiptId: "RCP-2025-007",
-  },
-  {
-    id: "8",
-    transactionId: "TXN-2025-008",
-    status: "success" as const,
-    clientName: "Nnamdi Okeke",
-    date: "2025-01-08",
-    type: "withdrawal" as const,
-    commodity: "Sorghum",
-    quantity: "28.5",
-    receiptId: "RCP-2025-008",
-  },
-  {
-    id: "9",
-    transactionId: "TXN-2025-009",
-    status: "pending" as const,
-    clientName: "Hafsat Suleiman",
-    date: "2025-01-07",
-    type: "deposit" as const,
-    commodity: "Maize",
-    quantity: "55.0",
-    receiptId: "RCP-2025-009",
-  },
-  {
-    id: "10",
-    transactionId: "TXN-2025-010",
-    status: "success" as const,
-    clientName: "Chioma Nwosu",
-    date: "2025-01-06",
-    type: "pledge" as const,
-    commodity: "Rice",
-    quantity: "42.8",
-    receiptId: "RCP-2025-010",
-  },
-];
 
 type TabValue = "all" | "withdrawal" | "pledge" | "deposit";
 
@@ -141,17 +33,61 @@ const TABS: { value: TabValue; label: string }[] = [
   { value: "deposit", label: "Deposit" },
 ];
 
+const TAB_TYPE: Record<TabValue, WmTransactionType | undefined> = {
+  all: undefined,
+  withdrawal: "WITHDRAWAL",
+  pledge: "PLEDGE",
+  deposit: "DEPOSIT",
+};
+
+const fmtDate = (v?: string | null) => {
+  if (!v) return "—";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString();
+};
+
+const toRow = (t: WmTransactionReport) => ({
+  id: t.id,
+  transactionId: t.transactionId ?? t.reference ?? t.id,
+  status: t.status ?? "",
+  clientName: t.clientName ?? t.name ?? "—",
+  date: fmtDate(t.date ?? t.createdAt),
+  type: (t.type ?? "").toString(),
+  commodity: t.commodity ?? "—",
+  quantity:
+    t.quantity == null
+      ? "—"
+      : typeof t.quantity === "number"
+      ? t.quantity.toLocaleString()
+      : String(t.quantity),
+  receiptId: t.receiptNumber ?? t.receiptId ?? "—",
+});
+
 export const WarehouseManagerTransactionDashboard = () => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabValue>("all");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebouncedValue(search, 300);
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<{
+    type: string;
+    id: string;
+  } | null>(null);
 
-  const getCurrentTransactions = () => {
-    if (activeTab === "all") {
-      return mockAllTransactions;
-    }
-    return mockAllTransactions.filter(
-      (transaction) => transaction.type === activeTab
-    );
+  const statsQuery = useWmTransactionsStats();
+  const { data, isLoading } = useWmTransactions({
+    type: TAB_TYPE[activeTab],
+    search: debouncedSearch || undefined,
+    page,
+    limit: 10,
+  });
+
+  const items = useMemo(() => data?.items ?? [], [data]);
+  const rows = useMemo(() => items.map(toRow), [items]);
+
+  const onView = (id: string) => {
+    const raw = items.find((t) => t.id === id);
+    setSelected({ type: (raw?.type ?? "").toString(), id });
   };
 
   return (
@@ -245,7 +181,10 @@ export const WarehouseManagerTransactionDashboard = () => {
       >
         {/* Overview Cards */}
         <motion.div variants={fadeUp} transition={{ duration: 0.45, ease }}>
-          <TransactionOverviewCards />
+          <TransactionOverviewCards
+            stats={statsQuery.data}
+            loading={statsQuery.isLoading}
+          />
         </motion.div>
 
         {/* Search and Filters */}
@@ -256,6 +195,11 @@ export const WarehouseManagerTransactionDashboard = () => {
         >
           <TextInput
             placeholder="Search transaction ID, client, or commodity"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             rightSection={<SearchNormal1 size={16} color="#667085" />}
             classNames={{
               root: "flex-1 max-w-md",
@@ -283,7 +227,10 @@ export const WarehouseManagerTransactionDashboard = () => {
               return (
                 <button
                   key={tab.value}
-                  onClick={() => setActiveTab(tab.value)}
+                  onClick={() => {
+                    setActiveTab(tab.value);
+                    setPage(1);
+                  }}
                   className={clsx(
                     "relative px-5 py-1.5 text-sm font-semibold rounded-lg transition-colors duration-200 cursor-pointer",
                     active ? "text-white" : "text-[#667085] hover:text-[#344054]"
@@ -307,9 +254,22 @@ export const WarehouseManagerTransactionDashboard = () => {
           </div>
 
           {/* Table */}
-          <TransactionTable transactions={getCurrentTransactions()} />
+          <TransactionTable
+            transactions={rows}
+            loading={isLoading}
+            meta={data?.meta}
+            page={page}
+            onPageChange={setPage}
+            onView={onView}
+          />
         </motion.div>
       </motion.div>
+
+      <WmTransactionDetailModal
+        type={selected?.type ?? null}
+        id={selected?.id ?? null}
+        onClose={() => setSelected(null)}
+      />
     </div>
   );
 };

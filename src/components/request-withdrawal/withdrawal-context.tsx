@@ -9,6 +9,9 @@ import {
 } from "../../api/types/withdrawals";
 
 export interface WithdrawalFormValues {
+  /** Cascading selectors for client-self flow: warehouse → commodity → receipt. */
+  warehouseId: string | null;
+  commodityId: string | null;
   receiptId: string | null;
   reason: string;
   quantity: number | "";
@@ -17,6 +20,9 @@ export interface WithdrawalFormValues {
 }
 
 interface WithdrawalContextValue {
+  /** When set, the flow runs on behalf of this client via WM endpoints. */
+  onBehalfClientId?: string;
+
   // step state
   currentStep: 1 | 2 | 3 | 4;
   goToStep: (step: 1 | 2 | 3 | 4) => void;
@@ -43,6 +49,8 @@ interface WithdrawalContextValue {
 }
 
 const DEFAULT_FORM: WithdrawalFormValues = {
+  warehouseId: null,
+  commodityId: null,
   receiptId: null,
   reason: "",
   quantity: "",
@@ -55,8 +63,10 @@ const WithdrawalContext = createContext<WithdrawalContextValue | undefined>(
 
 export const WithdrawalProvider = ({
   children,
+  onBehalfClientId,
 }: {
   children: React.ReactNode;
+  onBehalfClientId?: string;
 }) => {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
   const [form, setForm] = useState<WithdrawalFormValues>(DEFAULT_FORM);
@@ -70,6 +80,7 @@ export const WithdrawalProvider = ({
 
   const value = useMemo<WithdrawalContextValue>(
     () => ({
+      onBehalfClientId,
       currentStep,
       goToStep: setCurrentStep,
       next: () =>
@@ -95,7 +106,15 @@ export const WithdrawalProvider = ({
         setWithdrawal(null);
       },
     }),
-    [currentStep, form, prefill, selectedReceipt, calculation, withdrawal]
+    [
+      onBehalfClientId,
+      currentStep,
+      form,
+      prefill,
+      selectedReceipt,
+      calculation,
+      withdrawal,
+    ]
   );
 
   return (

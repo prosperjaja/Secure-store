@@ -2,18 +2,18 @@
 
 import clsx from "clsx";
 import { motion } from "framer-motion";
-import { ActivityTrendRange } from "../../api/types/dashboard";
+import { MeActivityTrendRange } from "../../api/types/me";
 
-const filterOptions: { label: string; value: ActivityTrendRange }[] = [
-  { label: "1Y", value: "1Y" },
-  { label: "6M", value: "6M" },
-  { label: "3M", value: "3M" },
-  { label: "1M", value: "1M" },
+const filterOptions: { label: string; value: MeActivityTrendRange }[] = [
+  { label: "7D", value: "7d" },
+  { label: "1M", value: "1m" },
+  { label: "3M", value: "3m" },
+  { label: "1Y", value: "1y" },
 ];
 
 interface ChartFilterProps {
-  value: ActivityTrendRange;
-  onChange: (value: ActivityTrendRange) => void;
+  value: MeActivityTrendRange;
+  onChange: (value: MeActivityTrendRange) => void;
 }
 
 export const ChartFilter = ({ value, onChange }: ChartFilterProps) => {

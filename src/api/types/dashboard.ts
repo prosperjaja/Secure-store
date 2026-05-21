@@ -1,7 +1,31 @@
+/**
+ * Returned by GET /dashboard/summary. The backend shapes this response by
+ * caller role, so fields are optional:
+ *   • Client view populates `totalVolume`, `activeReceipts`, `totalValue`.
+ *   • Tenant-admin view populates `totalWarehouses`, `totalClients`,
+ *     `totalCommodityMt`, `pendingRequests` (and optional deltas).
+ * Unknown fields stay accessible via the catch-all index signature.
+ */
 export interface DashboardSummary {
-  totalVolume: number;
-  activeReceipts: number;
-  totalValue: number;
+  // Client-view fields
+  totalVolume?: number;
+  activeReceipts?: number;
+  totalValue?: number;
+
+  // Tenant-admin fields
+  totalWarehouses?: number;
+  totalClients?: number;
+  totalCommodity?: number;
+  totalCommodityMt?: number;
+  pendingRequests?: number;
+
+  // Optional deltas — e.g. "+13 added this month"
+  warehousesDelta?: number;
+  clientsDelta?: number;
+  commodityDelta?: number;
+  pendingRequestsDelta?: number;
+
+  [key: string]: unknown;
 }
 
 export interface CommodityBreakdownItem {

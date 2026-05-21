@@ -16,6 +16,9 @@ export interface PledgeItem {
 }
 
 interface LoanContextValue {
+  /** When set, the flow runs on behalf of this client via WM endpoints. */
+  onBehalfClientId?: string;
+
   currentStep: LoanStep;
   goToStep: (step: LoanStep) => void;
   next: () => void;
@@ -44,7 +47,13 @@ interface LoanContextValue {
 
 const LoanContext = createContext<LoanContextValue | undefined>(undefined);
 
-export const LoanProvider = ({ children }: { children: React.ReactNode }) => {
+export const LoanProvider = ({
+  children,
+  onBehalfClientId,
+}: {
+  children: React.ReactNode;
+  onBehalfClientId?: string;
+}) => {
   const [currentStep, setCurrentStep] = useState<LoanStep>(1);
   const [financier, setFinancier] = useState<Financier | null>(null);
   const [pledges, setPledges] = useState<PledgeItem[]>([]);
@@ -56,6 +65,7 @@ export const LoanProvider = ({ children }: { children: React.ReactNode }) => {
 
   const value = useMemo<LoanContextValue>(
     () => ({
+      onBehalfClientId,
       currentStep,
       goToStep: setCurrentStep,
       next: () =>
@@ -100,7 +110,15 @@ export const LoanProvider = ({ children }: { children: React.ReactNode }) => {
         setLoans([]);
       },
     }),
-    [currentStep, financier, pledges, notes, calculations, loans]
+    [
+      onBehalfClientId,
+      currentStep,
+      financier,
+      pledges,
+      notes,
+      calculations,
+      loans,
+    ]
   );
 
   return <LoanContext.Provider value={value}>{children}</LoanContext.Provider>;

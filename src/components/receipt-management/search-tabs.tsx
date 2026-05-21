@@ -4,13 +4,13 @@ import clsx from "clsx";
 import { motion } from "framer-motion";
 import { useReceiptStats } from "../../hooks/receipts/use-receipt-stats";
 
-export type ReceiptTab = "all" | "active" | "pledged" | "withdrawn";
+export type ReceiptTab = "all" | "active" | "liened" | "cancelled";
 
 const TABS: { value: ReceiptTab; label: string }[] = [
   { value: "all", label: "All" },
   { value: "active", label: "Active" },
-  { value: "pledged", label: "Pledged" },
-  { value: "withdrawn", label: "Withdrawn" },
+  { value: "liened", label: "Liened" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 interface SearchTabsProps {
@@ -21,18 +21,15 @@ interface SearchTabsProps {
 export const SearchTabs = ({ value, onChange }: SearchTabsProps) => {
   const { data } = useReceiptStats();
 
+  // Backend now returns canonical bucket counts under `byGroup`:
+  //   active + liened + cancelled === total
+  // (SPLIT internal nodes excluded everywhere). Legacy aliases remain as a
+  // fallback while the rollout finishes.
   const counts: Record<ReceiptTab, number | undefined> = {
-    all: data?.totalIssued,
-    active:
-      data &&
-      Math.max(
-        (data.totalIssued ?? 0) -
-          (data.totalPledged ?? 0) -
-          (data.totalWithdrawn ?? 0),
-        0
-      ),
-    pledged: data?.totalPledged,
-    withdrawn: data?.totalWithdrawn,
+    all: data?.total ?? data?.totalIssued,
+    active: data?.byGroup?.active ?? data?.totalActive,
+    liened: data?.byGroup?.liened ?? data?.totalPledged,
+    cancelled: data?.byGroup?.cancelled,
   };
 
   return (

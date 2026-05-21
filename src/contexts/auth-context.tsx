@@ -50,6 +50,28 @@ const isKnownAppRole = (value: unknown): value is UserRole =>
   typeof value === "string" &&
   (Object.values(UserRole) as string[]).includes(value);
 
+/**
+ * Privilege ordering used to pick a sensible default persona at login.
+ * Highest privilege first; falls back to CLIENT for unknown roles so we
+ * never crash. The persona switcher lets the user down-scope from here.
+ */
+const ROLE_PRIVILEGE: Record<UserRole, number> = {
+  [UserRole.GLOBAL_ADMIN]: 5,
+  [UserRole.TENANT_ADMIN]: 4,
+  [UserRole.WAREHOUSE_MANAGER]: 3,
+  [UserRole.FINANCIER]: 2,
+  [UserRole.CLIENT]: 1,
+};
+
+const pickHighestRole = (roles: UserRole[]): UserRole => {
+  if (roles.length === 0) return UserRole.CLIENT;
+  return roles.reduce((best, current) =>
+    (ROLE_PRIVILEGE[current] ?? 0) > (ROLE_PRIVILEGE[best] ?? 0)
+      ? current
+      : best
+  );
+};
+
 export const normalizeUser = (u: ApiUser | User): User => {
   if (!isApiUser(u)) {
     // Already an app User — but be defensive: an old localStorage entry might
@@ -81,12 +103,19 @@ export const normalizeUser = (u: ApiUser | User): User => {
     .filter((r): r is UserRole => r !== null);
   const resolvedRoles = appRoles.length ? appRoles : [UserRole.CLIENT];
 
+  // Default to the most-privileged role the user actually has. The persona
+  // switcher lets them down-scope (e.g. an admin acting as a client) after
+  // login. Defaulting to a role they don't have would crash UI that gates on
+  // `roles.includes(...)` and would also produce a mismatch with the backend
+  // (the X-Active-Role header is ignored when the role isn't in the JWT).
+  const defaultRole = pickHighestRole(resolvedRoles);
+
   return {
     id: u.id,
     email: u.email,
     firstName: u.firstName ?? "",
     lastName: u.lastName ?? "",
-    role: resolvedRoles[0],
+    role: defaultRole,
     roles: resolvedRoles,
     tenantId: u.tenantId,
     warehouseId: u.warehouseId,

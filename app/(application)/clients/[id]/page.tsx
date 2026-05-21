@@ -1,234 +1,106 @@
 "use client";
 
-import { useState } from "react";
+import { use, useMemo, useState } from "react";
+import { TextInput, Menu } from "@mantine/core";
+import { useDebouncedValue } from "@mantine/hooks";
+import { SearchNormal1, Calendar, Filter, CloseCircle } from "iconsax-reactjs";
+
 import { ClientHeader } from "@/src/components/client-details/client-header";
 import { ClientOverviewCards } from "@/src/components/client-details/client-overview-cards";
-import { TransactionTable } from "@/src/components/client-details/transaction-table";
 import { ReceiptsTable } from "@/src/components/client-details/receipts-table";
-import { TextInput, Menu } from "@mantine/core";
-import { SearchNormal1, Calendar, Filter } from "iconsax-reactjs";
-import { ClientDetails, Transaction } from "@/src/types/transaction";
+import { TransactionsTable } from "@/src/components/client-details/transactions-table";
+import { ReceiptDetailModal } from "@/src/components/client-details/receipt-detail-modal";
+import { ClientDetails } from "@/src/types/transaction";
 import { Receipt } from "@/src/types/receipt";
+import { useWmClient } from "@/src/hooks/wm/use-wm-client";
+import { useWmClientReceipts } from "@/src/hooks/wm/use-wm-client-receipts";
+import { useWmClientTransactions } from "@/src/hooks/wm/use-wm-client-transactions";
+import { WmTransactionType } from "@/src/api/types/wm";
+import {
+  WmClientDetail,
+  WmClientReceipt,
+  wmClientCode,
+  wmClientFullName,
+  wmClientId,
+} from "@/src/api/types/wm";
 
-// Mock data - replace with actual API call
-const mockClient: ClientDetails = {
-  id: "1",
-  name: "Amina Bello",
-  status: "active",
-  phoneNumber: "08104444456",
-  clientId: "CLT-2025-045",
-  occupation: "Farmer",
-  lastActivity: "10/26/2025",
-  residentialAddress: "Lekki, Nigeria",
-  activeReceipt: 102,
-  totalReceipt: 255,
-  underLien: 23,
-  cancelled: 15,
+const fmtDate = (s?: string | null) => {
+  if (!s) return "—";
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
 };
 
-const mockTransactions: Transaction[] = [
-  {
-    id: "TNX-2025-01",
-    status: "success",
-    dateIssued: "2025-01-01",
-    type: "withdrawal",
-    commodity: "Dangote",
-    quantity: "0.05mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "success",
-    dateIssued: "2025-01-01",
-    type: "pledge",
-    commodity: "Dangote",
-    quantity: "0.05mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "failed",
-    dateIssued: "2025-01-01",
-    type: "lien",
-    commodity: "Dangote",
-    quantity: "0.1mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "pending",
-    dateIssued: "2025-01-01",
-    type: "withdrawal",
-    commodity: "Dangote",
-    quantity: "0.05mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "success",
-    dateIssued: "2025-01-01",
-    type: "lien",
-    commodity: "Dangote",
-    quantity: "0.2mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "pending",
-    dateIssued: "2025-01-01",
-    type: "pledge",
-    commodity: "Dangote",
-    quantity: "0.2mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "success",
-    dateIssued: "2025-01-01",
-    type: "deposit",
-    commodity: "Dangote",
-    quantity: "0.2mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "failed",
-    dateIssued: "2025-01-01",
-    type: "pledge",
-    commodity: "Dangote",
-    quantity: "0.2mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "success",
-    dateIssued: "2025-01-01",
-    type: "deposit",
-    commodity: "Dangote",
-    quantity: "0.2mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-  {
-    id: "TNX-2025-01",
-    status: "pending",
-    dateIssued: "2025-01-01",
-    type: "pledge",
-    commodity: "Dangote",
-    quantity: "0.2mt",
-    receiptId: "WR-2025-01",
-    amount: "25,000",
-  },
-];
+const toClientDetails = (c: WmClientDetail): ClientDetails => {
+  const status = (c.status ?? "").toUpperCase();
+  const stats = c.receiptStats ?? c.stats ?? {};
+  return {
+    id: wmClientId(c),
+    name: wmClientFullName(c) || "Unnamed client",
+    status:
+      status === "ACTIVE"
+        ? "active"
+        : status === "PENDING"
+        ? "pending"
+        : "inactive",
+    phoneNumber: c.phone ?? c.phoneNumber ?? "—",
+    clientId: wmClientCode(c),
+    occupation: c.occupation ?? (c.type as string) ?? "—",
+    lastActivity: fmtDate(c.lastDepositAt ?? c.updatedAt),
+    residentialAddress: c.residentialAddress ?? "—",
+    activeReceipt: stats.active ?? stats.activeReceipts ?? c.activeReceipts ?? 0,
+    totalReceipt:
+      stats.total ?? stats.totalReceipts ?? c.totalReceipts ?? c.receiptsCount ?? 0,
+    underLien: stats.liened ?? stats.underLien ?? 0,
+    cancelled: stats.cancelled ?? 0,
+    actionNeeded: c.actionNeeded
+      ? {
+          withdrawalDispatches: c.actionNeeded.withdrawalDispatches,
+          total: c.actionNeeded.total,
+        }
+      : undefined,
+  };
+};
 
-const mockReceipts: Receipt[] = [
-  {
-    id: "WR-2025-01",
-    commodity: "Maize",
-    quantity: 500,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "active",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Shoes",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 2,
-    dateIssued: "2025-01-01",
-    status: "cancelled",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Maize",
-    quantity: 1500,
-    netWeight: "0.05mt",
-    grade: 3,
-    dateIssued: "2025-01-01",
-    status: "pledge",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Maize",
-    quantity: 300,
-    netWeight: "0.05mt",
-    grade: 3,
-    dateIssued: "2025-01-01",
-    status: "trade",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Shoes",
-    quantity: 700,
-    netWeight: "0.05mt",
-    grade: 2,
-    dateIssued: "2025-01-01",
-    status: "active",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "pledge",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 3,
-    dateIssued: "2025-01-01",
-    status: "cancelled",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 2,
-    dateIssued: "2025-01-01",
-    status: "active",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "cancelled",
-  },
-  {
-    id: "WR-2025-01",
-    commodity: "Cement",
-    quantity: 1000,
-    netWeight: "0.05mt",
-    grade: 1,
-    dateIssued: "2025-01-01",
-    status: "pledge",
-  },
-];
+const parseGrade = (g?: string | number | null): number => {
+  if (typeof g === "number") return g;
+  if (typeof g === "string") {
+    const m = g.match(/\d+/);
+    if (m) return Number(m[0]);
+  }
+  return 0;
+};
 
-export default async function ClientDetailsPage({
+const toReceiptRow = (r: WmClientReceipt): Receipt => {
+  const qty =
+    typeof r.quantity === "number"
+      ? r.quantity
+      : typeof r.quantity === "string"
+      ? Number(r.quantity) || 0
+      : 0;
+  return {
+    id: r.receiptNumber ?? r.receiptCode ?? r.id,
+    commodity: r.commodity ?? r.commodityName ?? "—",
+    quantity: qty,
+    netWeight:
+      typeof r.netWeightMt === "number"
+        ? `${r.netWeightMt}mt`
+        : r.unit
+        ? `${qty} ${r.unit}`
+        : "—",
+    grade: parseGrade(r.grade),
+    dateIssued: fmtDate(r.dateIssued ?? r.createdAt),
+    status: ((r.group ?? r.status) ?? "")
+      .toString()
+      .toLowerCase() as Receipt["status"],
+  };
+};
+
+export default function ClientDetailsPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
-
+  const { id } = use(params);
   return <ClientDetailsPageContent id={id} />;
 }
 
@@ -236,105 +108,237 @@ function ClientDetailsPageContent({ id }: { id: string }) {
   const [activeTab, setActiveTab] = useState<"receipts" | "transactions">(
     "receipts"
   );
+  const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebouncedValue(search, 300);
+  const [page, setPage] = useState(1);
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(
+    null
+  );
+  const [txType, setTxType] = useState<WmTransactionType | "">("");
+  const [txPage, setTxPage] = useState(1);
 
-  console.log(id);
+  const { data, isLoading, isError, refetch } = useWmClient(id);
+
+  const receiptsQuery = useWmClientReceipts(id, {
+    search: debouncedSearch || undefined,
+    page,
+    limit: 10,
+  });
+
+  const transactionsQuery = useWmClientTransactions(
+    activeTab === "transactions" ? id : null,
+    { type: txType || undefined, page: txPage, limit: 10 }
+  );
+
+  const client = useMemo(
+    () => (data ? toClientDetails(data) : null),
+    [data]
+  );
+
+  const receiptRows = useMemo(
+    () => (receiptsQuery.data?.items ?? []).map(toReceiptRow),
+    [receiptsQuery.data]
+  );
+
+  const receiptRowIds = useMemo(
+    () => (receiptsQuery.data?.items ?? []).map((r) => r.id),
+    [receiptsQuery.data]
+  );
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col p-6 gap-5">
+        <div className="h-32 rounded-2xl bg-white border border-gray-100 animate-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-36 rounded-2xl bg-gray-100 animate-pulse"
+            />
+          ))}
+        </div>
+        <div className="h-96 rounded-2xl bg-white border border-gray-100 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (isError || !client) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-10 flex flex-col items-center gap-3 max-w-sm text-center">
+          <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#FEF3F2] ring-1 ring-inset ring-[#B42318]/15">
+            <CloseCircle size={22} color="#D92D20" variant="Bold" />
+          </span>
+          <p className="text-sm font-semibold text-[#101828]">
+            Couldn&apos;t load this client
+          </p>
+          <p className="text-xs text-[#667085]">
+            Something went wrong fetching this profile.
+          </p>
+          <button
+            onClick={() => refetch()}
+            className="mt-1 inline-flex items-center h-9 px-4 text-sm font-semibold text-white rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] hover:opacity-95 shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] cursor-pointer"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const TABS: { key: "receipts" | "transactions"; label: string }[] = [
+    { key: "receipts", label: "Registered receipt" },
+    { key: "transactions", label: "Transaction report" },
+  ];
 
   return (
-    <div className="flex flex-col p-6 gap-4 ">
-      {/* Client Header */}
-      <ClientHeader client={mockClient} />
+    <div className="flex flex-col min-w-0 p-6 gap-5 overflow-x-hidden">
+      <ClientHeader client={client} />
 
-      {/* Overview Cards */}
       <ClientOverviewCards
-        activeReceipt={mockClient.activeReceipt}
-        totalReceipt={mockClient.totalReceipt}
-        underLien={mockClient.underLien}
-        cancelled={mockClient.cancelled}
+        activeReceipt={client.activeReceipt}
+        totalReceipt={client.totalReceipt}
+        underLien={client.underLien}
+        cancelled={client.cancelled}
       />
 
-      {/* Container with white background and border radius */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] p-6">
-        {/* Search and Filters */}
-        <div className="flex items-center justify-between gap-4 mb-6">
-          <TextInput
-            placeholder="Search receipt"
-            rightSection={<SearchNormal1 size={16} color="#667085" />}
-            classNames={{
-              root: "w-80",
-              input: "!h-10 !rounded-lg",
-            }}
-          />
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
+          {/* Segmented tabs */}
+          <div className="inline-flex items-center gap-1 bg-[#F2F4F7] rounded-xl p-1 w-fit">
+            {TABS.map((t) => {
+              const on = activeTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  onClick={() => setActiveTab(t.key)}
+                  className={`px-5 py-1.5 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+                    on
+                      ? "bg-white text-[#101828] shadow-sm ring-1 ring-black/[0.04]"
+                      : "text-[#667085] hover:text-[#344054]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <div className="flex items-center gap-3">
-            <Menu shadow="md" width="target">
+          <div className="flex items-center gap-3 flex-wrap">
+            <TextInput
+              placeholder="Search receipt"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              rightSection={<SearchNormal1 size={16} color="#667085" />}
+              classNames={{
+                root: "w-full sm:w-72",
+                input: "!h-10 !rounded-lg",
+              }}
+            />
+
+            <Menu
+              shadow="lg"
+              width={170}
+              radius="md"
+              position="bottom-end"
+              transitionProps={{ transition: "pop", duration: 150 }}
+              classNames={{
+                dropdown:
+                  "!p-1.5 !border !border-gray-100 !shadow-[0_16px_40px_-16px_rgba(16,24,40,0.28)]",
+                item: "!rounded-lg !text-sm !font-medium !text-[#344054] hover:!bg-[#F4F3FF] hover:!text-[#5925DC]",
+              }}
+            >
               <Menu.Target>
-                <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] cursor-pointer">
-                  <Calendar size={20} color="#667085" />
+                <button className="inline-flex items-center gap-2 px-3.5 h-10 text-sm font-semibold text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] cursor-pointer bg-white transition-colors">
+                  <Calendar size={16} color="#667085" />
                   Last 2 months
-                  <svg
-                    width="20"
-                    height="20"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      d="M5 7.5L10 12.5L15 7.5"
-                      stroke="#667085"
-                      strokeWidth="1.67"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
                 </button>
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item>Last 7 days</Menu.Item>
                 <Menu.Item>Last month</Menu.Item>
                 <Menu.Item>Last 2 months</Menu.Item>
-                <Menu.Item>Last 6 months</Menu.Item>
-                <Menu.Item>Last year</Menu.Item>
               </Menu.Dropdown>
             </Menu>
 
-            <button className="flex items-center gap-2 px-3 py-1.5 cursor-pointer text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD]">
-              <Filter size={20} color="#667085" />
+            <button className="inline-flex items-center gap-2 px-3.5 h-10 cursor-pointer text-sm font-semibold text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] bg-white transition-colors">
+              <Filter size={16} color="#667085" />
               Filter
             </button>
           </div>
         </div>
 
-        {/* Tabs - matching receipt management style */}
-        <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1 mb-6 w-fit">
-          <button
-            onClick={() => setActiveTab("receipts")}
-            className={`px-6 py-1.5 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
-              activeTab === "receipts"
-                ? "bg-white text-[#344054] shadow-sm border border-[#D0D5DD]"
-                : "bg-transparent text-[#667085]"
-            }`}
-          >
-            Registered receipt
-          </button>
-          <button
-            onClick={() => setActiveTab("transactions")}
-            className={`px-6 py-1.5 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
-              activeTab === "transactions"
-                ? "bg-white text-[#344054] shadow-sm border border-[#D0D5DD]"
-                : "bg-transparent text-[#667085]"
-            }`}
-          >
-            Transaction report
-          </button>
-        </div>
-
-        {/* Table Content */}
-        {activeTab === "transactions" && (
-          <TransactionTable transactions={mockTransactions} />
+        {activeTab === "receipts" && (
+          <ReceiptsTable
+            receipts={receiptRows}
+            rowIds={receiptRowIds}
+            loading={receiptsQuery.isLoading}
+            meta={receiptsQuery.data?.meta}
+            page={page}
+            onPageChange={setPage}
+            onView={setSelectedReceiptId}
+          />
         )}
 
-        {activeTab === "receipts" && <ReceiptsTable receipts={mockReceipts} />}
+        {activeTab === "transactions" && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-2 flex-wrap">
+              {(
+                [
+                  ["", "All"],
+                  ["DEPOSIT", "Deposit"],
+                  ["WITHDRAWAL", "Withdrawal"],
+                  ["LOAN", "Loan"],
+                  ["TRADE", "Trade"],
+                ] as [WmTransactionType | "", string][]
+              ).map(([value, label]) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    setTxType(value);
+                    setTxPage(1);
+                  }}
+                  className={`px-3.5 h-9 text-sm font-semibold rounded-lg border transition-all cursor-pointer ${
+                    txType === value
+                      ? "bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] text-white border-transparent shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)]"
+                      : "bg-white text-[#475467] border-[#D0D5DD] hover:bg-[#F4F3FF] hover:text-[#5925DC]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {transactionsQuery.isError ? (
+              <div className="py-16 text-center text-sm text-[#B42318]">
+                Couldn&apos;t load transactions.{" "}
+                <button
+                  className="underline"
+                  onClick={() => transactionsQuery.refetch()}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <TransactionsTable
+                transactions={transactionsQuery.data?.items ?? []}
+                loading={transactionsQuery.isLoading}
+                meta={transactionsQuery.data?.meta}
+                page={txPage}
+                onPageChange={setTxPage}
+              />
+            )}
+          </div>
+        )}
       </div>
+
+      <ReceiptDetailModal
+        receiptId={selectedReceiptId}
+        onClose={() => setSelectedReceiptId(null)}
+      />
     </div>
   );
 }

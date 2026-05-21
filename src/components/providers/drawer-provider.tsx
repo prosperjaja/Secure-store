@@ -52,7 +52,9 @@ function DrawerProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <DrawerContext.Provider value={{ setDrawerState, close, drawerState, openDrawer, closeDrawer }}>
+    <DrawerContext.Provider
+      value={{ setDrawerState, close, drawerState, openDrawer, closeDrawer }}
+    >
       <Drawer.Root
         opened={drawerState.opened}
         onClose={close}
@@ -61,7 +63,7 @@ function DrawerProvider({ children }: { children: ReactNode }) {
         offset={8}
         radius="md"
         transitionProps={{
-          transition: "rotate-left",
+          transition: "fade-left",
           duration: 150,
           timingFunction: "linear",
         }}

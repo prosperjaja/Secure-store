@@ -1,8 +1,14 @@
 "use client";
 
+import { useEffect, useMemo } from "react";
+import { Call, InfoCircle } from "iconsax-reactjs";
+
 import { TextInput } from "../../ui/mantine/TextInput";
 import { Select } from "../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../types/client-registration";
+import { useNigerianStates } from "../../../hooks/reference/use-nigerian-states";
+import { useLgas } from "../../../hooks/reference/use-lgas";
+import { SectionHeading } from "./ui";
 
 interface Step2Props {
   formData: ClientRegistrationFormData;
@@ -13,6 +19,9 @@ export const Step2ContactInformation = ({
   formData,
   onFormDataChange,
 }: Step2Props) => {
+  const states = useNigerianStates();
+  const lgas = useLgas(formData.stateOfOrigin);
+
   const handleChange = (
     field: keyof ClientRegistrationFormData,
     value: string | null
@@ -23,19 +32,48 @@ export const Step2ContactInformation = ({
     });
   };
 
+  // When the state changes, clear a stale LGA so the user always picks a
+  // valid LGA for the currently-selected state.
+  useEffect(() => {
+    if (!formData.lga) return;
+    const list = lgas.data?.data ?? [];
+    if (list.length > 0 && !list.includes(formData.lga)) {
+      onFormDataChange({ ...formData, lga: undefined });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.stateOfOrigin, lgas.data]);
+
+  const stateOptions = useMemo(
+    () =>
+      (states.data ?? []).map((s) => ({
+        value: s.name,
+        label: s.name,
+      })),
+    [states.data]
+  );
+
+  const lgaOptions = useMemo(
+    () => (lgas.data?.data ?? []).map((name) => ({ value: name, label: name })),
+    [lgas.data]
+  );
+
+  const lgaProvenanceNote = lgas.data?.provenance?.note;
+  const noLgasForState =
+    Boolean(formData.stateOfOrigin) &&
+    !lgas.isLoading &&
+    lgaOptions.length === 0;
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold text-[#101828]">
-          Contact information
-        </h3>
-        <p className="text-sm text-[#667085]">
-          How can we reach the depositor?
-        </p>
-      </div>
+      <SectionHeading
+        icon={Call}
+        title="Contact information"
+        subtitle="How can we reach the depositor?"
+        grad="from-[#12B76A] to-[#3CCB7F]"
+      />
 
-      <div className="grid grid-cols-2 gap-4 bg-[#F9F8F8] p-3 rounded-xl">
-        {/* Phone Number */}
+      <div className="grid grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        {/* Phone Number — digits-only, optional leading + for the dial code */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-[#344054]">
             Phone Number
@@ -43,7 +81,16 @@ export const Step2ContactInformation = ({
           <TextInput
             placeholder="+234"
             value={formData.phoneNumber || ""}
-            onChange={(e) => handleChange("phoneNumber", e.target.value)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              // Allow a single leading "+" then digits only; reject everything else.
+              const hasPlus = raw.startsWith("+");
+              const digits = raw.replace(/\D/g, "");
+              handleChange("phoneNumber", hasPlus ? `+${digits}` : digits);
+            }}
+            inputMode="tel"
+            type="tel"
+            maxLength={16}
           />
         </div>
 
@@ -60,64 +107,62 @@ export const Step2ContactInformation = ({
           />
         </div>
 
-        {/* Nationality */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Nationality
-          </label>
-          <Select
-            placeholder="Select your country here"
-            value={formData.contactNationality || ""}
-            onChange={(value) => handleChange("contactNationality", value)}
-            data={[
-              { value: "ng", label: "Nigeria" },
-              { value: "gh", label: "Ghana" },
-              { value: "ke", label: "Kenya" },
-            ]}
-            styles={{
-              dropdown: { color: "#000" },
-            }}
-          />
-        </div>
-
-        {/* State of Origin */}
+        {/* State of Origin — sourced from /reference/nigerian-states */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-[#344054]">
             State of origin
           </label>
           <Select
-            placeholder="Select state here"
+            placeholder={
+              states.isLoading ? "Loading states…" : "Select state here"
+            }
             value={formData.stateOfOrigin || ""}
             onChange={(value) => handleChange("stateOfOrigin", value)}
-            data={[
-              { value: "lagos", label: "Lagos" },
-              { value: "abuja", label: "Abuja" },
-              { value: "kano", label: "Kano" },
-            ]}
+            data={stateOptions}
+            searchable
+            disabled={states.isLoading}
+            nothingFoundMessage={
+              states.isError ? "Couldn't load states" : "No matches"
+            }
             styles={{
               dropdown: { color: "#000" },
             }}
           />
         </div>
 
-        {/* Local Government Area */}
+        {/* Local Government Area — cascaded by state */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-[#344054]">
             Local Government Area
           </label>
           <Select
-            placeholder="Select LGA here"
+            placeholder={
+              !formData.stateOfOrigin
+                ? "Pick a state first"
+                : lgas.isLoading
+                ? "Loading LGAs…"
+                : noLgasForState
+                ? "No LGAs available for this state"
+                : "Select LGA here"
+            }
             value={formData.lga || ""}
             onChange={(value) => handleChange("lga", value)}
-            data={[
-              { value: "ikeja", label: "Ikeja" },
-              { value: "lekki", label: "Lekki" },
-              { value: "victoria-island", label: "Victoria Island" },
-            ]}
+            data={lgaOptions}
+            searchable
+            disabled={!formData.stateOfOrigin || lgas.isLoading || noLgasForState}
+            nothingFoundMessage={
+              lgas.isError ? "Couldn't load LGAs" : "No matches"
+            }
             styles={{
               dropdown: { color: "#000" },
             }}
           />
+          {noLgasForState && lgaProvenanceNote && (
+            <span className="inline-flex items-start gap-1 text-[11px] text-[#B54708]">
+              <InfoCircle size={12} color="#B54708" variant="Bold" />
+              {lgaProvenanceNote}
+            </span>
+          )}
         </div>
 
         {/* Residential Address */}
@@ -129,19 +174,6 @@ export const Step2ContactInformation = ({
             placeholder="Enter address here"
             value={formData.residentialAddress || ""}
             onChange={(e) => handleChange("residentialAddress", e.target.value)}
-          />
-        </div>
-
-        {/* Date of Birth */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Date of Birth
-          </label>
-          <TextInput
-            placeholder="DD/MM/YYYY"
-            type="date"
-            value={formData.contactDateOfBirth || ""}
-            onChange={(e) => handleChange("contactDateOfBirth", e.target.value)}
           />
         </div>
 

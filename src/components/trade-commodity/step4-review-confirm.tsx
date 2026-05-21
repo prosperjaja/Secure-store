@@ -1,6 +1,6 @@
 "use client";
 
-import { Warning2 } from "iconsax-reactjs";
+import { InfoCircle } from "iconsax-reactjs";
 import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
@@ -8,13 +8,6 @@ import { useTrade } from "./trade-context";
 import { useCreateTrade } from "../../hooks/trades/use-create-trade";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 import { EmptyState } from "../shared/empty-state";
-
-const formatMoney = (amount: number) =>
-  new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency: "NGN",
-    minimumFractionDigits: 0,
-  }).format(amount);
 
 const Detail = ({
   label,
@@ -33,21 +26,21 @@ export const Step4ReviewConfirm = () => {
   const {
     receipt,
     marketplace,
-    pricePerUnit,
     setTrade,
     next,
     back,
     goToStep,
+    onBehalfClientId,
   } = useTrade();
 
-  const create = useCreateTrade();
+  const create = useCreateTrade(onBehalfClientId);
 
-  if (!receipt || !marketplace || pricePerUnit === "") {
+  if (!receipt || !marketplace) {
     return (
       <div className="flex flex-col gap-4 max-w-[720px]">
         <EmptyState
           title="Missing trade details"
-          description="Pick a receipt and set a price before reviewing."
+          description="Pick a receipt before reviewing."
         />
         <div>
           <Button
@@ -64,16 +57,11 @@ export const Step4ReviewConfirm = () => {
     );
   }
 
-  const numericPrice = Number(pricePerUnit);
   const quantity = receipt.quantity ?? 0;
   const unit = formatUnit(receipt.unit);
-  const totalPrice = quantity * numericPrice;
 
   const handleConfirm = async () => {
-    const record = await create.mutateAsync({
-      receiptId: receipt.id,
-      pricePerUnit: numericPrice,
-    });
+    const record = await create.mutateAsync({ receiptId: receipt.id });
     setTrade(record);
     next();
   };
@@ -85,11 +73,12 @@ export const Step4ReviewConfirm = () => {
           Review &amp; Confirm Listing
         </h2>
         <p className="text-sm text-[#667085]">
-          Double-check the numbers before pushing your listing to the exchange.
+          Pricing is set on the exchange — confirm the receipt you&apos;re
+          pushing.
         </p>
       </div>
 
-      {/* List price hero card — gradient mesh */}
+      {/* Hero — what's going to the exchange */}
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -113,16 +102,14 @@ export const Step4ReviewConfirm = () => {
 
         <div className="relative flex flex-col gap-2">
           <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/75">
-            List price
+            Listing to push
           </span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-4xl font-bold tracking-tight tabular-nums bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent">
-              {formatMoney(totalPrice)}
-            </span>
-          </div>
+          <span className="text-3xl font-bold tracking-tight bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent">
+            {receipt.commodity ?? receipt.commodityName ?? "—"}
+          </span>
           <span className="text-xs text-white/70 tabular-nums">
             {quantity.toLocaleString()}
-            {unit ? ` ${unit}` : ""} × ₦ {numericPrice.toLocaleString()}
+            {unit ? ` ${unit}` : ""} · Receipt {receipt.receiptNumber}
           </span>
         </div>
       </motion.div>
@@ -150,27 +137,30 @@ export const Step4ReviewConfirm = () => {
           }
         />
         <Detail
-          label="Price per unit"
+          label="Pricing"
           value={
-            <span className="tabular-nums">{formatMoney(numericPrice)}</span>
+            <span className="text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] px-2 py-0.5 rounded-full">
+              Set by exchange
+            </span>
           }
         />
       </div>
 
-      {/* Warning notice */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#FFF8E6] via-white to-[#FFFAEB] border border-[#FDB022]/40 rounded-2xl p-4 flex items-start gap-3">
-        <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#FDB022]/15 blur-3xl" />
-        <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FEDF89] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <Warning2 size={16} color="#B54708" variant="Bold" />
+      {/* Exchange-driven pricing notice */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#EFF8FF] via-white to-[#F0F7FF] border border-[#B2DDFF]/60 rounded-2xl p-4 flex items-start gap-3">
+        <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#175CD3]/10 blur-3xl" />
+        <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#B2DDFF] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <InfoCircle size={16} color="#175CD3" variant="Bold" />
         </span>
         <div className="relative flex flex-col gap-1">
-          <h4 className="text-sm font-bold tracking-tight text-[#B54708]">
-            Important notice
+          <h4 className="text-sm font-bold tracking-tight text-[#175CD3]">
+            Exchange-driven pricing
           </h4>
-          <p className="text-xs text-[#93370D] leading-relaxed">
-            Pushing this listing places a lien on the receipt. You can cancel
-            the listing at any time before a buyer settles to release it back
-            to active.
+          <p className="text-xs text-[#175CD3]/90 leading-relaxed">
+            You don&apos;t set the price here — the exchange handles the order
+            book and the settled price flows back when a buyer matches. Pushing
+            this listing places a lien on the receipt; you can cancel before a
+            buyer settles to release it back to active.
           </p>
         </div>
       </div>

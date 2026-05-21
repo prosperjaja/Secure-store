@@ -8,13 +8,18 @@ import { PendingLoanApprovalTable } from "./pending-loan-approval-table";
 import { RecentActivity } from "./recent-activity";
 import { OverdueLoanSection } from "./overdue-loan-section";
 import { PendingRequestsSection } from "./pending-requests-section";
+import { useAuth } from "../../contexts/auth-context";
+import { formatGreeting } from "../../lib/greeting";
 
 export const FinancierDashboard = () => {
+  const { user } = useAuth();
+  const greeting = formatGreeting(user?.firstName);
+
   return (
     <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-[#101828]">Dashboard</h1>
+        <h1 className="text-2xl font-bold text-[#101828]">{greeting}</h1>
         <div className="flex items-center gap-3">
           <Button
             variant="outline"

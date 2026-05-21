@@ -3,7 +3,12 @@
 import clsx from "clsx";
 import { motion } from "framer-motion";
 
-type TransactionType = "all" | "withdrawal" | "deposit" | "pledged";
+type TransactionType =
+  | "all"
+  | "withdrawal"
+  | "deposit"
+  | "pledged"
+  | "trade";
 
 interface TransactionTabsProps {
   activeTab: TransactionType;
@@ -12,9 +17,10 @@ interface TransactionTabsProps {
 
 const TABS: { value: TransactionType; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "withdrawal", label: "Withdrawal" },
   { value: "deposit", label: "Deposit" },
+  { value: "withdrawal", label: "Withdrawal" },
   { value: "pledged", label: "Pledged" },
+  { value: "trade", label: "Trade" },
 ];
 
 export const TransactionTabs = ({

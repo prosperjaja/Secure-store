@@ -8,9 +8,18 @@ import {
   CommodityBreakdownResponse,
   DashboardSummary,
 } from "../types/dashboard";
+import { WmDashboard } from "../types/wm";
 
 export const dashboardRoutes = {
+  /** Client view. */
   summary: () => api.get<ApiResponse<DashboardSummary>>("/dashboard/summary"),
+
+  /**
+   * Tenant-admin view. Now backed by WarehouseManagerService.getDashboard
+   * with whScope=null (full-tenant), so the response mirrors the WM shape.
+   */
+  adminDashboard: () =>
+    api.get<ApiResponse<WmDashboard>>("/dashboard/summary"),
 
   commodityBreakdown: (params?: { period?: CommodityBreakdownPeriod }) =>
     api.get<ApiResponse<CommodityBreakdownResponse>>(

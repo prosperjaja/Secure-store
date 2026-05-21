@@ -1,224 +1,298 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { TextInput, Menu } from "@mantine/core";
+import { ArrowRight2, Refresh, Warning2 } from "iconsax-reactjs";
+
 import {
-  SearchNormal1,
-  ArrowDown2,
-  Filter,
-  ArrowRight2,
-  Calendar,
-} from "iconsax-reactjs";
+  ManagerCredentials,
+  managerAssignedWarehouses,
+  managerFullName,
+} from "../../api/types/managers";
+import { useDrawerContext } from "../providers/drawer-provider";
+import { useManager } from "../../hooks/managers/use-manager";
+import { useManagerClients } from "../../hooks/managers/use-manager-clients";
+import { useManagerStatusAction } from "../../hooks/managers/use-manager-status-action";
+import { useResetManagerPassword } from "../../hooks/managers/use-reset-manager-password";
+import { extractCredentials } from "../../hooks/managers/use-create-manager";
+
+import { AddManagerForm } from "./add-manager/add-manager-form";
+import { ConfirmActionModal } from "./confirm-action-modal";
+import { ManagerClientsTable } from "./manager-clients-table";
+import { ManagerCredentialsModal } from "./manager-credentials-modal";
 import { ManagerDetailsHeader } from "./manager-details-header";
 import { ManagerPortfolioCards } from "./manager-portfolio-cards";
-import { ManagerClientsTable } from "./manager-clients-table";
+import { ManagerWarehousesPanel } from "./manager-warehouses-panel";
 
-// Mock data
-const mockManager = {
-  id: "1",
-  name: "Mr. Ben",
-  phone: "08104444456",
-  managerId: "MNG-2025-045",
-  warehouse: "Kano Central Depot",
-  status: "active" as const,
-  residentialAddress: "Lekki, Nigeria",
-  lastActivity: "10/26/2025",
-};
-
-const mockClients = [
-  {
-    id: "1",
-    clientId: "CLT-001",
-    name: "Amina Bello",
-    type: "Farmer",
-    allReceipts: 3,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "15,000",
-    status: "active" as const,
-  },
-  {
-    id: "2",
-    clientId: "CLT-002",
-    name: "Emeka Obi",
-    type: "Trader",
-    allReceipts: 5,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "10,000",
-    status: "inactive" as const,
-  },
-  {
-    id: "3",
-    clientId: "CLT-003",
-    name: "Amina Bello",
-    type: "Farmer",
-    allReceipts: 4,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "10,000",
-    status: "active" as const,
-  },
-  {
-    id: "4",
-    clientId: "CLT-004",
-    name: "Emeka Obi",
-    type: "Trader",
-    allReceipts: 2,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "10,000",
-    status: "inactive" as const,
-  },
-  {
-    id: "5",
-    clientId: "CLT-005",
-    name: "Emeka Obi",
-    type: "Farmer",
-    allReceipts: 3,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "15,000",
-    status: "active" as const,
-  },
-  {
-    id: "6",
-    clientId: "CLT-006",
-    name: "Emeka Obi",
-    type: "Cement",
-    allReceipts: 7,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "2025-01-01",
-    status: "inactive" as const,
-  },
-  {
-    id: "7",
-    clientId: "CLT-007",
-    name: "Emeka Obi",
-    type: "Cement",
-    allReceipts: 8,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "2025-01-01",
-    status: "inactive" as const,
-  },
-  {
-    id: "8",
-    clientId: "CLT-008",
-    name: "Amina Bello",
-    type: "Cement",
-    allReceipts: 10,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "2025-01-01",
-    status: "active" as const,
-  },
-  {
-    id: "9",
-    clientId: "CLT-009",
-    name: "Emeka Obi",
-    type: "Cement",
-    allReceipts: 12,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "2025-01-01",
-    status: "inactive" as const,
-  },
-  {
-    id: "10",
-    clientId: "CLT-010",
-    name: "Amina Bello",
-    type: "Cement",
-    allReceipts: 13,
-    weight: "0.05 MT",
-    lastDeposit: "2025-01-01",
-    outstandingFee: "2025-01-01",
-    status: "inactive" as const,
-  },
-];
-
-type ManagerDetailsPageContentProps = {
+type Props = {
   id: string;
 };
 
-export function ManagerDetailsPageContent({
-  id,
-}: ManagerDetailsPageContentProps) {
-  const router = useRouter();
+type ConfirmKind = "deactivate" | "suspend" | "reset" | null;
 
-  // You can use the id to fetch manager data
-  console.log("Manager ID:", id);
+export function ManagerDetailsPageContent({ id }: Props) {
+  const router = useRouter();
+  const { openDrawer, closeDrawer } = useDrawerContext();
+
+  const manager = useManager(id);
+  const [clientsPage, setClientsPage] = useState(1);
+  const clients = useManagerClients(id, { page: clientsPage, limit: 10 });
+
+  const statusAction = useManagerStatusAction();
+  const resetPassword = useResetManagerPassword();
+
+  const [confirm, setConfirm] = useState<ConfirmKind>(null);
+  const [credentials, setCredentials] =
+    useState<ManagerCredentials | null>(null);
+
+  const pendingAction = useMemo(() => {
+    if (statusAction.isPending) {
+      return statusAction.variables?.action ?? null;
+    }
+    if (resetPassword.isPending) return "reset" as const;
+    return null;
+  }, [statusAction.isPending, statusAction.variables, resetPassword.isPending]);
+
+  const handleEdit = () => {
+    if (!manager.data) return;
+    openDrawer({
+      component: (
+        <AddManagerForm
+          initialManager={manager.data}
+          onClose={closeDrawer}
+          onUpdated={() => closeDrawer()}
+        />
+      ),
+      size: "70%",
+    });
+  };
+
+  const handleActivate = () => {
+    statusAction.mutate({ id, action: "activate" });
+  };
+
+  const runConfirmedAction = () => {
+    if (confirm === "deactivate") {
+      statusAction.mutate(
+        { id, action: "deactivate" },
+        { onSuccess: () => setConfirm(null) }
+      );
+    } else if (confirm === "suspend") {
+      statusAction.mutate(
+        { id, action: "suspend" },
+        { onSuccess: () => setConfirm(null) }
+      );
+    } else if (confirm === "reset") {
+      resetPassword.mutate(id, {
+        onSuccess: (res) => {
+          const creds = extractCredentials(res.responseData);
+          setConfirm(null);
+          if (creds) setCredentials(creds);
+        },
+      });
+    }
+  };
+
+  const isPendingConfirm =
+    (confirm === "reset" && resetPassword.isPending) ||
+    ((confirm === "deactivate" || confirm === "suspend") &&
+      statusAction.isPending);
 
   return (
-    <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
-      {/* Breadcrumb Header */}
-      <div className="flex items-center gap-2 text-sm">
-        <span
-          onClick={() => router.push("/managers")}
-          className="text-[#667085] cursor-pointer hover:text-[#101828]"
-        >
-          Managers
-        </span>
-        <ArrowRight2 size={16} color="#667085" />
-        <span className="text-[#101828] font-medium">
-          Manager&apos;s portfolio
-        </span>
-      </div>
-
-      {/* Manager Header */}
-      <ManagerDetailsHeader manager={mockManager} />
-
-      {/* Portfolio Overview Cards */}
-      <ManagerPortfolioCards
-        totalClients={23}
-        activeClients={85}
-        totalCommoditiesStored={1000}
-      />
-
-      {/* Search and Filters Section */}
-      <div className="flex items-center justify-between gap-4">
-        <TextInput
-          placeholder="Search clients"
-          rightSection={<SearchNormal1 size={16} color="#667085" />}
-          classNames={{
-            root: "w-80",
-            input: "!h-10 !rounded-lg border-[#D0D5DD]",
+    <div className="relative flex-1 flex flex-col overflow-auto">
+      {/* Decorative backdrop */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          aria-hidden
+          className="absolute inset-0 opacity-[0.3]"
+          style={{
+            backgroundImage:
+              "radial-gradient(circle at 1px 1px, rgba(15,23,42,0.06) 1px, transparent 0)",
+            backgroundSize: "22px 22px",
           }}
         />
+        <div className="absolute -top-40 -right-32 w-[480px] h-[480px] rounded-full bg-gradient-to-br from-[#7a4cff]/12 via-[#7a4cff]/6 to-transparent blur-3xl" />
+        <div className="absolute -bottom-40 -left-32 w-[480px] h-[480px] rounded-full bg-gradient-to-tr from-[#3850d9]/12 via-[#3850d9]/6 to-transparent blur-3xl" />
+      </div>
 
-        <div className="flex items-center gap-3">
-          <Menu shadow="md" width="target">
-            <Menu.Target>
-              <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] cursor-pointer bg-white">
-                <Calendar size={16} color="#667085" />
-                Last 2 months
-                <ArrowDown2 size={16} color="#667085" />
-              </button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item>Last 7 days</Menu.Item>
-              <Menu.Item>Last month</Menu.Item>
-              <Menu.Item>Last 2 months</Menu.Item>
-              <Menu.Item>Last 6 months</Menu.Item>
-              <Menu.Item>Last year</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-
-          <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#344054] hover:bg-gray-50 rounded-lg border border-[#D0D5DD] cursor-pointer bg-white">
-            <Filter size={16} color="#667085" />
-            Filter
+      <div className="relative z-10 flex flex-col gap-6 p-6">
+        {/* Breadcrumb */}
+        <div className="flex items-center gap-2 text-sm">
+          <button
+            type="button"
+            onClick={() => router.push("/managers")}
+            className="text-[#667085] cursor-pointer hover:text-[#101828] transition-colors"
+          >
+            Managers
           </button>
+          <ArrowRight2 size={16} color="#667085" />
+          <span className="text-[#101828] font-medium">Manager portfolio</span>
+        </div>
+
+        {manager.isError ? (
+          <div className="rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 flex items-center gap-3">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
+              <Warning2 size={16} color="currentColor" variant="Bold" />
+            </span>
+            <div className="flex-1 flex flex-col">
+              <span className="text-sm font-semibold text-[#B42318]">
+                Couldn&apos;t load this manager
+              </span>
+              <span className="text-xs text-[#B42318]/80">
+                The manager may have been removed, or the request failed. Try
+                again or head back to the list.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => manager.refetch()}
+              disabled={manager.isFetching}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+            >
+              <Refresh
+                size={12}
+                color="currentColor"
+                className={manager.isFetching ? "animate-spin" : undefined}
+              />
+              Retry
+            </button>
+          </div>
+        ) : (
+          <ManagerDetailsHeader
+            manager={manager.data}
+            isLoading={manager.isLoading}
+            onEdit={handleEdit}
+            onActivate={handleActivate}
+            onDeactivate={() => setConfirm("deactivate")}
+            onSuspend={() => setConfirm("suspend")}
+            onResetPassword={() => setConfirm("reset")}
+            pendingAction={pendingAction}
+          />
+        )}
+
+        <ManagerPortfolioCards
+          totalClients={manager.data?.totalClients}
+          activeClients={manager.data?.activeClients}
+          assignedWarehouses={
+            manager.data
+              ? managerAssignedWarehouses(manager.data).length
+              : undefined
+          }
+          isLoading={manager.isLoading}
+        />
+
+        {/* Two-column layout: warehouses sidebar + clients table */}
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(340px,360px)_1fr] gap-6">
+          <ManagerWarehousesPanel managerId={id} />
+
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-[#101828]">
+                Registered clients
+              </h2>
+              {typeof clients.data?.meta?.total === "number" &&
+                !clients.isLoading && (
+                  <span className="text-xs text-[#667085]">
+                    {clients.data.meta.total} total
+                  </span>
+                )}
+            </div>
+            <ManagerClientsTable
+              clients={clients.data?.items ?? []}
+              meta={clients.data?.meta}
+              isLoading={clients.isLoading}
+              isError={clients.isError}
+              isFetching={clients.isFetching}
+              onRetry={() => clients.refetch()}
+              page={clientsPage}
+              onPageChange={setClientsPage}
+              managerId={id}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Registered Clients Section */}
-      <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold text-[#101828]">
-          Registered clients
-        </h2>
-        <ManagerClientsTable clients={mockClients} id={id} />
-      </div>
+      {/* Confirm modals */}
+      <ConfirmActionModal
+        opened={confirm === "deactivate"}
+        title="Deactivate this manager?"
+        description={
+          <>
+            <span className="font-semibold text-[#101828]">
+              {manager.data ? managerFullName(manager.data) : "This manager"}
+            </span>{" "}
+            won&apos;t be able to sign in until reactivated. Existing receipts
+            and assignments are preserved.
+          </>
+        }
+        confirmLabel="Deactivate"
+        pendingLabel="Deactivating…"
+        tone="danger"
+        isPending={isPendingConfirm}
+        onCancel={() => {
+          if (isPendingConfirm) return;
+          setConfirm(null);
+        }}
+        onConfirm={runConfirmedAction}
+      />
+
+      <ConfirmActionModal
+        opened={confirm === "suspend"}
+        title="Suspend this manager?"
+        description={
+          <>
+            Temporarily block{" "}
+            <span className="font-semibold text-[#101828]">
+              {manager.data ? managerFullName(manager.data) : "this manager"}
+            </span>{" "}
+            from signing in. You can lift the suspension at any time.
+          </>
+        }
+        confirmLabel="Suspend"
+        pendingLabel="Suspending…"
+        tone="warning"
+        isPending={isPendingConfirm}
+        onCancel={() => {
+          if (isPendingConfirm) return;
+          setConfirm(null);
+        }}
+        onConfirm={runConfirmedAction}
+      />
+
+      <ConfirmActionModal
+        opened={confirm === "reset"}
+        title="Reset password?"
+        description={
+          <>
+            A new temporary password will be generated for{" "}
+            <span className="font-semibold text-[#101828]">
+              {manager.data ? managerFullName(manager.data) : "this manager"}
+            </span>
+            . You&apos;ll see the credentials once — make sure to share them
+            securely.
+          </>
+        }
+        confirmLabel="Generate new password"
+        pendingLabel="Generating…"
+        tone="primary"
+        isPending={isPendingConfirm}
+        onCancel={() => {
+          if (isPendingConfirm) return;
+          setConfirm(null);
+        }}
+        onConfirm={runConfirmedAction}
+      />
+
+      {/* Credentials reveal (one-time) */}
+      <ManagerCredentialsModal
+        opened={Boolean(credentials)}
+        managerName={
+          manager.data ? managerFullName(manager.data) : null
+        }
+        credentials={credentials}
+        context="reset"
+        onClose={() => setCredentials(null)}
+      />
     </div>
   );
 }

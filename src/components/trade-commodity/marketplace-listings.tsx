@@ -10,18 +10,21 @@ import { useCancelTrade } from "../../hooks/trades/use-cancel-trade";
 import { useAuth } from "../../contexts/auth-context";
 import { EmptyState } from "../shared/empty-state";
 import { TradeListing } from "../../api/types/trades";
+import { UserRole } from "../../types/auth";
 import { TradeDetailModal } from "./trade-detail-modal";
 import { formatMoney, formatPersonName, personId } from "./trade-helpers";
 
 const ListingCard = ({
   listing,
   isMine,
+  canCancel,
   onView,
   onCancel,
   cancelling,
 }: {
   listing: TradeListing;
   isMine: boolean;
+  canCancel: boolean;
   onView: (id: string) => void;
   onCancel: (id: string) => void;
   cancelling: boolean;
@@ -113,7 +116,7 @@ const ListingCard = ({
             <Eye size={16} color="currentColor" />
           </button>
         </Tooltip>
-        {isMine && (
+        {canCancel && (
           <Tooltip label="Cancel listing">
             <button
               type="button"
@@ -136,6 +139,15 @@ export const MarketplaceListings = () => {
   const cancel = useCancelTrade();
 
   const [detailId, setDetailId] = useState<string | null>(null);
+
+  // Backend now restricts POST /trades/:id/cancel to tenant/global admins.
+  // Surfacing the cancel button to clients would just trigger a 403.
+  const isAdmin =
+    user?.role === UserRole.TENANT_ADMIN ||
+    user?.role === UserRole.GLOBAL_ADMIN ||
+    user?.roles?.some(
+      (r) => r === UserRole.TENANT_ADMIN || r === UserRole.GLOBAL_ADMIN
+    ) === true;
 
   const listings = data ?? [];
   const isMine = (l: TradeListing) => {
@@ -209,6 +221,7 @@ export const MarketplaceListings = () => {
               key={listing.id}
               listing={listing}
               isMine={isMine(listing)}
+              canCancel={isAdmin}
               onView={setDetailId}
               onCancel={(id) => cancel.mutate(id)}
               cancelling={cancel.isPending}

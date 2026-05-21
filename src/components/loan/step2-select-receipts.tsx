@@ -29,9 +29,12 @@ const Field = ({
 );
 
 export const Step2SelectReceipts = () => {
-  const { pledges, toggleReceipt, next, back } = useLoan();
+  const { pledges, toggleReceipt, next, back, onBehalfClientId } = useLoan();
 
-  const { data, isLoading, isError } = usePledgeableReceipts();
+  const { data, isLoading, isError } = usePledgeableReceipts(
+    undefined,
+    onBehalfClientId
+  );
   const receipts = useMemo(() => data ?? [], [data]);
 
   const commodities = useMemo(() => {

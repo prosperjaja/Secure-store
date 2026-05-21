@@ -8,13 +8,6 @@ import { Button } from "../ui/mantine/button";
 import { useTrade } from "./trade-context";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 
-const formatMoney = (value: number) =>
-  new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency: "NGN",
-    minimumFractionDigits: 0,
-  }).format(value);
-
 const Row = ({
   label,
   value,
@@ -149,18 +142,10 @@ export const Step5Success = () => {
               }
             />
             <Row
-              label="Price per unit"
+              label="Pricing"
               value={
-                <span className="tabular-nums">
-                  {formatMoney(trade.pricePerUnit)}
-                </span>
-              }
-            />
-            <Row
-              label="Total list price"
-              value={
-                <span className="tabular-nums bg-gradient-to-r from-[#3850d9] to-[#7a4cff] bg-clip-text text-transparent font-bold">
-                  {formatMoney(trade.totalPrice)}
+                <span className="text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] px-2 py-0.5 rounded-full">
+                  Set on settlement
                 </span>
               }
             />

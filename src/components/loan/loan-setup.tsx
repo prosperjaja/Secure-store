@@ -89,9 +89,13 @@ const StepHero = () => {
   );
 };
 
-export const LoanSetup = () => {
+export const LoanSetup = ({
+  onBehalfClientId,
+}: {
+  onBehalfClientId?: string;
+} = {}) => {
   return (
-    <LoanProvider>
+    <LoanProvider onBehalfClientId={onBehalfClientId}>
       <div className="relative flex h-full overflow-hidden">
         {/* Decorative backdrop */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">

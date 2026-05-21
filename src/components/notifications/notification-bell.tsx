@@ -4,14 +4,15 @@ import { NotificationBing } from "iconsax-reactjs";
 import { motion } from "framer-motion";
 
 import { useDrawerContext } from "../providers/drawer-provider";
-import { useNotifications } from "../../hooks/notifications/use-notifications";
+import { useUnreadNotifications } from "../../hooks/notifications/use-notifications";
 import { NotificationDrawer } from "./notification-drawer";
 
 export const NotificationBell = () => {
   const { openDrawer } = useDrawerContext();
-  const { data } = useNotifications();
-
-  const unread = (data ?? []).filter((n) => !n.isRead).length;
+  // Backend ships the count directly on `meta.unreadCount` — no client-side
+  // filtering. Polled every 30s by the hook so the badge stays current.
+  const { data } = useUnreadNotifications();
+  const unread = data?.meta.unreadCount ?? 0;
   const hasUnread = unread > 0;
 
   const handleClick = () => {

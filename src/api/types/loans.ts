@@ -52,3 +52,13 @@ export interface LoanRecord {
 }
 
 export type LoanDetail = LoanRecord;
+
+export interface RejectLoanPayload {
+  reason?: string;
+}
+
+export interface RepayLoanPayload {
+  /** Optional — defaults to full outstanding balance when omitted. */
+  amount?: number;
+  reference?: string;
+}
