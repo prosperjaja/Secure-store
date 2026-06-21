@@ -1,16 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import { Modal, Skeleton } from "@mantine/core";
 import clsx from "clsx";
-import { ReceiptItem } from "iconsax-reactjs";
+import { Edit2, ReceiptItem } from "iconsax-reactjs";
 
 import { useWmReceiptDetail } from "../../hooks/wm/use-wm-receipt-detail";
+import { useEditWmDeposit } from "../../hooks/wm/use-edit-wm-deposit";
 import {
   WmLedgerEntry,
   WmReceiptDetail,
   WmReceiptNode,
 } from "../../api/types/wm";
 import { EmptyState } from "../shared/empty-state";
+import { EditDepositModal } from "../shared/edit-deposit-modal";
+import { evaluateDepositEdit } from "../../lib/edit-permissions";
 
 interface Props {
   receiptId: string | null;
@@ -198,6 +202,13 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
   const originText =
     origin?.sourceTxnType ?? origin?.sourceEvent?.eventType ?? null;
 
+  const [editOpen, setEditOpen] = useState(false);
+  const editDeposit = useEditWmDeposit();
+  const editDecision = evaluateDepositEdit({
+    status: node?.status ?? null,
+    role: "WM",
+  });
+
   return (
     <div className="flex flex-col gap-4">
       {/* Header card */}
@@ -217,9 +228,45 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
               </span>
             </div>
           </div>
-          <StatusPill status={node?.status ?? node?.group} />
+          <div className="flex items-center gap-2">
+            {editDecision.canEdit && (
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="inline-flex items-center gap-1.5 pl-2 pr-2.5 h-8 rounded-lg text-[11px] font-semibold text-[#3850d9] bg-white ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#F4F3FF] cursor-pointer transition-colors"
+              >
+                <Edit2 size={12} color="#3850d9" variant="Bold" />
+                Edit
+              </button>
+            )}
+            <StatusPill status={node?.status ?? node?.group} />
+          </div>
         </div>
       </div>
+
+      <EditDepositModal
+        opened={editOpen}
+        onClose={() => setEditOpen(false)}
+        receipt={{
+          id: node?.id,
+          receiptNumber: receiptNo(node),
+          status: node?.status ?? null,
+          quantity: node?.quantity ?? null,
+          unit: node?.unit ?? null,
+          grade: node?.grade ?? null,
+          commodity: node?.commodity ?? node?.commodityName ?? null,
+          warehouse: node?.warehouse ?? null,
+        }}
+        role="WM"
+        isSubmitting={editDeposit.isPending}
+        onSubmit={(payload) => {
+          if (!node?.id) return;
+          editDeposit.mutate(
+            { receiptId: node.id, payload },
+            { onSuccess: () => setEditOpen(false) }
+          );
+        }}
+      />
 
       {/* Details grid */}
       <div className="rounded-xl border border-gray-100 p-4 grid grid-cols-2 gap-x-4 gap-y-4">

@@ -22,7 +22,7 @@ import { DepositCommodityForm } from "./deposit-commodity-form";
 import { RequestWithdrawalSetup } from "../request-withdrawal/request-withdrawal-setup";
 import { LoanSetup } from "../loan/loan-setup";
 import { TradeCommoditySetup } from "../trade-commodity/trade-commodity-setup";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 interface ClientHeaderProps {
   client: ClientDetails;
@@ -72,6 +72,7 @@ const Meta = ({
 
 export const ClientHeader = ({ client }: ClientHeaderProps) => {
   const { openDrawer, closeDrawer } = useDrawerContext();
+  const router = useRouter();
   const managerId = useSearchParams()?.get("managerId");
 
   const handleDeposit = () => {
@@ -159,15 +160,24 @@ export const ClientHeader = ({ client }: ClientHeaderProps) => {
             const dispatchCount =
               client.actionNeeded?.withdrawalDispatches ?? 0;
             const hasAction = pending > 0;
+            // Drop the WM into withdrawal management on the "Awaiting
+            // dispatch" tab — these are the APPROVED withdrawals where
+            // the WM physically owes a dispatch. The full queue, not
+            // filtered to this client.
+            const handleClick = () => {
+              if (!hasAction) return;
+              router.push(`/withdrawal-management?tab=approved`);
+            };
             return (
               <button
                 type="button"
                 disabled={!hasAction}
+                onClick={handleClick}
                 title={
                   hasAction
                     ? `${dispatchCount} approved withdrawal${
                         dispatchCount === 1 ? "" : "s"
-                      } awaiting dispatch`
+                      } awaiting dispatch — open the queue`
                     : "Nothing to do right now"
                 }
                 className={clsx(
@@ -183,11 +193,6 @@ export const ClientHeader = ({ client }: ClientHeaderProps) => {
                   variant="Bold"
                 />
                 Action needed
-                {hasAction && (
-                  <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-white text-[#B54708] text-[11px] font-bold tabular-nums ring-1 ring-inset ring-[#B54708]/20">
-                    {pending}
-                  </span>
-                )}
               </button>
             );
           })()}

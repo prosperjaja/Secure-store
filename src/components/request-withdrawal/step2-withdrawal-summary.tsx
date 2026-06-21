@@ -1,11 +1,26 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { InfoCircle, Printer, ReceiptItem } from "iconsax-reactjs";
 import { motion } from "framer-motion";
 import { Button } from "../ui/mantine/button";
 import { useWithdrawal } from "./withdrawal-context";
 import { useCreateWithdrawal } from "../../hooks/withdrawals/use-create-withdrawal";
+import { useCancelPendingWithdrawal } from "../../hooks/withdrawals/use-cancel-pending-withdrawal";
+import { useAuth } from "../../contexts/auth-context";
+import { useWmClient } from "../../hooks/wm/use-wm-client";
+import {
+  TransactionAuthGate,
+  TransactionAuthValue,
+} from "../shared/transaction-auth-gate";
+import { SecurityErrorBody } from "../../api/types/security";
+import { extractSecurityError } from "../../lib/security-error";
+import {
+  PendingWithdrawalExisting,
+  WITHDRAWAL_ERR,
+  extractWithdrawalError,
+} from "../../lib/withdrawal-error";
+import { notifyError } from "../../lib/notifications";
 import {
   formatCurrency,
   formatPeriod,
@@ -13,6 +28,8 @@ import {
   formatUnit,
   toFeeLines,
 } from "./fee-utils";
+import { PendingWithdrawalResumeModal } from "./pending-withdrawal-resume-modal";
+import { CreateWithdrawalPayload, WithdrawalRecord } from "../../api/types/withdrawals";
 
 const formatDate = (value: string | Date | null | undefined) => {
   if (!value) return "—";
@@ -50,6 +67,7 @@ export const Step2WithdrawalSummary = () => {
     prefill,
     selectedReceipt,
     calculation,
+    withdrawal,
     setWithdrawal,
     next,
     back,
@@ -57,11 +75,56 @@ export const Step2WithdrawalSummary = () => {
   } = useWithdrawal();
 
   const create = useCreateWithdrawal(onBehalfClientId);
+  const cancelPending = useCancelPendingWithdrawal();
   const printRef = useRef<HTMLDivElement>(null);
+  const isOnBehalf = Boolean(onBehalfClientId);
+  // Resume-modal state. Populated when the BE returns 409 with
+  // PENDING_WITHDRAWAL_EXISTS — the `existing` block contains everything
+  // the modal needs to offer Resume / Cancel & start over.
+  const [pendingExisting, setPendingExisting] =
+    useState<PendingWithdrawalExisting | null>(null);
 
-  // Defensive routing — if a user reloads directly onto step 2 we'll have
-  // no prefill/calculation and must send them back to step 1 to re-enter.
-  if (!prefill || !calculation || form.quantity === "" || !form.plannedDate) {
+  // 2FA gating posture. Client-self reads from /me; WM on-behalf reads
+  // from the cached client detail (the manager just came from /clients/:id,
+  // so it's almost always in cache — useWmClient also covers the cold path).
+  const { user } = useAuth();
+  const wmClient = useWmClient(isOnBehalf ? (onBehalfClientId ?? null) : null);
+  const targetTwoFactorEnabled = isOnBehalf
+    ? Boolean(wmClient.data?.security?.twoFactorEnabled)
+    : Boolean(user?.twoFactorEnabled);
+
+  const [authValue, setAuthValue] = useState<TransactionAuthValue>({
+    pin: "",
+    otp: "",
+  });
+  const [authError, setAuthError] = useState<SecurityErrorBody | null>(null);
+
+  const handleAuthChange = (next: TransactionAuthValue) => {
+    setAuthValue(next);
+    // Any keystroke after a server error means the user is iterating —
+    // drop the inline message so it doesn't go stale.
+    if (authError) setAuthError(null);
+  };
+
+  // Submit blocker — the gate's fields must be present whenever it's shown.
+  const gateSatisfied =
+    !targetTwoFactorEnabled ||
+    (isOnBehalf
+      ? authValue.otp.length === 6
+      : authValue.pin.length === 4 && authValue.otp.length === 6);
+
+  // Defensive routing — we need at least the calculation + the form values
+  // the user filled in on step 1. `prefill` is intentionally absent for the
+  // WM on-behalf flow (no manager-scoped prefill endpoint exists yet), so
+  // we don't require it here — we fall back to the EligibleReceipt row
+  // below to populate the summary card.
+  const haveReceiptContext = Boolean(prefill || selectedReceipt);
+  if (
+    !calculation ||
+    form.quantity === "" ||
+    !form.plannedDate ||
+    !haveReceiptContext
+  ) {
     return (
       <div className="flex flex-col gap-4 max-w-[720px]">
         <p className="text-sm text-[#667085]">
@@ -82,13 +145,24 @@ export const Step2WithdrawalSummary = () => {
     );
   }
 
-  const details = prefill.receiptDetails;
+  // Build a unified `details` view. Client-self has the rich prefill from
+  // /withdrawals/receipts/:id/prefill; WM on-behalf falls back to the
+  // EligibleReceipt row (no prefill endpoint scoped to managers yet).
+  const details = prefill?.receiptDetails ?? {
+    receiptNumber: selectedReceipt?.receiptNumber ?? "—",
+    commodity: selectedReceipt?.commodity ?? "—",
+    unit: selectedReceipt?.unit ?? null,
+    grade: selectedReceipt?.grade,
+    warehouseLocation: selectedReceipt?.warehouse,
+    dateOfDeposit: undefined,
+    expiryDate: undefined,
+  };
   // Prefer the prefill unit — it's the receipt's canonical unit. Fall back
   // to the selected receipt row when the prefill predates the new field.
   const unitLabel = formatUnit(details.unit ?? selectedReceipt?.unit);
   const lines = toFeeLines(calculation.breakdown);
   const total = calculation.totalFee;
-  const policy = calculation.breakdown?.policy ?? prefill.policy ?? null;
+  const policy = calculation.breakdown?.policy ?? prefill?.policy ?? null;
   const policySummary = formatPolicySummary(policy);
   const periodSummary = formatPeriod(calculation.breakdown?.period);
 
@@ -118,15 +192,112 @@ export const Step2WithdrawalSummary = () => {
     windowPrint.close();
   };
 
+  // Build the POST body once — used by both the initial submit and the
+  // "Cancel & start over" retry path inside the resume modal.
+  const buildPayload = (): CreateWithdrawalPayload => ({
+    receiptId: form.receiptId!,
+    quantity: Number(form.quantity),
+    reason: form.reason.trim(),
+    plannedDate: form.plannedDate!,
+    // Only include the gating fields when 2FA is on — sending empty
+    // strings would trip the backend's format validators.
+    ...(targetTwoFactorEnabled
+      ? isOnBehalf
+        ? { otp: authValue.otp }
+        : { pin: authValue.pin, otp: authValue.otp }
+      : {}),
+  });
+
+  const handleErrorAfterCreate = (err: unknown) => {
+    const sec = extractSecurityError(err);
+    if (sec?.code) {
+      setAuthError(sec);
+      return;
+    }
+    const wErr = extractWithdrawalError(err);
+    if (wErr?.code === WITHDRAWAL_ERR.PENDING_WITHDRAWAL_EXISTS && wErr.existing) {
+      // Open the resume modal. The user can either pick up the existing
+      // PENDING_PAYMENT withdrawal or kill it and start over with the
+      // new quantity / reason / planned date.
+      setPendingExisting(wErr.existing);
+      return;
+    }
+    if (wErr?.code === WITHDRAWAL_ERR.INSUFFICIENT_AVAILABLE_QUANTITY) {
+      // Race-loser case. The receipt no longer has the quantity we
+      // asked for — show a specific toast instead of the hook's
+      // generic "Could not create withdrawal" message. The unit may
+      // be missing on older payloads; fall back to the receipt's unit.
+      const available = wErr.available ?? 0;
+      const unit = wErr.unit ?? selectedReceipt?.unit ?? "";
+      notifyError(
+        new Error(
+          `Only ${available}${unit ? ` ${unit}` : ""} are available against this receipt right now — another caller has the rest reserved. Go back to step 1 and refile against the current balance.`
+        ),
+        "Not enough available"
+      );
+      return;
+    }
+    // Anything else is already handled by the hook's onError toast.
+  };
+
   const handleContinue = async () => {
-    const record = await create.mutateAsync({
-      receiptId: form.receiptId!,
-      quantity: Number(form.quantity),
-      reason: form.reason.trim(),
-      plannedDate: form.plannedDate!,
-    });
-    setWithdrawal(record);
+    if (!gateSatisfied) return;
+
+    // Wizard state ownership — if step 2 already created the withdrawal
+    // (user clicked Back from step 3, then forward again), don't re-POST.
+    // The BE will 409 with PENDING_WITHDRAWAL_EXISTS but burning a
+    // round-trip just to land on the resume modal would be silly.
+    if (withdrawal?.id) {
+      next();
+      return;
+    }
+
+    try {
+      const record = await create.mutateAsync(buildPayload());
+      setWithdrawal(record);
+      next();
+    } catch (err) {
+      handleErrorAfterCreate(err);
+    }
+  };
+
+  const handleResume = (existing: PendingWithdrawalExisting) => {
+    // Hydrate the wizard's state slot with the BE's existing row so step 3
+    // confirm-payment hits the right id. We don't have the full
+    // WithdrawalRecord shape from the error body (no status, currency, fee
+    // breakdown), but step 3 only needs `id` to call /:id/confirm-payment.
+    const synthetic: WithdrawalRecord = {
+      id: existing.id,
+      status: "PENDING_PAYMENT",
+      quantity: typeof existing.quantity === "number" ? existing.quantity : 0,
+      totalFee: typeof existing.fee === "number" ? existing.fee : undefined,
+      plannedDate: existing.plannedDate ?? null,
+    };
+    setWithdrawal(synthetic);
+    setPendingExisting(null);
     next();
+  };
+
+  const handleCancelAndRetry = async (existing: PendingWithdrawalExisting) => {
+    try {
+      await cancelPending.mutateAsync({ id: existing.id });
+      setPendingExisting(null);
+      // Retry the create against the fresh balance. The receipt's now
+      // unblocked, so this should succeed and land us at step 3 as
+      // originally intended.
+      const record = await create.mutateAsync(buildPayload());
+      setWithdrawal(record);
+      next();
+    } catch (err) {
+      handleErrorAfterCreate(err);
+    }
+  };
+
+  const handleAbandon = () => {
+    setPendingExisting(null);
+    // Drop the user back at step 1 so they can pick a different receipt
+    // (or bail entirely). The existing withdrawal stays alive on the BE.
+    goToStep(1);
   };
 
   return (
@@ -324,6 +495,16 @@ export const Step2WithdrawalSummary = () => {
         </motion.div>
       </div>
 
+      <TransactionAuthGate
+        enabled={targetTwoFactorEnabled}
+        mode={isOnBehalf ? "wm-on-behalf" : "client-self"}
+        purpose="WITHDRAWAL"
+        onBehalfClientId={onBehalfClientId}
+        value={authValue}
+        onChange={handleAuthChange}
+        serverError={authError}
+      />
+
       {/* Warning notice */}
       <div className="relative overflow-hidden bg-gradient-to-br from-[#FFF8E6] via-white to-[#FFFAEB] border border-[#FDB022]/40 rounded-2xl p-4 flex items-start gap-3">
         <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#FDB022]/15 blur-3xl" />
@@ -354,13 +535,33 @@ export const Step2WithdrawalSummary = () => {
           variant="primary"
           loading={create.isPending}
           onClick={handleContinue}
+          disabled={!gateSatisfied || create.isPending}
           classNames={{
-            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
           }}
         >
-          Continue to payment
+          {/* Wording reflects whether the row already exists (back-then-
+              forward) vs. the first create. Avoids "Submit" implying a
+              fresh POST when really we're just moving past the wizard
+              checkpoint. */}
+          {withdrawal?.id
+            ? isOnBehalf
+              ? "Resume — collect payment"
+              : "Resume payment"
+            : isOnBehalf
+            ? "Continue to collect payment"
+            : "Continue to payment"}
         </Button>
       </div>
+
+      <PendingWithdrawalResumeModal
+        existing={pendingExisting}
+        onResume={handleResume}
+        onCancelAndRetry={handleCancelAndRetry}
+        onAbandon={handleAbandon}
+        busy={create.isPending || cancelPending.isPending}
+        unit={unitLabel || selectedReceipt?.unit || null}
+      />
     </div>
   );
 };

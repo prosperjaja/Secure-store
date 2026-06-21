@@ -16,6 +16,13 @@ import { WmClientCredentials } from "../../../api/types/wm";
 type Props = {
   opened: boolean;
   clientName?: string | null;
+  /**
+   * Real inbox the client provided on the form. Backend now ships a welcome
+   * email to this address at create-client time, so we surface "we've also
+   * emailed them" copy when present — the WM stops feeling obligated to
+   * relay the temp password manually.
+   */
+  contactEmail?: string | null;
   credentials: WmClientCredentials | null;
   onClose: () => void;
 };
@@ -57,6 +64,7 @@ const buildFields = (creds: WmClientCredentials | null): FieldEntry[] => {
 export const ClientCredentialsModal = ({
   opened,
   clientName,
+  contactEmail,
   credentials,
   onClose,
 }: Props) => {
@@ -123,13 +131,36 @@ export const ClientCredentialsModal = ({
               <p className="text-xs text-white/80 max-w-[28rem]">
                 {clientName ?? "The client"} can sign in with these
                 credentials. They&apos;ll be prompted to set their own password
-                on first sign-in.
+                on first sign-in — confirmed by a one-time code we send to
+                their inbox.
               </p>
             </div>
           </div>
         </div>
 
         <div className="p-5 flex flex-col gap-4">
+          {/* "We've also emailed them" reassurance — sets expectations that
+              the WM doesn't have to relay the temp password manually. Only
+              shown when the form actually captured a contact email. */}
+          {contactEmail ? (
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#ABEFC6] bg-[#ECFDF3] px-3.5 py-3">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#067647] flex-shrink-0">
+                <TickCircle size={14} color="currentColor" variant="Bold" />
+              </span>
+              <div className="flex flex-col">
+                <span className="text-xs font-bold uppercase tracking-[0.12em] text-[#085D3A]">
+                  Welcome email sent
+                </span>
+                <p className="text-xs text-[#067647] leading-relaxed">
+                  We&apos;ve also emailed these credentials to{" "}
+                  <span className="font-semibold">{contactEmail}</span>. You
+                  don&apos;t have to relay them yourself — they&apos;ll arrive
+                  in the client&apos;s inbox within a minute.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex items-start gap-2.5 rounded-xl border border-[#FEDF89] bg-[#FFFAEB] px-3.5 py-3">
             <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#B54708] flex-shrink-0">
               <Warning2 size={14} color="currentColor" variant="Bold" />
@@ -139,8 +170,9 @@ export const ClientCredentialsModal = ({
                 Shown only once
               </span>
               <p className="text-xs text-[#7A2E0E] leading-relaxed">
-                These credentials won&apos;t be retrievable after you close
-                this dialog. Copy and share them securely now.
+                {contactEmail
+                  ? "Keep a copy here too — the client may need help finding the email, and this dialog won't be retrievable after you close it."
+                  : "These credentials won't be retrievable after you close this dialog. Copy and share them securely now."}
               </p>
             </div>
           </div>
@@ -236,9 +268,9 @@ export const ClientCredentialsModal = ({
               className="mt-0.5 w-4 h-4 rounded border-[#D0D5DD] text-[#4F46E5] focus:ring-[#4F46E5] cursor-pointer"
             />
             <span className="text-xs text-[#344054] leading-relaxed">
-              I&apos;ve saved these credentials and shared them with the client.
-              I understand they won&apos;t be retrievable after I close this
-              dialog.
+              {contactEmail
+                ? "I've saved a copy of these credentials. I understand the client also has them in their email, and that this dialog won't be retrievable after I close it."
+                : "I've saved these credentials and shared them with the client. I understand they won't be retrievable after I close this dialog."}
             </span>
           </label>
 

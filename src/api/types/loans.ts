@@ -43,6 +43,10 @@ export interface CreateLoanPayload {
   amount: number;
   financierId: string;
   notes?: string;
+  /** Required when the actor has 2FA on. Client-self carries PIN+OTP;
+   *  WM on-behalf carries OTP only (PIN omitted — WM doesn't have it). */
+  pin?: string;
+  otp?: string;
 }
 
 export interface LoanRecord {
@@ -55,6 +59,32 @@ export type LoanDetail = LoanRecord;
 
 export interface RejectLoanPayload {
   reason?: string;
+}
+
+/**
+ * PATCH /loans/:id
+ *
+ * Allowed fields are state-dependent:
+ *  - PENDING (admin or non-admin): amount, financierId, notes, editReason.
+ *    Server recomputes totalInterest, monthlyPayment, tenureMonths when
+ *    amount or financier changes.
+ *  - APPROVED / ACTIVE (admin only): notes, editReason only — the other
+ *    fields underpin a payment schedule the client has already seen.
+ *  - REPAID/DEFAULTED/REJECTED/CANCELLED: rejected for everyone.
+ */
+export interface EditLoanPayload {
+  amount?: number;
+  financierId?: string;
+  notes?: string;
+  editReason?: string;
+}
+
+export interface EditLoanResponse {
+  id: string;
+  reference?: string;
+  status: string;
+  changedFields?: string[];
+  message?: string;
 }
 
 export interface RepayLoanPayload {

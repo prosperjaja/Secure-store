@@ -152,7 +152,7 @@ export default function ClientsPage() {
   const hasFilters = status !== "" || type !== "";
 
   return (
-    <div className="relative min-h-full w-full p-6 flex flex-col gap-6 overflow-x-hidden">
+    <div className="relative flex-1 min-h-full w-full p-6 flex flex-col gap-6 overflow-x-hidden">
       {/* Decorative backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div

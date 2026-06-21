@@ -38,8 +38,12 @@ export const WarehouseManagerDashboard = () => {
   };
 
   return (
-    /* Sizes to content; the app shell (template.tsx) owns the scroll. */
-    <div className="relative min-h-full w-full p-6 flex flex-col gap-6 overflow-x-hidden">
+    /* Both `flex-1` (grow to fill the template's flex column) and
+       `min-h-full` (fallback for any code path that wraps this in a
+       non-flex parent) so the decorative backdrop covers the full
+       visible area whether the content is short or scrolled. App shell
+       (template.tsx) still owns the actual scroll. */
+    <div className="relative flex-1 min-h-full w-full p-5 flex flex-col gap-4 overflow-x-hidden">
       {/* Decorative backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
@@ -117,7 +121,7 @@ export const WarehouseManagerDashboard = () => {
           hidden: {},
           show: { transition: { staggerChildren: 0.07, delayChildren: 0.04 } },
         }}
-        className="relative z-10 flex flex-col gap-6"
+        className="relative z-10 flex flex-col gap-4"
       >
         {/* Overview cards — full width, 4-up on xl */}
         <motion.div variants={fadeUp} transition={{ duration: 0.45, ease }}>
@@ -128,13 +132,10 @@ export const WarehouseManagerDashboard = () => {
         <motion.div
           variants={fadeUp}
           transition={{ duration: 0.45, ease }}
-          className="grid grid-cols-1 xl:grid-cols-3 gap-6"
+          className="grid grid-cols-1 xl:grid-cols-3 gap-4"
         >
           <div className="xl:col-span-2 min-w-0">
-            <CommodityMovementChart
-              data={data?.commodityMovement}
-              loading={isLoading}
-            />
+            <CommodityMovementChart />
           </div>
           <div className="min-w-0">
             <WRPStatusOverview
@@ -148,7 +149,7 @@ export const WarehouseManagerDashboard = () => {
         <motion.div
           variants={fadeUp}
           transition={{ duration: 0.45, ease }}
-          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
         >
           <StorageDistribution
             data={data?.storageDistribution}

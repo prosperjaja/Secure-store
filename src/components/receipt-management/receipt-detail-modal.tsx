@@ -10,16 +10,17 @@ import {
   Building,
   Coin,
   ReceiptItem,
-  UserSquare,
 } from "iconsax-reactjs";
 
 import { useReceiptDetail } from "../../hooks/receipts/use-receipt-detail";
 import {
   ReceiptDetail,
   ReceiptLineageNode,
+  ReceiptManagerRef,
   ReceiptTimelineEntry,
 } from "../../api/types/receipts";
 import { EmptyState } from "../shared/empty-state";
+import { PersonAvatar } from "../shared/person-avatar";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 
 /** Resolve warehouse display from either the legacy string or the new
@@ -37,19 +38,34 @@ const warehouseLabel = (receipt: ReceiptDetail): string | null => {
   return null;
 };
 
-const managerLabel = (
-  receipt: ReceiptDetail,
-): { name: string; code?: string | null } | null => {
-  const m = receipt.manager;
+interface PersonLabel {
+  name: string;
+  code?: string | null;
+  photoUrl?: string | null;
+}
+
+const personLabel = (m?: ReceiptManagerRef | null): PersonLabel | null => {
   if (!m) return null;
+  const photoUrl = m.profilePhotoUrl ?? null;
   if (m.name && m.name.trim())
-    return { name: m.name.trim(), code: m.managerCode };
+    return { name: m.name.trim(), code: m.managerCode, photoUrl };
   const joined = [m.firstName, m.lastName]
     .filter((s): s is string => Boolean(s && s.trim()))
     .join(" ");
-  if (joined) return { name: joined, code: m.managerCode };
+  if (joined) return { name: joined, code: m.managerCode, photoUrl };
   return null;
 };
+
+const managerLabel = (receipt: ReceiptDetail): PersonLabel | null =>
+  personLabel(receipt.manager);
+
+/**
+ * Resolve the admin who admitted the receipt — same shape as `manager` but
+ * sourced from the new `approvedBy` join on the backend. Returns null when
+ * the row pre-dates approval tracking (legacy receipts).
+ */
+const approverLabel = (receipt: ReceiptDetail): PersonLabel | null =>
+  personLabel(receipt.approvedBy);
 
 const formatMoney = (amount?: number | null, currency = "NGN") => {
   if (typeof amount !== "number") return "—";
@@ -319,11 +335,29 @@ const Body = ({
   const commodity = receipt.commodityName ?? receipt.commodity ?? "—";
   const warehouse = warehouseLabel(receipt);
   const manager = managerLabel(receipt);
+  const approver = approverLabel(receipt);
   const total = receipt.quantity;
   const available =
     typeof receipt.quantityAvailable === "number"
       ? receipt.quantityAvailable
       : null;
+
+  // BE persists both `grade` (human-confirmed) and `computedGrade` (scorer
+  // output). They're usually identical; we only show the parenthetical
+  // when they diverge so a routine receipt stays uncluttered.
+  const gradeRaw =
+    receipt.grade != null && receipt.grade !== "" ? String(receipt.grade) : null;
+  const computedGradeRaw =
+    receipt.computedGrade != null && receipt.computedGrade !== ""
+      ? String(receipt.computedGrade)
+      : null;
+  const gradeLabel = (() => {
+    if (!gradeRaw && !computedGradeRaw) return null;
+    if (gradeRaw && computedGradeRaw && gradeRaw !== computedGradeRaw) {
+      return `${gradeRaw} (computed: ${computedGradeRaw})`;
+    }
+    return gradeRaw ?? computedGradeRaw;
+  })();
   const withdrawn =
     typeof total === "number" && available !== null
       ? Math.max(total - available, 0)
@@ -443,12 +477,12 @@ const Body = ({
         </section>
       )}
 
-      {/* Details grid */}
+      {/* Details grid — vital fields for a printed/emailed receipt:
+          commodity, grade, warehouse, deposit + expiry dates, and the
+          signature-line audit (filed by / approved by + approved on). */}
       <div className="rounded-xl border border-gray-100 p-4 grid grid-cols-2 gap-x-4 gap-y-4">
         <Field label="Commodity" value={commodity} />
-        {receipt.grade != null && receipt.grade !== "" && (
-          <Field label="Grade" value={String(receipt.grade)} />
-        )}
+        {gradeLabel && <Field label="Grade" value={gradeLabel} />}
         {warehouse && <Field label="Warehouse" value={warehouse} />}
         <Field label="Status" value={prettyStatus(receipt.status)} />
         {receipt.approvalStatus && (
@@ -457,29 +491,58 @@ const Body = ({
             value={prettyStatus(receipt.approvalStatus)}
           />
         )}
+        <Field
+          label="Date of Deposit"
+          value={fmtDate(receipt.dateOfDeposit ?? receipt.depositDate)}
+        />
+        <Field label="Expiry Date" value={fmtDate(receipt.expiryDate)} />
+        {receipt.approvedAt && (
+          <Field label="Approved On" value={fmtDate(receipt.approvedAt)} />
+        )}
         {manager && (
           <Field
             label="Filed by"
             value={
-              <span className="flex flex-col gap-0.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <UserSquare size={12} color="#667085" variant="Bold" />
-                  {manager.name}
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <PersonAvatar
+                  src={manager.photoUrl}
+                  name={manager.name}
+                  size={28}
+                />
+                <span className="flex flex-col gap-0.5 min-w-0">
+                  <span className="truncate">{manager.name}</span>
+                  {manager.code && (
+                    <span className="text-[10px] font-mono tracking-wider text-[#5925DC] font-semibold">
+                      {manager.code}
+                    </span>
+                  )}
                 </span>
-                {manager.code && (
-                  <span className="text-[10px] font-mono tracking-wider text-[#5925DC] font-semibold">
-                    {manager.code}
-                  </span>
-                )}
               </span>
             }
           />
         )}
-        <Field
-          label="Date of Deposit"
-          value={fmtDate(receipt.depositDate ?? receipt.dateOfDeposit)}
-        />
-        <Field label="Expiry Date" value={fmtDate(receipt.expiryDate)} />
+        {approver && (
+          <Field
+            label="Approved by"
+            value={
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <PersonAvatar
+                  src={approver.photoUrl}
+                  name={approver.name}
+                  size={28}
+                />
+                <span className="flex flex-col gap-0.5 min-w-0">
+                  <span className="truncate">{approver.name}</span>
+                  {approver.code && (
+                    <span className="text-[10px] font-mono tracking-wider text-[#5925DC] font-semibold">
+                      {approver.code}
+                    </span>
+                  )}
+                </span>
+              </span>
+            }
+          />
+        )}
       </div>
 
       {/* Storage fee policy — resolved through the

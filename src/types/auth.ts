@@ -22,6 +22,8 @@ export interface User {
   email: string;
   firstName: string;
   lastName: string;
+  /** Optional middle name, surfaced on the unified projection. */
+  middleName?: string | null;
   /** The currently active role driving role-based rendering. */
   role: UserRole;
   /** Every role available to this user. Always at least one entry. */
@@ -29,9 +31,28 @@ export interface User {
   tenantId?: string; // For multi-tenant isolation
   warehouseId?: string; // For warehouse managers
   avatarUrl?: string;
-  phoneNumber?: string;
+  phoneNumber?: string | null;
+  /**
+   * Real mailbox for OTPs and password resets. Read-only on this surface —
+   * changing it is gated by a planned step-up flow (same shape as
+   * CHANGE_PASSWORD).
+   */
+  contactEmail?: string | null;
   createdAt?: string;
   updatedAt?: string;
+
+  /** Per-transaction OTP gating opted in by the user. Drives the
+   *  `<TransactionAuthGate>` in withdraw / loan / trade flows. */
+  twoFactorEnabled?: boolean;
+  twoFactorEnabledAt?: string | null;
+  /** Boolean projection — the PIN hash itself never reaches the FE. */
+  transactionPinSet?: boolean;
+  transactionPinUpdatedAt?: string | null;
+
+  /** Real `/files/<key>` URL from the storage service. `null` when unset.
+   *  Distinct from the legacy `avatarUrl` (which some surfaces still read);
+   *  we keep both during the rollout and pick this one when present. */
+  profilePhotoUrl?: string | null;
 }
 
 /**

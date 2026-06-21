@@ -1,26 +1,12 @@
 "use client";
 
 import { ArrowRight, Box, Receive } from "iconsax-reactjs";
-import { Skeleton } from "@mantine/core";
 import { motion } from "framer-motion";
 import { Button } from "../ui/mantine/button";
 import { useRouter } from "next/navigation";
-import { useReceiptStats } from "../../hooks/receipts/use-receipt-stats";
 
 export const QuickActions = () => {
   const { push } = useRouter();
-  const { data, isLoading } = useReceiptStats();
-
-  const systemStatus = [
-    {
-      label: "Total Deposits",
-      value: data?.totalIssued ?? 0,
-    },
-    {
-      label: "Total Withdrawals",
-      value: data?.totalWithdrawn ?? 0,
-    },
-  ];
 
   return (
     <div
@@ -100,41 +86,6 @@ export const QuickActions = () => {
         </div>
       </div>
 
-      <motion.figure
-        initial={{ opacity: 0, x: 12 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}
-        className="relative z-10 rounded-xl bg-white/15 backdrop-blur-xl border border-white/25 shadow-[0_8px_30px_rgba(0,0,0,0.12)] flex flex-col p-3 gap-2 min-w-[240px]"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-white text-sm font-semibold tracking-tight">System Status</p>
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-white/90 bg-white/15 border border-white/20 rounded-full px-2 py-0.5">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75" />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-300" />
-            </span>
-            Live
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          {systemStatus.map((status, idx) => (
-            <span
-              key={idx}
-              className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1.5"
-            >
-              <p className="text-white/85 text-xs font-medium">{status.label}</p>
-              {isLoading ? (
-                <Skeleton height={14} width={40} />
-              ) : (
-                <p className="text-white text-sm font-semibold tabular-nums">
-                  {status.value.toLocaleString()}
-                </p>
-              )}
-            </span>
-          ))}
-        </div>
-      </motion.figure>
     </div>
   );
 };

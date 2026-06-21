@@ -4,9 +4,12 @@ import { ApiResponse } from "../types/common";
 import {
   CalculateWithdrawalPayload,
   CalculateWithdrawalResponse,
+  ConfirmPaymentPayload,
   ConfirmPaymentResponse,
   CreateWithdrawalPayload,
   CreateWithdrawalResponse,
+  EditWithdrawalPayload,
+  EditWithdrawalResponse,
   EligibleReceipt,
   EligibleReceiptsParams,
   RejectWithdrawalPayload,
@@ -36,9 +39,15 @@ export const withdrawalRoutes = {
   create: (data: CreateWithdrawalPayload) =>
     api.post<ApiResponse<CreateWithdrawalResponse>>("/withdrawals", data),
 
-  confirmPayment: (id: string) =>
+  /**
+   * Gated for the WM on-behalf flow — the body carries the OTP the WM read
+   * back from the client. Client-self callers pass an empty body and the
+   * backend's gate is a no-op.
+   */
+  confirmPayment: (id: string, data?: ConfirmPaymentPayload) =>
     api.post<ApiResponse<ConfirmPaymentResponse>>(
-      `/withdrawals/${id}/confirm-payment`
+      `/withdrawals/${id}/confirm-payment`,
+      data ?? {}
     ),
 
   detail: (id: string) =>
@@ -72,5 +81,17 @@ export const withdrawalRoutes = {
     api.post<ApiResponse<WithdrawalRecord>>(
       `/withdrawals/${id}/reject`,
       data ?? {}
+    ),
+
+  /**
+   * Edit reason / plannedDate / editReason on an in-flight withdrawal.
+   * State + role gating is enforced server-side: non-admin (owning client
+   * or assigned WM) can only edit PENDING_PAYMENT; admin can edit through
+   * APPROVED. Terminal states 409 across the board.
+   */
+  edit: (id: string, data: EditWithdrawalPayload) =>
+    api.patch<ApiResponse<EditWithdrawalResponse>>(
+      `/withdrawals/${id}`,
+      data
     ),
 };

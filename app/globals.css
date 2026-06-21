@@ -27,6 +27,81 @@ body {
 }
 
 /* ---------------------------------------------------------------
+ * Shimmer — loading-state primitive with a real gradient sweep.
+ * Used app-wide via the <Shimmer /> component. The animation runs in
+ * GPU-accelerated transform space (translateX) so it stays smooth on
+ * lists of dozens of placeholders.
+ * --------------------------------------------------------------- */
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.shimmer-base {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    110deg,
+    #eef0f5 0%,
+    #eef0f5 40%,
+    #f4f5fa 50%,
+    #eef0f5 60%,
+    #eef0f5 100%
+  );
+}
+
+.shimmer-base::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Soft white highlight sliding across the placeholder — picks up the
+     gradient base for depth, fades at the edges so the sweep feels
+     diffuse rather than a hard band. */
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: shimmer-sweep 1.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Optional brand-tinted variant for hero placeholders. Picks up purple
+   accents from the design system. */
+.shimmer-brand {
+  background: linear-gradient(
+    110deg,
+    #f4f3ff 0%,
+    #f4f3ff 40%,
+    #faf9ff 50%,
+    #f4f3ff 60%,
+    #f4f3ff 100%
+  );
+}
+
+.shimmer-brand::after {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(123, 92, 255, 0.18) 50%,
+    transparent 100%
+  );
+}
+
+/* Respect users who've asked for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-base::after {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------
  * Mantine Combobox / Select / MultiSelect option visibility.
  * Mantine's default option text was rendering faint inside our
  * theme — force dark text + clear hover/selected states everywhere.
@@ -70,4 +145,51 @@ body {
   color: #667085;
   font-size: 13px;
   padding: 12px;
+}
+
+/* ---------------------------------------------------------------
+ * Print scoping — when the user prints the ID card, we want only
+ * the card on the page. Tagging the target with
+ * data-print-scope="id-card" + adding the class
+ * `printing-id-card` to <body> (set by the print button before
+ * window.print()) lets us narrow visibility without ripping apart
+ * the page structure.
+ * --------------------------------------------------------------- */
+@media print {
+  body.printing-id-card * {
+    visibility: hidden;
+  }
+  body.printing-id-card [data-print-scope="id-card"],
+  body.printing-id-card [data-print-scope="id-card"] * {
+    visibility: visible;
+  }
+  body.printing-id-card [data-print-scope="id-card"] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-width: 420px;
+    margin: 24px;
+    box-shadow: none !important;
+    /* Tell the printer to honour the gradient + dark backdrop. Without
+       this, Chrome/Edge default to "economy" and the card prints as
+       a pale rectangle. */
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  /* Mantine's modal/portal overlays sometimes linger in the DOM —
+     keep them invisible during the card print. */
+  body.printing-id-card .mantine-Modal-overlay,
+  body.printing-id-card .mantine-Modal-root,
+  body.printing-id-card .mantine-Notifications-root {
+    display: none !important;
+  }
+  /* Hide non-essential motion/decoration artifacts the live card
+     uses (gradient orbs, holographic sweep). They look fine on screen
+     but render as muddy ink on paper. */
+  body.printing-id-card [data-print-scope="id-card"] [aria-hidden="true"] {
+    display: none !important;
+  }
+  @page {
+    margin: 12mm;
+  }
 }

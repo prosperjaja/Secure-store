@@ -18,6 +18,7 @@ import {
   managerAssignedWarehouses,
   managerFullName,
 } from "../../api/types/managers";
+import { PersonAvatar } from "../shared/person-avatar";
 
 type Props = {
   managers: Manager[];
@@ -158,7 +159,6 @@ export const ManagersTable = ({
                   const tone =
                     STATUS_TONES[m.status] ?? STATUS_TONES.INACTIVE;
                   const fullName = managerFullName(m) || "—";
-                  const initial = (fullName?.[0] ?? "M").toUpperCase();
                   return (
                     <tr
                       key={m.id}
@@ -169,9 +169,11 @@ export const ManagersTable = ({
                       </td>
                       <td className="py-2.5 px-4">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-gradient-to-br from-[#3850d9] to-[#7a4cff] text-white font-semibold text-[11px] ring-2 ring-white shadow-[0_2px_6px_-2px_rgba(56,80,217,0.35)] flex-shrink-0">
-                            {initial}
-                          </span>
+                          <PersonAvatar
+                            src={m.profilePhotoUrl}
+                            name={fullName}
+                            size={28}
+                          />
                           <div className="flex flex-col leading-tight min-w-0">
                             <span className="text-[13px] font-medium text-[#101828] truncate">
                               {fullName}

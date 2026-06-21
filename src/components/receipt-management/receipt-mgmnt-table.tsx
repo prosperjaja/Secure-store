@@ -274,13 +274,18 @@ export const ReceiptMgmntTable = ({
         </span>
       </Table.Td>
       <Table.Td>
-        <span className="text-sm text-[#475467]">{item.warehouse ?? "—"}</span>
+        <span className="text-sm text-[#475467]">
+          {item.warehouseName ?? item.warehouse ?? "—"}
+        </span>
       </Table.Td>
       <Table.Td>
         <span className="text-sm text-[#475467]">
-          {item.dateOfDeposit
-            ? new Date(item.dateOfDeposit).toLocaleDateString()
-            : "—"}
+          {(() => {
+            const raw = item.depositDate ?? item.dateOfDeposit ?? item.createdAt;
+            if (!raw) return "—";
+            const d = new Date(raw);
+            return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
+          })()}
         </span>
       </Table.Td>
       <Table.Td>

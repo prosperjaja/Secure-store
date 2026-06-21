@@ -54,13 +54,6 @@ const formatAmount = (n: number) =>
 const fmtQty = (q?: number) =>
   typeof q === "number" ? q.toLocaleString() : "—";
 
-const formatCurrency = (n: number, currency = "NGN") =>
-  new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 0,
-  }).format(n);
-
 const Counter = ({ target }: { target: number }) => {
   const count = useMotionValue(0);
   const rounded = useTransform(count, (v) => formatAmount(Math.round(v)));
@@ -383,10 +376,6 @@ export const ClientDashboardCards = () => {
 
   const cards = useMemo(() => buildCards(data?.cards), [data?.cards]);
 
-  // Value card — placeholder until backend wires a price source.
-  const valueCard = data?.cards?.totalValueNgn;
-  const hasValueCard = Boolean(valueCard);
-
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -611,25 +600,6 @@ export const ClientDashboardCards = () => {
         })}
         </div>
       </div>
-
-      {/* Estimated value placeholder — the backend currently sends 0 here
-          while a price source is being wired. We render the row so the
-          layout is stable, with a soft note. */}
-      {hasValueCard && (
-        <div className="relative overflow-hidden rounded-2xl border border-gray-100 bg-white p-4 flex items-center justify-between gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-bold text-[#475467] uppercase tracking-[0.14em]">
-              Estimated commodity value
-            </span>
-            <span className="text-2xl font-bold tracking-tight tabular-nums text-[#1e2b8a]">
-              {formatCurrency(valueCard?.value ?? 0, valueCard?.currency)}
-            </span>
-          </div>
-          <span className="text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] px-2 py-1 rounded-full">
-            Pending price source
-          </span>
-        </div>
-      )}
 
       {/* System Status — small panel under the cards */}
       <SystemStatusPanel

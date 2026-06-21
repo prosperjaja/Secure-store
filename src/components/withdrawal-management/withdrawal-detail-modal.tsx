@@ -1,12 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { Modal, Skeleton } from "@mantine/core";
 import clsx from "clsx";
-import { Box, TrendDown, TrendUp } from "iconsax-reactjs";
+import { Box, CloseCircle, Edit2, TrendDown, TrendUp } from "iconsax-reactjs";
 
 import { useWmWithdrawalDetail } from "../../hooks/wm/use-wm-withdrawal-detail";
 import { useWmDispatchWithdrawal } from "../../hooks/wm/use-wm-dispatch-withdrawal";
 import { useWithdrawalFeeQuote } from "../../hooks/withdrawals/use-withdrawal-fee-quote";
+import { useEditWithdrawal } from "../../hooks/withdrawals/use-edit-withdrawal";
+import { useCancelPendingWithdrawal } from "../../hooks/withdrawals/use-cancel-pending-withdrawal";
 import {
   WmLedgerEntry,
   WmReceiptNode,
@@ -15,6 +18,8 @@ import {
 import { WithdrawalFeeQuoteResponse } from "../../api/types/withdrawals";
 import { Button } from "../ui/mantine/button";
 import { EmptyState } from "../shared/empty-state";
+import { EditWithdrawalModal } from "../shared/edit-withdrawal-modal";
+import { evaluateWithdrawalEdit } from "../../lib/edit-permissions";
 
 interface Props {
   withdrawalId: string | null;
@@ -49,19 +54,45 @@ const STATUS_STYLES: Record<
     ring: "ring-[#B54708]/15",
     dot: "bg-[#F79009]",
   },
+  PENDING_PAYMENT: {
+    bg: "bg-[#FFFAEB]",
+    text: "text-[#B54708]",
+    ring: "ring-[#B54708]/15",
+    dot: "bg-[#F79009]",
+  },
+  PAID_PENDING_APPROVAL: {
+    bg: "bg-[#EFF8FF]",
+    text: "text-[#175CD3]",
+    ring: "ring-[#175CD3]/15",
+    dot: "bg-[#2E90FA]",
+  },
   REJECTED: {
     bg: "bg-[#FEF3F2]",
     text: "text-[#B42318]",
     ring: "ring-[#B42318]/15",
     dot: "bg-[#F04438]",
   },
+  CANCELLED: {
+    bg: "bg-[#F9FAFB]",
+    text: "text-[#475467]",
+    ring: "ring-[#475467]/15",
+    dot: "bg-[#667085]",
+  },
 };
 
-const prettyStatus = (raw?: string | null) =>
-  (raw ?? "")
+const STATUS_LABEL_OVERRIDES: Record<string, string> = {
+  PENDING_PAYMENT: "Awaiting payment",
+  PAID_PENDING_APPROVAL: "Paid · pending approval",
+};
+
+const prettyStatus = (raw?: string | null) => {
+  const upper = (raw ?? "").toUpperCase();
+  if (STATUS_LABEL_OVERRIDES[upper]) return STATUS_LABEL_OVERRIDES[upper];
+  return (raw ?? "")
     .toLowerCase()
     .replace(/_/g, " ")
     .replace(/(^|\s)\w/g, (c) => c.toUpperCase());
+};
 
 const fmtDate = (v?: string | null) => {
   if (!v) return "—";
@@ -252,12 +283,18 @@ const Body = ({
   detail,
   onDispatch,
   dispatching,
+  onCancelPending,
+  cancelling,
   feeQuote,
   feeQuoteLoading,
 }: {
   detail: WmWithdrawalDetail;
   onDispatch: () => void;
   dispatching: boolean;
+  /** Fires the PENDING_PAYMENT cancel path — only ever called when
+   *  status === PENDING_PAYMENT, so the BE skips ledger work. */
+  onCancelPending: () => void;
+  cancelling: boolean;
   feeQuote?: WithdrawalFeeQuoteResponse;
   feeQuoteLoading: boolean;
 }) => {
@@ -268,6 +305,13 @@ const Body = ({
   const ledger = detail.ledgerTrail ?? detail.ledger ?? detail.timeline ?? [];
   const billed = Boolean(detail.feesBilledAt);
   const showFeeQuote = isApproved(detail.status) || billed;
+
+  const [editOpen, setEditOpen] = useState(false);
+  const editWithdrawal = useEditWithdrawal();
+  const editDecision = evaluateWithdrawalEdit({
+    status: detail.status,
+    role: "WM",
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -293,9 +337,46 @@ const Body = ({
               </span>
             </div>
           </div>
-          <StatusPill status={detail.status} />
+          <div className="flex items-center gap-2">
+            {editDecision.canEdit && (
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="inline-flex items-center gap-1.5 pl-2 pr-2.5 h-8 rounded-lg text-[11px] font-semibold text-[#3850d9] bg-white ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#F4F3FF] cursor-pointer transition-colors"
+              >
+                <Edit2 size={12} color="#3850d9" variant="Bold" />
+                Edit
+              </button>
+            )}
+            <StatusPill status={detail.status} />
+          </div>
         </div>
       </div>
+
+      <EditWithdrawalModal
+        opened={editOpen}
+        onClose={() => setEditOpen(false)}
+        withdrawal={{
+          id: detail.id,
+          reference:
+            detail.withdrawalNumber ??
+            detail.withdrawalCode ??
+            detail.reference ??
+            null,
+          status: detail.status,
+          reason: detail.reason ?? null,
+          plannedDate: detail.plannedDate ?? null,
+        }}
+        role="WM"
+        isSubmitting={editWithdrawal.isPending}
+        onSubmit={(payload) => {
+          if (!detail.id) return;
+          editWithdrawal.mutate(
+            { id: detail.id, payload },
+            { onSuccess: () => setEditOpen(false) }
+          );
+        }}
+      />
 
       {/* Details grid */}
       <div className="rounded-xl border border-gray-100 p-4 grid grid-cols-2 gap-x-4 gap-y-4">
@@ -435,6 +516,30 @@ const Body = ({
           </p>
         </div>
       )}
+
+      {/* Cancel — only for PENDING_PAYMENT. The BE's reject path on this
+          state is no-ledger-work (just stamps REJECTED), so the WM/owner
+          can freely back out a started-but-unpaid request without
+          touching the receipt. Post-confirm rows must route through the
+          TA reject flow because there's a held child to release first. */}
+      {(detail.status ?? "").toUpperCase() === "PENDING_PAYMENT" && (
+        <div className="flex flex-col gap-2 border-t border-[#E5E7EB] pt-4">
+          <button
+            type="button"
+            onClick={onCancelPending}
+            disabled={cancelling}
+            className="inline-flex items-center justify-center gap-2 h-10 px-4 text-sm font-semibold text-[#B42318] rounded-lg border border-[#FECDCA] bg-white hover:bg-[#FEF3F2] cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <CloseCircle size={14} color="#B42318" variant="Bold" />
+            {cancelling ? "Cancelling…" : "Cancel request"}
+          </button>
+          <p className="text-xs text-[#667085]">
+            The withdrawal is removed from the client&apos;s pending queue.
+            The underlying receipt stays untouched — no ledger work runs
+            until payment is confirmed.
+          </p>
+        </div>
+      )}
     </div>
   );
 };
@@ -442,6 +547,7 @@ const Body = ({
 export const WithdrawalDetailModal = ({ withdrawalId, onClose }: Props) => {
   const { data, isLoading, isError } = useWmWithdrawalDetail(withdrawalId);
   const dispatch = useWmDispatchWithdrawal();
+  const cancelPending = useCancelPendingWithdrawal();
   // Only fetch the fee quote once we know the withdrawal is approved or billed
   // — fee-quote 400s for PENDING rows, so gate on data.status.
   const status = (data?.status ?? "").toUpperCase();
@@ -496,6 +602,14 @@ export const WithdrawalDetailModal = ({ withdrawalId, onClose }: Props) => {
           onDispatch={() =>
             withdrawalId && dispatch.mutate(withdrawalId)
           }
+          cancelling={cancelPending.isPending}
+          onCancelPending={() => {
+            if (!withdrawalId) return;
+            cancelPending.mutate(
+              { id: withdrawalId },
+              { onSuccess: onClose }
+            );
+          }}
           feeQuote={feeQuote.data}
           feeQuoteLoading={feeQuote.isLoading}
         />

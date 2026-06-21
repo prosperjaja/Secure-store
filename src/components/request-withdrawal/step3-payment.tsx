@@ -1,12 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, TickCircle, Bank, ShieldTick } from "iconsax-reactjs";
+import {
+  Copy,
+  TickCircle,
+  Bank,
+  ShieldTick,
+  MoneyRecive,
+} from "iconsax-reactjs";
 import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
 import { useWithdrawal } from "./withdrawal-context";
 import { useConfirmWithdrawalPayment } from "../../hooks/withdrawals/use-confirm-withdrawal-payment";
+import { useWmClient } from "../../hooks/wm/use-wm-client";
+import {
+  TransactionAuthGate,
+  TransactionAuthValue,
+} from "../shared/transaction-auth-gate";
+import { SecurityErrorBody } from "../../api/types/security";
+import { extractSecurityError } from "../../lib/security-error";
+import {
+  WITHDRAWAL_ERR,
+  extractWithdrawalError,
+} from "../../lib/withdrawal-error";
 import { notifyError, notifySuccess } from "../../lib/notifications";
 import { formatCurrency } from "./fee-utils";
 
@@ -33,9 +50,29 @@ const Detail = ({
 );
 
 export const Step3Payment = () => {
-  const { withdrawal, calculation, back, goToStep } = useWithdrawal();
+  const { withdrawal, calculation, back, goToStep, onBehalfClientId } =
+    useWithdrawal();
   const confirm = useConfirmWithdrawalPayment();
   const [copied, setCopied] = useState(false);
+  const isOnBehalf = Boolean(onBehalfClientId);
+
+  // Only WM on-behalf confirms need OTP gating — the client-self path is
+  // implicitly the client clicking "I've paid" and the backend doesn't
+  // require an OTP there.
+  const wmClient = useWmClient(isOnBehalf ? (onBehalfClientId ?? null) : null);
+  const confirmTwoFactorEnabled =
+    isOnBehalf && Boolean(wmClient.data?.security?.twoFactorEnabled);
+  const [authValue, setAuthValue] = useState<TransactionAuthValue>({
+    pin: "",
+    otp: "",
+  });
+  const [authError, setAuthError] = useState<SecurityErrorBody | null>(null);
+  const handleAuthChange = (next: TransactionAuthValue) => {
+    setAuthValue(next);
+    if (authError) setAuthError(null);
+  };
+  const gateSatisfied =
+    !confirmTwoFactorEnabled || authValue.otp.length === 6;
 
   if (!withdrawal) {
     return (
@@ -73,26 +110,75 @@ export const Step3Payment = () => {
   };
 
   const handleConfirm = async () => {
-    await confirm.mutateAsync(withdrawal.id);
-    goToStep(4);
+    if (!gateSatisfied) return;
+    try {
+      await confirm.mutateAsync({
+        id: withdrawal.id,
+        payload: confirmTwoFactorEnabled
+          ? { otp: authValue.otp }
+          : undefined,
+      });
+      goToStep(4);
+    } catch (err) {
+      const sec = extractSecurityError(err);
+      if (sec?.code) {
+        setAuthError(sec);
+        return;
+      }
+      // Concurrency loser: confirm-payment runs ledger.hold which can fail
+      // when another caller already split the receipt. The BE surfaces
+      // this as the stable `INSUFFICIENT_AVAILABLE_QUANTITY` code (with
+      // `available` + `unit` on the body). The row stays at
+      // PENDING_PAYMENT so the client/WM can cancel and re-file against
+      // the fresh balance.
+      const wErr = extractWithdrawalError(err);
+      if (wErr?.code === WITHDRAWAL_ERR.INSUFFICIENT_AVAILABLE_QUANTITY) {
+        const available = wErr.available ?? 0;
+        const unit = wErr.unit ?? "";
+        notifyError(
+          new Error(
+            `Only ${available}${unit ? ` ${unit}` : ""} are available against this receipt right now — someone else completed a withdrawal while you were paying. Cancel this request and start a new one against the current balance.`
+          ),
+          "Receipt no longer available"
+        );
+        return;
+      }
+      // Anything else falls through to the hook's default toast.
+    }
   };
 
   return (
     <div className="flex flex-col gap-6 max-w-[720px]">
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
-          Payment
+          {isOnBehalf ? "Collect payment" : "Payment"}
         </h2>
         <p className="text-sm text-[#667085]">
-          Please make a transfer of{" "}
-          <span className="font-semibold text-[#101828] tabular-nums">
-            ₦{formatCurrency(amount)}
-          </span>{" "}
-          to the account below and confirm.
+          {isOnBehalf ? (
+            <>
+              Collect{" "}
+              <span className="font-semibold text-[#101828] tabular-nums">
+                ₦{formatCurrency(amount)}
+              </span>{" "}
+              from the client at the desk (cash or transfer), then confirm
+              below.
+            </>
+          ) : (
+            <>
+              Please make a transfer of{" "}
+              <span className="font-semibold text-[#101828] tabular-nums">
+                ₦{formatCurrency(amount)}
+              </span>{" "}
+              to the account below and confirm.
+            </>
+          )}
         </p>
       </div>
 
-      {/* Payment rail card */}
+      {/* Payment rail card — client flow only. The WM on-behalf flow takes
+          payment at the warehouse desk; we don't surface bank details to
+          avoid implying a transfer destination that isn't real for them. */}
+      {!isOnBehalf && (
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -187,6 +273,55 @@ export const Step3Payment = () => {
           />
         </div>
       </motion.div>
+      )}
+
+      {/* WM on-behalf — collection summary instead of bank rail. */}
+      {isOnBehalf && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden bg-white border border-gray-100 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+        >
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+          />
+
+          <div className="flex items-center gap-3 p-5 border-b border-gray-100 bg-gradient-to-r from-white via-[#FAFAFC] to-[#F4F3FF]/40">
+            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF]">
+              <MoneyRecive size={18} color="#3850d9" variant="Bold" />
+            </span>
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
+                Collected at desk
+              </span>
+              <span className="text-sm font-bold text-[#101828] tracking-tight">
+                Cash or transfer accepted on-site
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col px-5 py-1">
+            <Detail
+              label="Amount to collect"
+              value={
+                <span className="tabular-nums text-[#3850d9]">
+                  ₦{formatCurrency(amount)}
+                </span>
+              }
+            />
+            <Detail
+              label="Reference"
+              value={
+                <span className="text-xs font-mono text-[#101828] break-all">
+                  {reference}
+                </span>
+              }
+            />
+          </div>
+        </motion.div>
+      )}
 
       {/* Confirm card */}
       <motion.div
@@ -207,25 +342,39 @@ export const Step3Payment = () => {
           </span>
           <div className="flex flex-col gap-0.5">
             <h3 className="text-base font-bold tracking-tight text-[#101828]">
-              Confirm payment
+              {isOnBehalf ? "Confirm payment received" : "Confirm payment"}
             </h3>
             <p className="text-xs text-[#475467] leading-relaxed">
-              Once you&apos;ve completed the bank transfer, click the button below
-              so we can verify and finalise your withdrawal.
+              {isOnBehalf
+                ? "Once the client has paid you (cash or transfer), click below to mark the request as paid. It'll move to the tenant admin for approval."
+                : "Once you've completed the bank transfer, click the button below so we can verify and finalise your withdrawal."}
             </p>
           </div>
         </div>
+
+        {confirmTwoFactorEnabled && (
+          <TransactionAuthGate
+            enabled
+            mode="wm-on-behalf"
+            purpose="WITHDRAWAL"
+            onBehalfClientId={onBehalfClientId}
+            value={authValue}
+            onChange={handleAuthChange}
+            serverError={authError}
+          />
+        )}
 
         <Button
           variant="primary"
           loading={confirm.isPending}
           onClick={handleConfirm}
+          disabled={!gateSatisfied || confirm.isPending}
           leftSection={<TickCircle size={16} color="#fff" variant="Bold" />}
           classNames={{
-            root: "!rounded-lg !bg-gradient-to-br !from-[#12B76A] !to-[#039855] hover:!opacity-95 w-fit !text-white !shadow-[0_6px_18px_-6px_rgba(18,183,106,0.5)] !border-0 !mt-1",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#12B76A] !to-[#039855] hover:!opacity-95 w-fit !text-white !shadow-[0_6px_18px_-6px_rgba(18,183,106,0.5)] !border-0 !mt-1 disabled:!opacity-50",
           }}
         >
-          Yes, I have made payment
+          {isOnBehalf ? "Payment received" : "Yes, I have made payment"}
         </Button>
       </motion.div>
 

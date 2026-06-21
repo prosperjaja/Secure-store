@@ -124,46 +124,184 @@ const NodeRow = ({ node }: { node: WmReceiptNode }) => (
   </div>
 );
 
-const warehouseText = (
-  w?: WmTransactionDetail["warehouse"]
-): string | null => {
-  if (!w) return null;
-  if (typeof w === "string") return w;
-  return [w.name, w.location].filter(Boolean).join(" · ") || null;
-};
+// Owner / warehouse derivation now lives inside resolveTxnView so the
+// modal can pull values from any of root / record / receiptLineage in a
+// single pass.
 
-const ownerName = (txn: WmTransactionDetail): string | null => {
-  if (txn.clientName) return txn.clientName;
-  if (txn.name) return txn.name;
-  if (txn.owner) {
-    const full = [txn.owner.firstName, txn.owner.lastName]
-      .filter(Boolean)
-      .join(" ");
-    if (full) return full;
-  }
-  return null;
-};
+/**
+ * The transaction-detail payload ships a layered envelope: most field
+ * values can live on the root, in `record` (the actual transaction row
+ * — withdrawal / loan / trade), or in `receiptLineage` (the focused
+ * receipt). Older shapes also flattened things at the root. We walk all
+ * three locations in order and return the first hit, so the modal renders
+ * regardless of which shape comes back.
+ */
+const resolveTxnView = (txn: WmTransactionDetail) => {
+  // `receiptLineage` is typed as an array but the live response ships it
+  // as a single focused-receipt object. Tolerate both.
+  const lineageObj =
+    txn.receiptLineage && !Array.isArray(txn.receiptLineage)
+      ? (txn.receiptLineage as unknown as Record<string, unknown>)
+      : null;
+  const record =
+    (txn.record && typeof txn.record === "object"
+      ? (txn.record as Record<string, unknown>)
+      : null) ?? null;
+  const root = txn as unknown as Record<string, unknown>;
 
-const Body = ({ txn }: { txn: WmTransactionDetail }) => {
+  // Walk: root → record → receiptLineage. First non-nullish wins.
+  const layers: (Record<string, unknown> | null)[] = [root, record, lineageObj];
+
+  const pick = <T,>(...keys: string[]): T | undefined => {
+    for (const layer of layers) {
+      if (!layer) continue;
+      for (const k of keys) {
+        const v = layer[k];
+        if (v !== null && v !== undefined && v !== "") return v as T;
+      }
+    }
+    return undefined;
+  };
+
   const prov = txn.provenance;
   const lineage: WmReceiptNode[] = Array.isArray(prov)
     ? prov
     : Array.isArray(prov?.pathToRoot)
     ? prov.pathToRoot
     : txn.pathToRoot ??
-      txn.receiptLineage ??
+      (Array.isArray(txn.receiptLineage) ? txn.receiptLineage : undefined) ??
       txn.lineage ??
       (txn.receipt ? [txn.receipt] : []);
-  const ledger = txn.ledgerTrail ?? txn.ledger ?? txn.timeline ?? [];
-  const headerRef =
-    txn.receiptNumber ?? txn.reference ?? txn.transactionId ?? txn.id;
-  const dateValue =
-    txn.date ??
-    txn.createdAt ??
-    ledger.find((e) => e.occurredAt ?? e.createdAt)?.occurredAt ??
-    ledger.find((e) => e.occurredAt ?? e.createdAt)?.createdAt;
-  const originText =
-    txn.origin?.sourceTxnType ?? txn.origin?.sourceEvent?.eventType ?? null;
+
+  // Ledger may be a flat array, or an object with `events` / `data`. Look
+  // across all three known carriers (ledgerTrail / ledger / timeline) and
+  // unwrap to a flat list.
+  const ledgerCandidates: unknown[] = [
+    txn.ledgerTrail,
+    txn.ledger,
+    txn.timeline,
+    lineageObj?.timeline,
+  ];
+  let ledger: WmLedgerEntry[] = [];
+  for (const c of ledgerCandidates) {
+    if (Array.isArray(c)) {
+      ledger = c as WmLedgerEntry[];
+      break;
+    }
+    if (c && typeof c === "object") {
+      const events = (c as { events?: unknown; data?: unknown }).events;
+      const data = (c as { data?: unknown }).data;
+      if (Array.isArray(events)) {
+        ledger = events as WmLedgerEntry[];
+        break;
+      }
+      if (Array.isArray(data)) {
+        ledger = data as WmLedgerEntry[];
+        break;
+      }
+    }
+  }
+
+  // Client display name from any of: root, record.client, lineage.owner.
+  const recordClient = record?.client as
+    | { firstName?: string; lastName?: string; name?: string }
+    | null
+    | undefined;
+  const lineageOwner = lineageObj?.owner as
+    | { firstName?: string; lastName?: string }
+    | null
+    | undefined;
+  const ownerDisplay =
+    txn.clientName ||
+    txn.name ||
+    recordClient?.name ||
+    [recordClient?.firstName, recordClient?.lastName].filter(Boolean).join(" ") ||
+    [txn.owner?.firstName, txn.owner?.lastName].filter(Boolean).join(" ") ||
+    [lineageOwner?.firstName, lineageOwner?.lastName].filter(Boolean).join(" ") ||
+    null;
+
+  // Warehouse can be a string or `{ name, location }` at multiple layers.
+  const warehouseRaw =
+    txn.warehouse ??
+    (record?.warehouse as unknown) ??
+    (lineageObj?.warehouse as unknown);
+  const warehouseDisplay =
+    typeof warehouseRaw === "string"
+      ? warehouseRaw
+      : warehouseRaw && typeof warehouseRaw === "object"
+      ? [
+          (warehouseRaw as { name?: string }).name,
+          (warehouseRaw as { location?: string }).location,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null
+      : null;
+
+  const firstStampedEntry = ledger.find((e) => e.occurredAt ?? e.createdAt);
+
+  return {
+    headerRef:
+      pick<string>("receiptNumber", "reference", "transactionId") ?? txn.id,
+    type: pick<string>("type"),
+    statusForPill:
+      pick<string>("status", "approvalStatus") ?? undefined,
+    commodity:
+      pick<string>("commodity", "commodityName") ?? null,
+    quantity: pick<number | string>("quantity"),
+    unit: pick<string>("unit"),
+    amount: pick<number | string>("amount", "totalFee", "totalInterest"),
+    receiptNumber: pick<string>("receiptNumber") ?? null,
+    receiptId: pick<string>("receiptId") ?? null,
+    group: pick<string>("group") ?? null,
+    approvalStatus: pick<string>("approvalStatus") ?? null,
+    counterparty: pick<string>("counterparty", "reference") ?? null,
+    owner: ownerDisplay,
+    warehouse: warehouseDisplay,
+    date:
+      pick<string>("date", "createdAt", "approvedAt", "requestedAt") ??
+      firstStampedEntry?.occurredAt ??
+      firstStampedEntry?.createdAt,
+    originText:
+      txn.origin?.sourceTxnType ?? txn.origin?.sourceEvent?.eventType ?? null,
+    lineage,
+    ledger,
+    // Withdrawal-specific extras the modal can surface if present.
+    reason: pick<string>("reason") ?? null,
+    plannedDate: pick<string>("plannedDate") ?? null,
+    storageFee: pick<number>("storageFee") ?? null,
+    handlingFee: pick<number>("handlingFee") ?? null,
+    currency: pick<string>("currency") ?? "NGN",
+  };
+};
+
+const Body = ({ txn }: { txn: WmTransactionDetail }) => {
+  const view = resolveTxnView(txn);
+  const {
+    headerRef,
+    type,
+    statusForPill,
+    commodity,
+    quantity,
+    unit,
+    amount,
+    receiptNumber,
+    receiptId,
+    group,
+    approvalStatus,
+    counterparty,
+    owner,
+    warehouse,
+    date,
+    originText,
+    lineage,
+    ledger,
+    reason,
+    plannedDate,
+    storageFee,
+    handlingFee,
+    currency,
+  } = view;
+  const dateValue = date;
 
   return (
     <div className="flex flex-col gap-4">
@@ -183,50 +321,56 @@ const Body = ({ txn }: { txn: WmTransactionDetail }) => {
               </span>
             </div>
           </div>
-          <StatusPill status={txn.status} />
+          <StatusPill status={statusForPill ?? txn.status} />
         </div>
       </div>
 
       <div className="rounded-xl border border-gray-100 p-4 grid grid-cols-2 gap-x-4 gap-y-4">
-        {txn.type && <Field label="Type" value={pretty(txn.type)} />}
-        {ownerName(txn) && (
-          <Field label="Client" value={ownerName(txn)} />
+        {type && <Field label="Type" value={pretty(type)} />}
+        {owner && <Field label="Client" value={owner} />}
+        {commodity && <Field label="Commodity" value={commodity} />}
+        {quantity != null && (
+          <Field label="Quantity" value={qtyText(quantity, unit)} />
         )}
-        {txn.commodity && <Field label="Commodity" value={txn.commodity} />}
-        {txn.quantity != null && (
-          <Field
-            label="Quantity"
-            value={qtyText(txn.quantity, txn.unit)}
-          />
-        )}
-        {warehouseText(txn.warehouse) && (
-          <Field label="Warehouse" value={warehouseText(txn.warehouse)} />
-        )}
-        {txn.amount != null && (
+        {warehouse && <Field label="Warehouse" value={warehouse} />}
+        {amount != null && (
           <Field
             label="Amount"
             value={
-              typeof txn.amount === "number"
-                ? `₦${txn.amount.toLocaleString()}`
-                : txn.amount
+              typeof amount === "number"
+                ? `${currency === "NGN" ? "₦" : ""}${amount.toLocaleString()}`
+                : amount
             }
           />
         )}
-        {(txn.receiptNumber || txn.receiptId) && (
-          <Field
-            label="Receipt"
-            value={txn.receiptNumber ?? txn.receiptId}
-          />
+        {(receiptNumber || receiptId) && (
+          <Field label="Receipt" value={receiptNumber ?? receiptId} />
         )}
-        {txn.counterparty && (
-          <Field label="Counterparty" value={txn.counterparty} />
+        {counterparty && (
+          <Field label="Counterparty" value={counterparty} />
         )}
-        {txn.group && <Field label="Group" value={pretty(txn.group)} />}
-        {txn.approvalStatus && (
-          <Field label="Approval" value={pretty(txn.approvalStatus)} />
+        {group && <Field label="Group" value={pretty(group)} />}
+        {approvalStatus && (
+          <Field label="Approval" value={pretty(approvalStatus)} />
         )}
         {originText && (
           <Field label="Origin" value={pretty(originText)} />
+        )}
+        {plannedDate && (
+          <Field label="Planned date" value={fmtDate(plannedDate)} />
+        )}
+        {reason && <Field label="Reason" value={reason} />}
+        {storageFee != null && (
+          <Field
+            label="Storage fee"
+            value={`${currency === "NGN" ? "₦" : ""}${storageFee.toLocaleString()}`}
+          />
+        )}
+        {handlingFee != null && (
+          <Field
+            label="Handling fee"
+            value={`${currency === "NGN" ? "₦" : ""}${handlingFee.toLocaleString()}`}
+          />
         )}
         <Field label="Date" value={fmtDate(dateValue)} />
       </div>

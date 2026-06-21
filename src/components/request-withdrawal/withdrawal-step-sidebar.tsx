@@ -5,23 +5,39 @@ import { motion } from "framer-motion";
 import { TickCircle } from "iconsax-reactjs";
 import { useWithdrawal } from "./withdrawal-context";
 
-const steps = [
-  {
-    number: 1,
-    title: "Select commodity",
-    subtitle: "Choose commodity to withdraw",
-  },
-  {
-    number: 2,
-    title: "Withdrawal summary",
-    subtitle: "Review withdrawal details",
-  },
-  { number: 3, title: "Payment", subtitle: "Complete payment" },
-  { number: 4, title: "Done", subtitle: "Confirmation" },
-] as const;
+/**
+ * The Payment step (internalStep === 3) stays in both flows — for the WM
+ * on-behalf flow it represents "collect payment at the warehouse desk"
+ * (cash / transfer the WM verifies) rather than the client paying online.
+ * Either way it ends with the same /withdrawals/:id/confirm-payment call,
+ * landing the row at PAID_PENDING_APPROVAL.
+ */
+const buildSteps = (isOnBehalf: boolean) =>
+  [
+    {
+      internalStep: 1,
+      title: "Select commodity",
+      subtitle: "Choose commodity to withdraw",
+    },
+    {
+      internalStep: 2,
+      title: "Withdrawal summary",
+      subtitle: "Review withdrawal details",
+    },
+    {
+      internalStep: 3,
+      title: isOnBehalf ? "Collect payment" : "Payment",
+      subtitle: isOnBehalf
+        ? "Confirm receipt at the desk"
+        : "Complete payment",
+    },
+    { internalStep: 4, title: "Done", subtitle: "Confirmation" },
+  ] as const;
 
 export const WithdrawalStepSidebar = () => {
-  const { currentStep } = useWithdrawal();
+  const { currentStep, onBehalfClientId } = useWithdrawal();
+  const isOnBehalf = Boolean(onBehalfClientId);
+  const steps = buildSteps(isOnBehalf);
 
   return (
     <aside className="relative w-[280px] bg-gradient-to-b from-white via-[#FAFAFC] to-[#F4F3FF]/30 border-r border-gray-100 flex flex-col p-6 gap-6 z-10">
@@ -30,19 +46,22 @@ export const WithdrawalStepSidebar = () => {
           Withdrawal request
         </h2>
         <p className="text-xs text-[#667085] leading-relaxed">
-          Four steps from receipt to release.
+          {isOnBehalf
+            ? "Four steps to file this request on the client's behalf."
+            : "Four steps from receipt to release."}
         </p>
       </div>
 
       <div className="flex flex-col gap-1.5">
         {steps.map((step, index) => {
-          const isActive = currentStep === step.number;
-          const isDone = currentStep > step.number;
-          const isPending = currentStep < step.number;
-          const lineDone = currentStep > step.number;
+          const isActive = currentStep === step.internalStep;
+          const isDone = currentStep > step.internalStep;
+          const isPending = currentStep < step.internalStep;
+          const lineDone = currentStep > step.internalStep;
+          const displayNumber = index + 1;
 
           return (
-            <div key={step.number} className="flex flex-col gap-0.5">
+            <div key={step.internalStep} className="flex flex-col gap-0.5">
               <div
                 className={clsx(
                   "relative flex items-start gap-3 px-2 py-2 rounded-xl transition-all",
@@ -87,7 +106,7 @@ export const WithdrawalStepSidebar = () => {
                       <TickCircle size={20} color="#fff" variant="Bold" />
                     </motion.span>
                   ) : (
-                    <span className="relative">{step.number}</span>
+                    <span className="relative">{displayNumber}</span>
                   )}
                 </span>
                 <div className="flex flex-col gap-0.5 pt-1.5">

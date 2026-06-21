@@ -4,13 +4,16 @@ import { Checkbox, Menu } from "@mantine/core";
 import {
   ArrowLeft,
   ArrowRight,
+  CloseCircle,
   More,
   Eye,
+  Timer1,
 } from "iconsax-reactjs";
 import clsx from "clsx";
 
 import { ManagerListMeta } from "@/src/api/types/managers";
 import { EmptyState } from "@/src/components/shared/empty-state";
+import { Shimmer } from "@/src/components/shared/shimmer";
 
 interface WithdrawalRequest {
   id: string;
@@ -21,6 +24,12 @@ interface WithdrawalRequest {
   netWeight: string;
   grade: number | string;
   requestDate: string;
+  /**
+   * ISO timestamp the withdrawal was created. Used to compute the 30-min
+   * PENDING_PAYMENT TTL hint — past that the BE's availability calcs ignore
+   * the row, so flagging it as stale here matches reality.
+   */
+  requestedAtIso?: string | null;
   status?: string;
 }
 
@@ -31,7 +40,35 @@ interface WithdrawalRequestsTableProps {
   page?: number;
   onPageChange?: (page: number) => void;
   onView?: (id: string) => void;
+  /**
+   * Cancel an unconfirmed PENDING_PAYMENT row. Only shown in the row menu
+   * when status is PENDING_PAYMENT — post-confirm rows go through the TA
+   * reject path because they have ledger work to release.
+   */
+  onCancel?: (id: string) => void;
 }
+
+const PENDING_PAYMENT_TTL_MIN = 30;
+
+/**
+ * Soft TTL hint for PENDING_PAYMENT rows. Returns null for any non-pending
+ * status or when we don't have a timestamp. The BE's availability calc
+ * ignores rows past the TTL, so surfacing this to the WM makes "why didn't
+ * my second create see this?" answerable from the row itself.
+ */
+const computeTtlHint = (
+  status?: string,
+  requestedAtIso?: string | null
+): { label: string; expired: boolean } | null => {
+  if ((status ?? "").toUpperCase() !== "PENDING_PAYMENT") return null;
+  if (!requestedAtIso) return null;
+  const requested = new Date(requestedAtIso).getTime();
+  if (Number.isNaN(requested)) return null;
+  const elapsedMs = Date.now() - requested;
+  const remainingMin = PENDING_PAYMENT_TTL_MIN - Math.floor(elapsedMs / 60_000);
+  if (remainingMin <= 0) return { label: "Expired", expired: true };
+  return { label: `Expires in ${remainingMin}m`, expired: false };
+};
 
 const GREEN = "text-[#067647] bg-[#ECFDF3] ring-[#067647]/15";
 const AMBER = "text-[#B54708] bg-[#FFFAEB] ring-[#B54708]/15";
@@ -47,6 +84,7 @@ const styleFor = (raw?: string) => {
     [
       "PENDING",
       "PENDING_APPROVAL",
+      "PENDING_PAYMENT",
       "PAID_PENDING_APPROVAL",
       "AWAITING_PAYMENT",
     ].includes(s)
@@ -65,6 +103,7 @@ const dotFor = (raw?: string) => {
     [
       "PENDING",
       "PENDING_APPROVAL",
+      "PENDING_PAYMENT",
       "PAID_PENDING_APPROVAL",
       "AWAITING_PAYMENT",
     ].includes(s)
@@ -76,13 +115,24 @@ const dotFor = (raw?: string) => {
   return "bg-[#667085]";
 };
 
-const prettyStatus = (raw?: string) =>
-  raw
-    ? raw
-        .replace(/_/g, " ")
-        .toLowerCase()
-        .replace(/^\w/, (c) => c.toUpperCase())
-    : "—";
+/**
+ * Prefer a hand-tuned label for the new payment-gated states; otherwise
+ * humanise the SCREAMING_SNAKE_CASE.
+ */
+const STATUS_LABEL_OVERRIDES: Record<string, string> = {
+  PENDING_PAYMENT: "Awaiting payment",
+  PAID_PENDING_APPROVAL: "Paid · pending approval",
+};
+
+const prettyStatus = (raw?: string) => {
+  if (!raw) return "—";
+  const upper = raw.toUpperCase();
+  if (STATUS_LABEL_OVERRIDES[upper]) return STATUS_LABEL_OVERRIDES[upper];
+  return raw
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/^\w/, (c) => c.toUpperCase());
+};
 
 export const WithdrawalRequestsTable = ({
   requests,
@@ -91,6 +141,7 @@ export const WithdrawalRequestsTable = ({
   page = 1,
   onPageChange,
   onView,
+  onCancel,
 }: WithdrawalRequestsTableProps) => {
   const totalPages = meta?.totalPages ?? 1;
   const canPrev = page > 1;
@@ -111,7 +162,7 @@ export const WithdrawalRequestsTable = ({
         <table className="w-full min-w-[900px]">
           <thead className="bg-[#FAFAFB] border-b border-gray-100">
             <tr>
-              <th className="px-6 py-3 text-left">
+              <th className="px-4 py-2.5 text-left">
                 <Checkbox size="xs" />
               </th>
               {[
@@ -127,7 +178,7 @@ export const WithdrawalRequestsTable = ({
               ].map((h) => (
                 <th
                   key={h}
-                  className="px-6 py-3 text-left text-[11px] font-semibold text-[#475467] uppercase tracking-wider whitespace-nowrap"
+                  className="px-4 py-2.5 text-left text-[11px] font-semibold text-[#475467] uppercase tracking-wider whitespace-nowrap"
                 >
                   {h}
                 </th>
@@ -136,13 +187,45 @@ export const WithdrawalRequestsTable = ({
           </thead>
           <tbody className="bg-white">
             {loading ? (
+              // 10-cell skeleton row, sweep-animated and slightly staggered
+              // so the placeholder list reads as one wave instead of a
+              // flat pulse. Column widths match the live cells' rhythm.
               Array.from({ length: 6 }).map((_, idx) => (
-                <tr key={idx} className="border-b border-gray-100 last:border-0">
-                  {Array.from({ length: 10 }).map((__, c) => (
-                    <td key={c} className="px-6 py-4">
-                      <div className="h-4 w-20 rounded bg-gray-100 animate-pulse" />
-                    </td>
-                  ))}
+                <tr
+                  key={idx}
+                  className="border-b border-gray-100 last:border-0"
+                  style={{ animationDelay: `${idx * 60}ms` }}
+                >
+                  <td className="px-4 py-3">
+                    <Shimmer width={16} height={16} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="70%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="85%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="60%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="50%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="55%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width={28} height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="65%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width={64} height={18} rounded="full" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width={20} height={20} rounded="md" />
+                  </td>
                 </tr>
               ))
             ) : requests.length === 0 ? (
@@ -163,54 +246,84 @@ export const WithdrawalRequestsTable = ({
                     idx % 2 === 1 && "bg-[#FCFBFF]"
                   )}
                 >
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <Checkbox size="xs" />
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-[#101828]">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-[#101828]">
                     {request.receiptId}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-[#344054]">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-[#344054]">
                     {request.name}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467]">
                     {request.commodity}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467] tabular-nums">
                     {request.quantity}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467] tabular-nums">
                     {request.netWeight}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467] tabular-nums">
                     {request.grade}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467]">
                     {request.requestDate}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     {request.status ? (
-                      <span
-                        className={clsx(
-                          "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ring-1 ring-inset",
-                          styleFor(request.status)
-                        )}
-                      >
+                      <div className="flex flex-col items-start gap-1">
                         <span
                           className={clsx(
-                            "w-1.5 h-1.5 rounded-full",
-                            dotFor(request.status)
+                            "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ring-1 ring-inset",
+                            styleFor(request.status)
                           )}
-                        />
-                        {prettyStatus(request.status)}
-                      </span>
+                        >
+                          <span
+                            className={clsx(
+                              "w-1.5 h-1.5 rounded-full",
+                              dotFor(request.status)
+                            )}
+                          />
+                          {prettyStatus(request.status)}
+                        </span>
+                        {(() => {
+                          // TTL hint sits under the pill for PENDING_PAYMENT
+                          // rows so abandoned flows read as transient, not
+                          // "stuck forever". Expired ones bias red — they're
+                          // now ignored by availability calcs server-side.
+                          const ttl = computeTtlHint(
+                            request.status,
+                            request.requestedAtIso
+                          );
+                          if (!ttl) return null;
+                          return (
+                            <span
+                              className={clsx(
+                                "inline-flex items-center gap-1 text-[10px] font-semibold tracking-wide",
+                                ttl.expired
+                                  ? "text-[#B42318]"
+                                  : "text-[#B54708]"
+                              )}
+                            >
+                              <Timer1
+                                size={10}
+                                color="currentColor"
+                                variant="Bold"
+                              />
+                              {ttl.label}
+                            </span>
+                          );
+                        })()}
+                      </div>
                     ) : (
                       <span className="text-sm text-[#98A2B3]">—</span>
                     )}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <Menu
                       shadow="lg"
-                      width={172}
+                      width={196}
                       radius="md"
                       position="bottom-end"
                       withArrow
@@ -243,6 +356,29 @@ export const WithdrawalRequestsTable = ({
                         >
                           View details
                         </Menu.Item>
+                        {/* Cancel is only safe for PENDING_PAYMENT — the BE
+                            reject path on this state is no-ledger-work, so
+                            we don't need admin gating. Post-confirm rows go
+                            through the TA reject flow elsewhere. */}
+                        {onCancel &&
+                          (request.status ?? "").toUpperCase() ===
+                            "PENDING_PAYMENT" && (
+                            <>
+                              <Menu.Divider />
+                              <Menu.Item
+                                leftSection={
+                                  <CloseCircle
+                                    size={16}
+                                    color="currentColor"
+                                  />
+                                }
+                                onClick={() => onCancel(request.id)}
+                                className="!text-[#B42318] hover:!bg-[#FEF3F2] hover:!text-[#B42318]"
+                              >
+                                Cancel request
+                              </Menu.Item>
+                            </>
+                          )}
                       </Menu.Dropdown>
                     </Menu>
                   </td>

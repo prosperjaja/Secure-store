@@ -8,7 +8,10 @@ import {
   TickCircle,
 } from "iconsax-reactjs";
 
-import { AdminReceiptListStats } from "../../../api/types/admin-receipts";
+import {
+  AdminReceiptListStats,
+  AdminReceiptStatsResponse,
+} from "../../../api/types/admin-receipts";
 
 type Tone = {
   accent: string;
@@ -44,7 +47,18 @@ const TONES: Record<string, Tone> = {
 };
 
 type Props = {
-  stats?: AdminReceiptListStats;
+  /**
+   * Preferred — the dedicated `/admin/receipts/stats` payload. Each card
+   * binds to a single field; SPLIT internal nodes are already excluded
+   * server-side.
+   */
+  stats?: AdminReceiptStatsResponse;
+  /**
+   * Legacy fallback — the inline `stats` field on the list response, kept
+   * so the cards still render numbers if the dedicated endpoint hasn't
+   * been wired yet or is temporarily failing.
+   */
+  legacyStats?: AdminReceiptListStats;
   pendingCount?: number;
   isLoading: boolean;
 };
@@ -54,41 +68,45 @@ const formatValue = (n?: number) =>
 
 export const ReceiptOverviewCards = ({
   stats,
+  legacyStats,
   pendingCount,
   isLoading,
 }: Props) => {
-  const pendingRejectedTotal =
-    typeof stats?.pending === "number" ||
-    typeof stats?.rejected === "number" ||
+  // Prefer the dedicated stats endpoint; fall back to the legacy inline
+  // numbers so the cards never blank out during an endpoint outage.
+  const legacyPendingRejected =
+    typeof legacyStats?.pending === "number" ||
+    typeof legacyStats?.rejected === "number" ||
     typeof pendingCount === "number"
-      ? (stats?.pending ?? pendingCount ?? 0) + (stats?.rejected ?? 0)
+      ? (legacyStats?.pending ?? pendingCount ?? 0) +
+        (legacyStats?.rejected ?? 0)
       : undefined;
 
   const cards = [
     {
       title: "TOTAL RECEIPTS",
-      value: stats?.total,
+      value: stats?.totalReceipts ?? legacyStats?.total,
       caption: "all receipts in your tenant",
       icon: Receipt1,
       tone: TONES.indigo,
     },
     {
       title: "ACTIVE RECEIPTS",
-      value: stats?.active,
+      value: stats?.activeReceipts ?? legacyStats?.active,
       caption: "currently held and active",
       icon: DocumentText,
       tone: TONES.emerald,
     },
     {
       title: "APPROVED RECEIPTS",
-      value: stats?.approved,
+      value: stats?.approvedReceipts ?? legacyStats?.approved,
       caption: "approved by you or another admin",
       icon: TickCircle,
       tone: TONES.blue,
     },
     {
       title: "PENDING / REJECTED",
-      value: pendingRejectedTotal,
+      value: stats?.pendingOrRejected ?? legacyPendingRejected,
       caption: "awaiting decision or rejected",
       icon: CloseCircle,
       tone: TONES.rose,

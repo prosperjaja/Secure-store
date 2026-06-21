@@ -89,6 +89,13 @@ export interface CreateWithdrawalPayload {
   quantity: number;
   reason: string;
   plannedDate: string;
+  /** Required when the user (or target client) has 2FA on. Client-self
+   *  flow passes the client's PIN; WM on-behalf flow omits it (WM doesn't
+   *  have the PIN). */
+  pin?: string;
+  /** Required when the user (or target client) has 2FA on. Always the
+   *  freshly delivered OTP — read off the email/SMS the client received. */
+  otp?: string;
 }
 
 /**
@@ -155,6 +162,17 @@ export interface WithdrawalRecord {
 export type CreateWithdrawalResponse = WithdrawalRecord;
 export type ConfirmPaymentResponse = WithdrawalRecord;
 
+/**
+ * Confirm-payment is gated for the WM on-behalf flow (the client must
+ * approve via OTP — the WM collected payment at the desk, not the client
+ * directly). Fields are optional on the type because client-self flow
+ * doesn't carry them.
+ */
+export interface ConfirmPaymentPayload {
+  pin?: string;
+  otp?: string;
+}
+
 /** Dispatch response — includes the recomputed `finalFees` block. */
 export interface DispatchWithdrawalResponse extends WithdrawalRecord {
   finalFees?: WithdrawalFinalFees;
@@ -168,4 +186,31 @@ export type WithdrawalDetail = WithdrawalRecord;
  */
 export interface RejectWithdrawalPayload {
   reason?: string;
+}
+
+/**
+ * PATCH /withdrawals/:id
+ *
+ * Editable fields are deliberately narrow: changing `quantity` would mean
+ * releasing the held child receipt and re-holding a different one, which
+ * is a separate flow (reject + refile). `editReason` is the ActivityLog
+ * justification.
+ *
+ * State rules differ by role:
+ *  - non-admin (owning client / WM at the held warehouse): PENDING_PAYMENT only
+ *  - admin: PENDING_PAYMENT / PAID_PENDING_APPROVAL / APPROVED
+ *  - both rejected on COMPLETED / REJECTED (terminal)
+ */
+export interface EditWithdrawalPayload {
+  reason?: string;
+  plannedDate?: string;
+  editReason?: string;
+}
+
+export interface EditWithdrawalResponse {
+  id: string;
+  reference?: string;
+  status: string;
+  changedFields?: string[];
+  message?: string;
 }

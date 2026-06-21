@@ -44,6 +44,46 @@ export const useMe = () => {
       }
     }
 
+    // Security posture (transactionPinSet / twoFactorEnabled) is being rolled
+    // out on /auth/me — until it's live there, the API value comes through
+    // as `undefined` and would otherwise wipe out optimistic state we set
+    // after a successful PIN/2FA mutation. Preserve the existing values
+    // whenever the API didn't carry them. Once /me starts shipping the
+    // fields, the API wins (we only fall back when the field is missing).
+    if (user) {
+      if (query.data.transactionPinSet === undefined) {
+        incoming.transactionPinSet = user.transactionPinSet;
+        incoming.transactionPinUpdatedAt = user.transactionPinUpdatedAt;
+      }
+      if (query.data.twoFactorEnabled === undefined) {
+        incoming.twoFactorEnabled = user.twoFactorEnabled;
+        incoming.twoFactorEnabledAt = user.twoFactorEnabledAt;
+      }
+      // Same rollout pattern for profilePhotoUrl — preserve the context's
+      // value when the API omits the field entirely so an optimistic patch
+      // (after PATCH /users/me) survives the next background refetch. The
+      // API value still wins when it's present, including the explicit
+      // `null` ("photo cleared").
+      if (query.data.profilePhotoUrl === undefined) {
+        incoming.profilePhotoUrl = user.profilePhotoUrl;
+      }
+      // middleName / phoneNumber / contactEmail are part of the unified
+      // projection — same preserve-on-undefined treatment until every
+      // surface returns them.
+      if (query.data.middleName === undefined) {
+        incoming.middleName = user.middleName;
+      }
+      if (
+        query.data.phoneNumber === undefined &&
+        query.data.phone === undefined
+      ) {
+        incoming.phoneNumber = user.phoneNumber;
+      }
+      if (query.data.contactEmail === undefined) {
+        incoming.contactEmail = user.contactEmail;
+      }
+    }
+
     updateUser(incoming);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query.data]);

@@ -13,11 +13,20 @@ import { SectionHeading } from "./ui";
 interface Step2Props {
   formData: ClientRegistrationFormData;
   onFormDataChange: (data: ClientRegistrationFormData) => void;
+  /**
+   * BE-generated login alias (e.g. `firstname.lastname@securestore.com`).
+   * Surfaced as a read-only hint under the editable Email Address field
+   * so the WM understands the difference between the client's real inbox
+   * (editable) and their login username (auto-generated, immutable).
+   * Empty/undefined hides the hint entirely (create flow).
+   */
+  loginAlias?: string | null;
 }
 
 export const Step2ContactInformation = ({
   formData,
   onFormDataChange,
+  loginAlias,
 }: Step2Props) => {
   const states = useNigerianStates();
   const lgas = useLgas(formData.stateOfOrigin);
@@ -94,7 +103,9 @@ export const Step2ContactInformation = ({
           />
         </div>
 
-        {/* Email Address */}
+        {/* Email Address — the client's real inbox (BE field: contactEmail).
+            Distinct from the @securestore.com login alias the BE generates,
+            which is shown below as a read-only hint in edit mode. */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-[#344054]">
             Email Address
@@ -105,6 +116,14 @@ export const Step2ContactInformation = ({
             value={formData.email || ""}
             onChange={(e) => handleChange("email", e.target.value)}
           />
+          {loginAlias && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-[#667085]">
+              <InfoCircle size={12} color="#667085" variant="Bold" />
+              Login username:{" "}
+              <span className="font-mono text-[#475467]">{loginAlias}</span>
+              &nbsp;· auto-generated, cannot be changed
+            </span>
+          )}
         </div>
 
         {/* State of Origin — sourced from /reference/nigerian-states */}

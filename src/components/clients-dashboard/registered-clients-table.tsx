@@ -16,6 +16,7 @@ import {
 } from "@/src/api/types/wm";
 import { ManagerListMeta } from "@/src/api/types/managers";
 import { EmptyState } from "@/src/components/shared/empty-state";
+import { Shimmer } from "@/src/components/shared/shimmer";
 
 interface RegisteredClientsTableProps {
   clients: WmClient[];
@@ -102,7 +103,7 @@ export const RegisteredClientsTable = ({
               ].map((h) => (
                 <th
                   key={h}
-                  className="px-6 py-3 text-left text-[11px] font-semibold text-[#475467] uppercase tracking-wider whitespace-nowrap"
+                  className="px-4 py-2.5 text-left text-[11px] font-semibold text-[#475467] uppercase tracking-wider whitespace-nowrap"
                 >
                   {h}
                 </th>
@@ -111,13 +112,40 @@ export const RegisteredClientsTable = ({
           </thead>
           <tbody className="bg-white">
             {loading ? (
+              // Column widths roughly match the live cells' visual rhythm
+              // (id / name / type / numeric / numeric / status pill / kebab).
+              // Each row's animation is offset 60ms so the sweep ripples
+              // down the list rather than blinking in lock step.
               Array.from({ length: 6 }).map((_, idx) => (
-                <tr key={idx} className="border-b border-gray-100 last:border-0">
-                  {Array.from({ length: 8 }).map((__, c) => (
-                    <td key={c} className="px-6 py-4">
-                      <div className="h-4 w-20 rounded bg-gray-100 animate-pulse" />
-                    </td>
-                  ))}
+                <tr
+                  key={idx}
+                  className="border-b border-gray-100 last:border-0"
+                  style={{ animationDelay: `${idx * 60}ms` }}
+                >
+                  <td className="px-4 py-3">
+                    <Shimmer width="55%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="80%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="40%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="50%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="60%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width="45%" height={12} rounded="sm" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width={64} height={18} rounded="full" />
+                  </td>
+                  <td className="px-4 py-3">
+                    <Shimmer width={20} height={20} rounded="md" />
+                  </td>
                 </tr>
               ))
             ) : clients.length === 0 ? (
@@ -142,25 +170,25 @@ export const RegisteredClientsTable = ({
                       idx % 2 === 1 && "bg-[#FCFBFF]"
                     )}
                   >
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-[#101828]">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-[#101828]">
                       {wmClientCode(client)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-[#344054]">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-[#344054]">
                       {wmClientFullName(client) || "—"}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] capitalize">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467] capitalize">
                       {(client.type ?? "—").toString().toLowerCase()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467] tabular-nums">
                       {receipts}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467]">
                       {fmtDate(wmClientLastDeposit(client))}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-[#475467] tabular-nums">
                       {wmClientOutstandingFee(client)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ring-1 ring-inset ${statusStyle(
                           client.status
@@ -178,7 +206,7 @@ export const RegisteredClientsTable = ({
                           "Unknown"}
                       </span>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <Menu
                         shadow="lg"
                         width={172}

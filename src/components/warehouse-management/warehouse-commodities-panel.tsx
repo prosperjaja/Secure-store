@@ -5,11 +5,14 @@ import { Tooltip } from "@mantine/core";
 import { Add, Box1, CloseSquare } from "iconsax-reactjs";
 
 import {
-  WarehouseCommodityRef,
-  warehouseLinkedCommodities,
   AdminWarehouseDetail,
+  WarehouseCommodityRef,
+  WarehouseLinkedCommodity,
 } from "../../api/types/admin-warehouses";
-import { useUnlinkWarehouseCommodity } from "../../hooks/admin-warehouses/use-warehouse-commodities";
+import {
+  useUnlinkWarehouseCommodity,
+  useWarehouseCommodities,
+} from "../../hooks/admin-warehouses/use-warehouse-commodities";
 import { ConfirmActionModal } from "../managers/confirm-action-modal";
 import { LinkCommodityModal } from "./link-commodity-modal";
 
@@ -20,7 +23,16 @@ type Props = {
 
 export const WarehouseCommoditiesPanel = ({ warehouse, isLoading }: Props) => {
   const warehouseId = warehouse?.id ?? "";
-  const items = warehouse ? warehouseLinkedCommodities(warehouse) : [];
+
+  // Single source of truth — the dedicated single-purpose endpoint the BE
+  // owner added for this card. The detail wrapper's
+  // `warehouse.warehouseCommodities` legacy embed is no longer consulted:
+  // the BE owner called it out as awkward and inconsistent with the
+  // sibling `/:id/receipts` and `/:id/managers` patterns.
+  const commodities = useWarehouseCommodities(warehouseId || null);
+  const items: WarehouseLinkedCommodity[] = commodities.data ?? [];
+
+  const dataLoading = isLoading || commodities.isLoading;
 
   const unlink = useUnlinkWarehouseCommodity(warehouseId);
 
@@ -45,7 +57,7 @@ export const WarehouseCommoditiesPanel = ({ warehouse, isLoading }: Props) => {
           <h3 className="text-[13px] font-semibold text-[#101828] truncate">
             Commodities
           </h3>
-          {!isLoading && warehouse && (
+          {!dataLoading && (
             <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#ECFDF3] text-[#067647] ring-1 ring-inset ring-[#ABEFC6]">
               {items.length}
             </span>
@@ -65,7 +77,7 @@ export const WarehouseCommoditiesPanel = ({ warehouse, isLoading }: Props) => {
         </Tooltip>
       </div>
 
-      {isLoading || !warehouse ? (
+      {dataLoading ? (
         <div className="p-4 flex flex-col gap-3">
           {Array.from({ length: 2 }).map((_, i) => (
             <div key={i} className="flex items-center gap-2.5 animate-pulse">

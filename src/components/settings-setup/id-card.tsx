@@ -3,8 +3,9 @@
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "../ui/mantine/button";
 import { Printer, Sms, Call, ShieldTick } from "iconsax-reactjs";
-import { Avatar } from "@mantine/core";
 import { motion } from "framer-motion";
+
+import { AuthedImage } from "../shared/authed-image";
 
 interface IdCardProps {
   firstName?: string;
@@ -14,7 +15,12 @@ interface IdCardProps {
   clientId?: string;
   role?: string;
   validUntil?: string;
-  avatarUrl?: string;
+  /**
+   * Real `/files/<key>` URL produced by `POST /storage/upload`. Rendered
+   * via AuthedImage because the BE requires `Authorization: Bearer <jwt>`
+   * on `GET /files/<key>`. Falls back to initials when null.
+   */
+  avatarUrl?: string | null;
 }
 
 export const IdCard = ({
@@ -28,6 +34,9 @@ export const IdCard = ({
   avatarUrl,
 }: IdCardProps) => {
   const fullName = `${firstName} ${lastName}`.trim();
+  const initials =
+    `${firstName.charAt(0) ?? ""}${lastName.charAt(0) ?? ""}`.toUpperCase() ||
+    "•";
   const qrData = JSON.stringify({
     id: clientId,
     name: fullName,
@@ -36,6 +45,19 @@ export const IdCard = ({
   });
 
   const handlePrint = () => {
+    // Narrow the print scope to the ID card via the body-class flag
+    // observed by globals.css's `body.printing-id-card` rules. The class
+    // is removed in the matching afterprint listener — Chrome/Edge fire
+    // it reliably; Safari occasionally skips, so we also clear on a
+    // short timer as a safety net.
+    if (typeof document === "undefined") return;
+    document.body.classList.add("printing-id-card");
+    const cleanup = () => {
+      document.body.classList.remove("printing-id-card");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.setTimeout(cleanup, 5_000);
     window.print();
   };
 
@@ -58,13 +80,17 @@ export const IdCard = ({
         </Button>
       </div>
 
-      {/* ID Card */}
+      {/* ID Card — `data-print-scope="id-card"` is the hook the
+          @media print rules in globals.css narrow the printout to.
+          Browsers strip out everything else on the page when
+          body.printing-id-card is set during handlePrint. */}
       <motion.div
+        data-print-scope="id-card"
         initial={{ opacity: 0, y: 8, rotateX: -4 }}
         animate={{ opacity: 1, y: 0, rotateX: 0 }}
         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
         whileHover={{ y: -2 }}
-        className="relative overflow-hidden rounded-2xl p-5 max-w-md text-white shadow-[0_24px_60px_-20px_rgba(40,30,160,0.55)]"
+        className="relative overflow-hidden rounded-2xl p-5 max-w-md text-white shadow-[0_24px_60px_-20px_rgba(40,30,160,0.55)] print:!w-full print:!max-w-none print:!shadow-none"
         style={{
           backgroundImage:
             "radial-gradient(at 18% 18%, rgba(123,76,255,0.85) 0%, transparent 50%), radial-gradient(at 82% 82%, rgba(56,80,217,0.85) 0%, transparent 50%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
@@ -162,13 +188,25 @@ export const IdCard = ({
 
         {/* User Info */}
         <div className="relative flex items-start gap-4 mb-5">
-          <Avatar
-            src={avatarUrl}
-            alt={fullName}
-            size={72}
-            radius="50%"
-            className="border-[3px] border-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.35)]"
-          />
+          {avatarUrl ? (
+            <AuthedImage
+              src={avatarUrl}
+              alt={fullName}
+              className="w-[72px] h-[72px] rounded-full object-cover border-[3px] border-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.35)] bg-white/20"
+              fallback={
+                <span className="text-xl font-bold tracking-tight text-white">
+                  {initials}
+                </span>
+              }
+            />
+          ) : (
+            <span
+              aria-label={fullName}
+              className="inline-flex items-center justify-center w-[72px] h-[72px] rounded-full border-[3px] border-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.35)] bg-gradient-to-br from-white/25 to-white/10 backdrop-blur text-xl font-bold tracking-tight text-white"
+            >
+              {initials}
+            </span>
+          )}
           <div className="flex-1 flex flex-col gap-0.5 pt-1">
             <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/70">
               Card holder

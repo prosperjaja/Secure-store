@@ -17,3 +17,5 @@ export { managerRoutes } from "./endpoints/managers";
 export { adminReceiptRoutes } from "./endpoints/admin-receipts";
 export { adminTransactionRoutes } from "./endpoints/admin-transactions";
 export { wmRoutes } from "./endpoints/wm";
+export { securityRoutes, wmSecurityRoutes } from "./endpoints/security";
+export { storageRoutes } from "./endpoints/storage";

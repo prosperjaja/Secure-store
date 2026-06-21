@@ -15,6 +15,14 @@ import { EmptyState } from "../shared/empty-state";
 import { LoanRecord } from "../../api/types/loans";
 import { DASHBOARD_SUMMARY_KEY } from "../../hooks/dashboard/use-dashboard-summary";
 import { RECEIPT_STATS_KEY } from "../../hooks/receipts/use-receipt-stats";
+import { useAuth } from "../../contexts/auth-context";
+import { useWmClient } from "../../hooks/wm/use-wm-client";
+import {
+  TransactionAuthGate,
+  TransactionAuthValue,
+} from "../shared/transaction-auth-gate";
+import { SecurityErrorBody } from "../../api/types/security";
+import { extractSecurityError } from "../../lib/security-error";
 
 const formatMoney = (value: number) =>
   new Intl.NumberFormat("en-NG", { maximumFractionDigits: 2 }).format(value);
@@ -56,6 +64,27 @@ export const Step4ReviewConfirm = () => {
 
   const [submitting, setSubmitting] = useState(false);
   const queryClient = useQueryClient();
+
+  const isOnBehalf = Boolean(onBehalfClientId);
+  const { user } = useAuth();
+  const wmClient = useWmClient(isOnBehalf ? (onBehalfClientId ?? null) : null);
+  const targetTwoFactorEnabled = isOnBehalf
+    ? Boolean(wmClient.data?.security?.twoFactorEnabled)
+    : Boolean(user?.twoFactorEnabled);
+  const [authValue, setAuthValue] = useState<TransactionAuthValue>({
+    pin: "",
+    otp: "",
+  });
+  const [authError, setAuthError] = useState<SecurityErrorBody | null>(null);
+  const handleAuthChange = (next: TransactionAuthValue) => {
+    setAuthValue(next);
+    if (authError) setAuthError(null);
+  };
+  const gateSatisfied =
+    !targetTwoFactorEnabled ||
+    (isOnBehalf
+      ? authValue.otp.length === 6
+      : authValue.pin.length === 4 && authValue.otp.length === 6);
 
   const totals = useMemo(() => {
     return pledges.reduce(
@@ -106,6 +135,7 @@ export const Step4ReviewConfirm = () => {
   }
 
   const handleConfirm = async () => {
+    if (!gateSatisfied) return;
     setSubmitting(true);
     try {
       const records = await Promise.all(
@@ -115,6 +145,13 @@ export const Step4ReviewConfirm = () => {
             amount: Number(amount),
             financierId: financier.id,
             notes: notes.trim() || undefined,
+            // 2FA gating — same pin/otp shape as withdrawals + trades. WM
+            // flow omits PIN (the WM doesn't have the client's PIN).
+            ...(targetTwoFactorEnabled
+              ? isOnBehalf
+                ? { otp: authValue.otp }
+                : { pin: authValue.pin, otp: authValue.otp }
+              : {}),
           };
           const { data } = onBehalfClientId
             ? await wmRoutes.createClientLoan(onBehalfClientId, payload)
@@ -137,7 +174,12 @@ export const Step4ReviewConfirm = () => {
       );
       goToStep(5);
     } catch (err) {
-      notifyError(err, "Could not submit loan application");
+      const sec = extractSecurityError(err);
+      if (sec?.code) {
+        setAuthError(sec);
+      } else {
+        notifyError(err, "Could not submit loan application");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -405,6 +447,16 @@ export const Step4ReviewConfirm = () => {
         </div>
       </div>
 
+      <TransactionAuthGate
+        enabled={targetTwoFactorEnabled}
+        mode={isOnBehalf ? "wm-on-behalf" : "client-self"}
+        purpose="LOAN"
+        onBehalfClientId={onBehalfClientId}
+        value={authValue}
+        onChange={handleAuthChange}
+        serverError={authError}
+      />
+
       <div className="flex items-center justify-between">
         <Button
           variant="outline"
@@ -418,8 +470,9 @@ export const Step4ReviewConfirm = () => {
           variant="primary"
           loading={submitting}
           onClick={handleConfirm}
+          disabled={!gateSatisfied || submitting}
           classNames={{
-            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
           }}
         >
           Confirm {pledges.length === 1 ? "pledge" : "pledges"}

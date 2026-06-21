@@ -115,6 +115,28 @@ export interface WarehouseCommodityRef {
   unitOfMeasure?: string | null;
 }
 
+/**
+ * Row returned by `GET /admin/warehouses/:id/commodities` — same field
+ * names as the tenant-wide grading list (so the existing commodity
+ * row/card component can render either response with no remapping),
+ * plus two link-specific extras:
+ *
+ *  - `linkedAt`: timestamp the commodity was attached to this warehouse.
+ *    Useful for "added X days ago" copy; safe to ignore.
+ *  - `legacyStorageFeePerUnit`: the old per-link fee column. Kept for
+ *    backward-compat with rows that pre-date the StorageFeePolicy
+ *    rollout; the canonical storage fee resolves via the policy
+ *    fallback chain (warehouse → commodity → tenant default) elsewhere.
+ */
+export interface WarehouseLinkedCommodity extends WarehouseCommodityRef {
+  description?: string | null;
+  standardBagWeightKg?: number | null;
+  gradingLogic?: string | null;
+  numberOfGrades?: number | null;
+  linkedAt?: string | null;
+  legacyStorageFeePerUnit?: number | null;
+}
+
 export interface WarehouseCommodityLink {
   id?: string;
   commodityId?: string;
@@ -164,6 +186,32 @@ export interface AssignWarehouseManagersPayload {
 export interface LinkWarehouseCommodityPayload {
   commodityId: string;
 }
+
+/* ────────────── Warehouse credentials (shared login) ────────────── */
+
+/**
+ * `PATCH /admin/warehouses/:id/credentials` — sets or rotates the shared
+ * email/password the WMs use to sign into this warehouse. Password is
+ * optional; if omitted, the server generates a strong one and returns it
+ * in the response (the only time the FE ever sees the plaintext).
+ */
+export interface SetWarehouseCredentialsPayload {
+  email: string;
+  password?: string;
+}
+
+export interface WarehouseCredentialsReveal {
+  email: string;
+  initialPassword: string;
+}
+
+export interface SetWarehouseCredentialsResponse {
+  success?: boolean;
+  message?: string;
+  credentials: WarehouseCredentialsReveal;
+}
+
+export type ResetWarehousePasswordResponse = SetWarehouseCredentialsResponse;
 
 /* ────────────── Receipts (warehouse-scoped) ────────────── */
 

@@ -38,9 +38,22 @@ export interface WmClient {
   clientCode?: string | null;
   firstName?: string | null;
   lastName?: string | null;
+  /** Discrete middle name — recently added to the detail projection. */
+  middleName?: string | null;
   /** Pre-joined display name when the backend provides it. */
   name?: string | null;
+  /**
+   * Login alias (e.g. `firstname.lastname@securestore.com`). The BE
+   * generates this at create time; the user never enters it themselves
+   * and cannot change it from the edit form. Treat as read-only.
+   */
   email?: string | null;
+  /**
+   * Real mailbox the client provided at registration — where welcome /
+   * password-reset / OTP emails land. The edit form's "Email Address"
+   * field binds here, NOT to `email`.
+   */
+  contactEmail?: string | null;
   phoneNumber?: string | null;
   /** Backend detail endpoint returns the phone under `phone`. */
   phone?: string | null;
@@ -52,6 +65,12 @@ export interface WmClient {
    * objects on `GET /manager/clients/:id` and on the create response.
    */
   focusCommodities?: { id: string; name?: string | null }[] | null;
+  /**
+   * Same data as `focusCommodities` but already projected to a string
+   * array — populates the form's multi-select default in one read.
+   * Recently added to the detail projection. Prefer this when present.
+   */
+  focusCommodityIds?: string[] | null;
   /** @deprecated Legacy single-commodity field — kept for tolerance with
    *  responses that pre-date the multi-commodity migration. */
   focusCommodityId?: string | null;
@@ -70,6 +89,31 @@ export interface WmClient {
     email?: string | null;
     relationship?: string | null;
   } | null;
+
+  /* ── Detail-endpoint KYC fields ────────────────────────────────────────
+   *
+   * Present on `GET /manager/clients/:id` (the full Prisma projection) but
+   * absent from the list row. The form's edit mode reads these so the
+   * "Update client" drawer can prefill every step instead of just the
+   * fields the list happens to ship.
+   *
+   * All optional and nullable — older clients created before a given
+   * field landed will have `null`.
+   */
+  gender?: string | null;
+  dateOfBirth?: string | null;
+  nationality?: string | null;
+  stateOfOrigin?: string | null;
+  state?: string | null;
+  lga?: string | null;
+  nationalId?: string | null;
+  description?: string | null;
+  /** Real `/files/<key>` URL from `POST /storage/upload`. */
+  profilePhotoUrl?: string | null;
+  /** Real `/files/<key>` URL from `POST /storage/upload`. */
+  idDocumentUrl?: string | null;
+  /** Discriminator for org vs individual; defaults to INDIVIDUAL when null. */
+  mode?: WmClientMode | string | null;
   // Aggregates the list/detail endpoints attach
   receiptsCount?: number;
   totalReceipts?: number;
@@ -171,6 +215,18 @@ export interface WmClientActionNeeded {
 }
 
 /** GET /manager/clients/{id} — client detail + receipt stats + action items. */
+/**
+ * Client-side security posture surfaced to the WM so on-behalf transaction
+ * screens can branch on 2FA. `transactionPinSet` is informational only —
+ * the WM never enters the client's PIN; it's exposed so the UI can
+ * communicate that the client has set one and the OTP they're about to
+ * read out is the second factor.
+ */
+export interface WmClientSecurity {
+  twoFactorEnabled: boolean;
+  transactionPinSet: boolean;
+}
+
 export interface WmClientDetail extends WmClient {
   /** Primary key used by the backend detail endpoint. */
   receiptStats?: WmClientReceiptStats;
@@ -178,6 +234,8 @@ export interface WmClientDetail extends WmClient {
   receipts?: WmClientReceipt[];
   /** Outstanding work the WM owes against this client. */
   actionNeeded?: WmClientActionNeeded;
+  /** Client's 2FA / PIN state — drives the OTP gate on WM on-behalf flows. */
+  security?: WmClientSecurity;
 }
 
 export interface WmClientListParams {
@@ -203,15 +261,102 @@ export interface WmClientListResponse {
   stats?: WmClientListStats;
 }
 
+/* ── Client creation mode (INDIVIDUAL vs ORGANIZATION) ───────────────────
+ *
+ * Backend gates the corporate-onboarding fields behind `mode=ORGANIZATION`.
+ * Omitting `mode` defaults to `INDIVIDUAL`, preserving the existing flow.
+ *
+ * For ORGANIZATION clients:
+ *   - firstName / lastName at the top level are the Authorised
+ *     Representative — the User row & system login email derive from these.
+ *   - `companyName` becomes the client's display name in the UI.
+ *   - directors[] use FE-assigned `ref` keys so director-scoped documents
+ *     can reference them before the rows have ids.
+ */
+export type WmClientMode = "INDIVIDUAL" | "ORGANIZATION";
+
+export type WmOrgCompanyCategory =
+  | "PARTNERSHIP"
+  | "PLC"
+  | "LLC"
+  | "COOPERATIVE"
+  | "OTHER";
+
+export type WmOrgMaritalStatus =
+  | "SINGLE"
+  | "MARRIED"
+  | "DIVORCED"
+  | "WIDOWED"
+  | string;
+
+export type WmOrgIdType =
+  | "NIN"
+  | "INTERNATIONAL_PASSPORT"
+  | "DRIVERS_LICENSE"
+  | "VOTERS_CARD"
+  | string;
+
+export type WmOrgGender = "MALE" | "FEMALE" | string;
+
+export type WmOrgDocumentType =
+  | "CERTIFICATE_OF_INCORPORATION"
+  | "MEMORANDUM_AND_ARTICLES"
+  | "CAC_FORM_2_OR_7"
+  | "TIN_CERTIFICATE"
+  | "BOARD_RESOLUTION"
+  | "COMPANY_UTILITY_BILL"
+  | "PASSPORT_PHOTO"
+  | "MEANS_OF_ID"
+  | "UTILITY_BILL";
+
+export type WmOrgDocumentScope = "COMPANY" | "REPRESENTATIVE" | "DIRECTOR";
+
+export interface WmOrgDirectorPayload {
+  /** FE-assigned key so DIRECTOR-scoped documents can link before ids exist. */
+  ref: string;
+  firstName: string;
+  lastName: string;
+  otherNames?: string;
+  designation?: string;
+  residentialAddress?: string;
+  phoneNumber?: string;
+  email?: string;
+  mothersMaidenName?: string;
+  gender?: WmOrgGender;
+  dateOfBirth?: string;
+  nationality?: string;
+  stateOfOrigin?: string;
+  maritalStatus?: WmOrgMaritalStatus;
+  bvn?: string;
+  nin?: string;
+  idType?: WmOrgIdType;
+  idNumber?: string;
+  idIssueDate?: string;
+  idExpiryDate?: string;
+}
+
+export interface WmOrgDocumentPayload {
+  type: WmOrgDocumentType;
+  scope: WmOrgDocumentScope;
+  /** Required when scope === "DIRECTOR" — matches a director's `ref`. */
+  directorRef?: string;
+  url: string;
+}
+
 /**
  * Create payload — mirrors POST /manager/clients. Optional fields are omitted
  * by sanitize before send, so empty form inputs don't overwrite with "".
+ *
+ * Omitting `mode` defaults to INDIVIDUAL on the backend. ORGANIZATION
+ * requires the corporate block (company info + representative KYC +
+ * directors[] + documents[]).
  */
 export interface CreateWmClientPayload {
+  mode?: WmClientMode;
   firstName: string;
   lastName: string;
-  email: string;
-  phoneNumber: string;
+  email?: string;
+  phoneNumber?: string;
   gender?: string;
   dateOfBirth?: string;
   type?: WmClientType;
@@ -234,6 +379,30 @@ export interface CreateWmClientPayload {
   nokPhone?: string;
   nokEmail?: string;
   nokRelationship?: string;
+
+  /* ── ORGANIZATION-only ─────────────────────────────────────────────── */
+  rcNumber?: string;
+  companyName?: string;
+  companyCategory?: WmOrgCompanyCategory;
+  /** Required when companyCategory = OTHER (backend rejects with 400 if missing). */
+  companyCategoryOther?: string;
+  dateOfIncorporation?: string;
+  natureOfBusiness?: string;
+  sectorIndustry?: string;
+  businessAddress?: string;
+  tin?: string;
+
+  representativeDesignation?: string;
+  otherNames?: string;
+  mothersMaidenName?: string;
+  maritalStatus?: WmOrgMaritalStatus;
+  idType?: WmOrgIdType;
+  idNumber?: string;
+  idIssueDate?: string;
+  idExpiryDate?: string;
+
+  directors?: WmOrgDirectorPayload[];
+  documents?: WmOrgDocumentPayload[];
 }
 
 /** PATCH /manager/clients/{id} — no email / DOB / gender / docs (immutable). */
@@ -373,6 +542,43 @@ export interface CreateWmDepositPayload {
   /** Optional — backend computes grade from measurements; sent if known. */
   grade?: string;
   dateOfDeposit?: string;
+}
+
+/**
+ * PATCH /manager/deposits/:receiptId  (WM-side)
+ * PATCH /admin/receipts/:receiptId/deposit-edit  (TA-side, same body)
+ *
+ * Every field is optional — send only what's changing. `editReason` is the
+ * audit row's free-text justification and should accompany any non-trivial
+ * change so the ActivityLog row is searchable. State + role gate which
+ * fields the server actually accepts (see `canEditDepositField`).
+ */
+export interface EditDepositPayload {
+  quantity?: number;
+  commodityId?: string;
+  warehouseId?: string;
+  /** Manual grade override — wins over recomputed measurements. */
+  grade?: string;
+  dateOfDeposit?: string;
+  /** Keyed by grading-parameter id; re-scores when `grade` is omitted. */
+  measurements?: Record<string, number>;
+  editReason?: string;
+}
+
+/**
+ * Response shape shared by both deposit-edit endpoints. `changedFields`
+ * tells the FE which cells to repaint without refetching; a no-op edit
+ * (caller sent identical values) returns the same shape minus
+ * `changedFields` and with the "No changes to apply." message.
+ */
+export interface EditDepositResponse {
+  receiptId: string;
+  receiptNumber?: string;
+  status: string;
+  approvalStatus?: string;
+  /** Present only on a real edit — omitted on no-op responses. */
+  changedFields?: string[];
+  message?: string;
 }
 
 /** Loose — the created (PENDING_APPROVAL) receipt. */
@@ -630,7 +836,12 @@ export interface WmClientTransactionsResponse {
  * GET /manager/withdrawals/{id}   GET /manager/withdrawals/stats
  */
 
-export type WmWithdrawalTab = "all" | "pending" | "completed";
+/**
+ * FE-side tab key. "approved" is a UI-only tab that the page translates
+ * to `status=APPROVED` on the wire (the backend's `tab` param only knows
+ * the canonical three; `status` is the real filter).
+ */
+export type WmWithdrawalTab = "all" | "pending" | "approved" | "completed";
 
 export interface WmWithdrawal {
   id: string;
@@ -948,10 +1159,49 @@ export interface WmDashboard {
     capacityMt?: number;
     utilizedMt?: number;
   }[];
+  /**
+   * Time-series feed for the dashboard's movement chart.
+   *
+   * Two parallel pairs of measurements per bucket — pick whichever
+   * dimension the FE actually wants to render:
+   *
+   * 1. `deposits` / `withdrawals` — **legacy mixed-unit quantity sums**.
+   *    The BE adds raw quantities across commodities that don't share a
+   *    unit (KG + MT + BAG), which is dimensionally meaningless. Kept
+   *    only so the original chart doesn't break; new surfaces should
+   *    NOT lead with these.
+   *
+   * 2. `depositCount` / `withdrawalCount` — **transaction counts**.
+   *    Dimension-free, honestly comparable across buckets. This is what
+   *    "activity" should read off.
+   *
+   * For honest volume comparisons, use the `byCommodity[]` breakdown
+   * inside each bucket — every entry carries its own `unit` so the
+   * eye can read "Maize KG" and "Rice MT" without conflation.
+   */
   commodityMovement?: {
     month?: string;
+    /** @deprecated Mixed-unit quantity sum. See doc above. */
     deposits?: number;
+    /** @deprecated Mixed-unit quantity sum. See doc above. */
     withdrawals?: number;
+    /** Honest activity tally — count of deposit transactions in the bucket. */
+    depositCount?: number;
+    /** Honest activity tally — count of withdrawal transactions in the bucket. */
+    withdrawalCount?: number;
+    /**
+     * Per-commodity breakdown. Each entry preserves the commodity's unit,
+     * so a FE rendering one series per commodity stays unit-honest.
+     */
+    byCommodity?: {
+      commodityId?: string;
+      name?: string;
+      unit?: string;
+      deposits?: number;
+      withdrawals?: number;
+      depositCount?: number;
+      withdrawalCount?: number;
+    }[];
   }[];
   recentActivities?: {
     id?: string;
@@ -964,6 +1214,74 @@ export interface WmDashboard {
     date?: string;
   }[];
   [key: string]: unknown;
+}
+
+/* ─────────────────── Movement chart — GET /manager/dashboard/movement ────────
+ * Filterable feed for the WM commodity-movement chart. All three filter axes
+ * (period, granularity, commodityIds) are optional; defaults reproduce the
+ * legacy dashboard's `commodityMovement` series (6m × monthly × all).
+ *
+ * Bucket keys are sortable lexically — the FE does not parse them, just
+ * formats for display per granularity (e.g. "2026-05" → "May 2026",
+ * "2026-W21" → "Wk 21", "2026-Q2" → "Q2 2026").
+ */
+export type WmMovementPeriod =
+  | "7d"
+  | "30d"
+  | "90d"
+  | "6m"
+  | "1y"
+  | "ytd"
+  | "all"
+  | "custom";
+
+export type WmMovementGranularity =
+  | "day"
+  | "week"
+  | "month"
+  | "quarter"
+  | "year";
+
+export interface WmMovementParams {
+  period?: WmMovementPeriod;
+  /** ISO YYYY-MM-DD — only honoured when period=custom (or omitted). */
+  from?: string;
+  to?: string;
+  granularity?: WmMovementGranularity;
+  /** Empty / omitted = all commodities visible to the WM. */
+  commodityIds?: string[];
+}
+
+export interface WmMovementByCommodity {
+  commodityId: string;
+  name?: string | null;
+  unit?: string | null;
+  deposits: number;
+  withdrawals: number;
+}
+
+export interface WmMovementBucket {
+  /** Bucket key per granularity: YYYY-MM-DD / YYYY-Www / YYYY-MM / YYYY-Qn / YYYY. */
+  bucket: string;
+  deposits: number;
+  withdrawals: number;
+  /** Per-commodity breakdown — only includes commodities that moved in this bucket. */
+  byCommodity?: WmMovementByCommodity[];
+}
+
+export interface WmMovementMeta {
+  period: WmMovementPeriod;
+  /** Null when period=all. */
+  from?: string | null;
+  to?: string | null;
+  granularity: WmMovementGranularity;
+  /** Empty array = all (no commodity filter applied). */
+  commodityIds: string[];
+}
+
+export interface WmMovementResponse {
+  data: WmMovementBucket[];
+  meta: WmMovementMeta;
 }
 
 /* ─────────────────── On-behalf-of: lookup + creation ───────────────────

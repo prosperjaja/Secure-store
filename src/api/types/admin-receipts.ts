@@ -50,6 +50,12 @@ export interface AdminReceiptManagerRef {
   lastName?: string;
   email?: string;
   phoneNumber?: string;
+  /**
+   * Real `/files/<key>` URL from POST /storage/upload. Surfaced on every
+   * manager reference (filer, approver) by the BE projection so the FE
+   * can render avatars alongside "Filed by" / "Approved by" lines.
+   */
+  profilePhotoUrl?: string | null;
 }
 
 /**
@@ -183,6 +189,24 @@ export interface AdminReceiptListStats {
   rejected?: number;
   pending?: number;
   [key: string]: unknown;
+}
+
+/**
+ * GET /admin/receipts/stats — dedicated counts endpoint that drives the
+ * four TA-receipt-management header cards. SPLIT internal nodes are
+ * excluded from every count.
+ *
+ * `pendingOrRejected` is server-side `pendingReceipts + rejectedReceipts`,
+ * shipped as a single field so the "Pending / Rejected" card doesn't have
+ * to add them up client-side.
+ */
+export interface AdminReceiptStatsResponse {
+  totalReceipts: number;
+  activeReceipts: number;
+  approvedReceipts: number;
+  pendingReceipts: number;
+  rejectedReceipts: number;
+  pendingOrRejected: number;
 }
 
 export interface AdminReceiptListResponse {

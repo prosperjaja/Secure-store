@@ -3,7 +3,14 @@
 import { use, useMemo, useState } from "react";
 import { TextInput, Menu } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
-import { SearchNormal1, Calendar, Filter, CloseCircle } from "iconsax-reactjs";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft2,
+  SearchNormal1,
+  Calendar,
+  Filter,
+  CloseCircle,
+} from "iconsax-reactjs";
 
 import { ClientHeader } from "@/src/components/client-details/client-header";
 import { ClientOverviewCards } from "@/src/components/client-details/client-overview-cards";
@@ -105,6 +112,7 @@ export default function ClientDetailsPage({
 }
 
 function ClientDetailsPageContent({ id }: { id: string }) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<"receipts" | "transactions">(
     "receipts"
   );
@@ -193,6 +201,17 @@ function ClientDetailsPageContent({ id }: { id: string }) {
 
   return (
     <div className="flex flex-col min-w-0 p-6 gap-5 overflow-x-hidden">
+      <button
+        type="button"
+        onClick={() => router.push("/clients")}
+        className="group inline-flex items-center self-start gap-2 h-9 pl-1.5 pr-3.5 rounded-full text-xs font-semibold tracking-tight text-[#5925DC] bg-[#F4F3FF]/80 backdrop-blur ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#EEF2FF] hover:text-[#3F1C99] hover:ring-[#C7C0FF] transition-all cursor-pointer shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+      >
+        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white ring-1 ring-inset ring-[#E0DDFF] text-[#5925DC] shadow-[0_1px_2px_rgba(89,37,220,0.12)] group-hover:-translate-x-0.5 group-hover:ring-[#C7C0FF] transition-all">
+          <ArrowLeft2 size={12} color="currentColor" variant="Bold" />
+        </span>
+        Back to clients
+      </button>
+
       <ClientHeader client={client} />
 
       <ClientOverviewCards

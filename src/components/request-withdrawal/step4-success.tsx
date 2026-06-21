@@ -8,6 +8,7 @@ import { Button } from "../ui/mantine/button";
 import { formatCurrency, formatUnit } from "./fee-utils";
 import { withdrawalRoutes } from "../../api";
 import { notifyError } from "../../lib/notifications";
+import { useDrawerContext } from "../providers/drawer-provider";
 
 const Row = ({
   label,
@@ -24,16 +25,31 @@ const Row = ({
 
 export const Step4Success = () => {
   const router = useRouter();
-  const { withdrawal, calculation, prefill, selectedReceipt, form, reset } =
-    useWithdrawal();
+  const {
+    withdrawal,
+    calculation,
+    prefill,
+    selectedReceipt,
+    form,
+    reset,
+    onBehalfClientId,
+  } = useWithdrawal();
+  const isOnBehalf = Boolean(onBehalfClientId);
+  // `closeDrawer` is a no-op when the flow is rendered on the standalone
+  // /request-withdrawal route — the drawer state simply isn't open. Calling
+  // it unconditionally lets the WM flow (which is always drawer-hosted)
+  // dismiss cleanly without prop-drilling an onClose callback.
+  const { closeDrawer } = useDrawerContext();
 
   const goHome = () => {
     reset();
+    closeDrawer();
     router.push("/dashboard");
   };
 
   const goReceipts = () => {
     reset();
+    closeDrawer();
     router.push("/receipt-management");
   };
 
@@ -109,11 +125,14 @@ export const Step4Success = () => {
           className="flex flex-col gap-1.5"
         >
           <h2 className="text-2xl font-bold tracking-tight text-[#101828]">
-            Withdrawal request submitted
+            {isOnBehalf
+              ? "Payment collected"
+              : "Withdrawal request submitted"}
           </h2>
           <p className="text-sm text-[#475467] max-w-md mx-auto">
-            Your payment confirmation has been recorded and your receipt is on
-            the way.
+            {isOnBehalf
+              ? "We've logged the payment you collected at the desk. The tenant admin will review and approve the withdrawal next."
+              : "Your payment confirmation has been recorded and your receipt is on the way."}
           </p>
         </motion.div>
 
@@ -161,7 +180,7 @@ export const Step4Success = () => {
               }
             />
             <Row
-              label="Total paid"
+              label={isOnBehalf ? "Collected" : "Total paid"}
               value={
                 <span className="tabular-nums text-[#3850d9]">
                   ₦{formatCurrency(calculation?.totalFee ?? 0)}
@@ -173,7 +192,8 @@ export const Step4Success = () => {
               value={
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ECFDF3] text-[#067647] ring-1 ring-inset ring-[#067647]/15">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#12B76A]" />
-                  {withdrawal.status ?? "COMPLETED"}
+                  {withdrawal.status ??
+                    (isOnBehalf ? "PAID_PENDING_APPROVAL" : "COMPLETED")}
                 </span>
               }
             />

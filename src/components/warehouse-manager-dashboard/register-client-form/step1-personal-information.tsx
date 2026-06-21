@@ -1,14 +1,14 @@
 "use client";
 
 import { MultiSelect } from "@mantine/core";
-import { Dropzone } from "@mantine/dropzone";
-import { DocumentUpload, UserSquare } from "iconsax-reactjs";
+import { UserSquare } from "iconsax-reactjs";
 
 import { TextInput } from "../../ui/mantine/TextInput";
 import { Select } from "../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../types/client-registration";
 import { useCountries } from "../../../hooks/reference/use-countries";
 import { SectionHeading, FormDateInput } from "./ui";
+import { ClientFileField } from "./client-file-field";
 
 interface Step1Props {
   formData: ClientRegistrationFormData;
@@ -160,55 +160,23 @@ export const Step1PersonalInformation = ({
         </div>
       </div>
 
-      {/* Upload Profile Picture */}
-      <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium text-[#344054]">
-          Upload profile picture
-        </label>
-        <Dropzone
-          onDrop={(files) => handleChange("profilePicture", files[0])}
-          maxSize={5 * 1024 * 1024}
-          accept={["image/jpeg", "image/png", "application/pdf"]}
-          className="border-2 border-dashed border-[#E5E7EB] rounded-lg p-8 cursor-pointer"
-        >
-          <div className="flex flex-col items-center justify-center gap-2">
-            <div className="w-12 h-12 rounded-full bg-[#F5F3FF] flex items-center justify-center">
-              <DocumentUpload size={24} color="#4F46E5" />
-            </div>
-            <p className="text-sm text-[#667085]">
-              Click to upload or drag and drop here
-            </p>
-          </div>
-        </Dropzone>
-        <p className="text-xs text-[#667085]">
-          Accepted format: JPG, PNG, PDF (Max 5MB)
-        </p>
-      </div>
+      {/* Upload Profile Picture — image-only kind (5 MB, JPG/PNG/WebP). */}
+      <ClientFileField
+        label="Upload profile picture"
+        kind="PROFILE_PHOTO"
+        emptyHint="Click to upload or drag and drop a photo"
+        value={formData.profilePhotoUrl ?? ""}
+        onChange={(url) => handleChange("profilePhotoUrl", url)}
+      />
 
-      {/* Upload ID Document */}
-      <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium text-[#344054]">
-          Upload ID Document (Optional)
-        </label>
-        <Dropzone
-          onDrop={(files) => handleChange("idDocument", files[0])}
-          maxSize={5 * 1024 * 1024}
-          accept={["image/jpeg", "image/png", "application/pdf"]}
-          className="border-2 border-dashed border-[#E5E7EB] rounded-lg p-8 cursor-pointer"
-        >
-          <div className="flex flex-col items-center justify-center gap-2">
-            <div className="w-12 h-12 rounded-full bg-[#F5F3FF] flex items-center justify-center">
-              <DocumentUpload size={24} color="#4F46E5" />
-            </div>
-            <p className="text-sm text-[#667085]">
-              Choose file or drag and drop files
-            </p>
-          </div>
-        </Dropzone>
-        <p className="text-xs text-[#667085]">
-          Accepted format: JPG, PNG, PDF (Max 5MB)
-        </p>
-      </div>
+      {/* Upload ID Document — image or PDF (10 MB). */}
+      <ClientFileField
+        label="Upload ID Document (Optional)"
+        kind="ID_DOCUMENT"
+        emptyHint="Choose file or drag and drop the depositor's ID"
+        value={formData.idDocumentUrl ?? ""}
+        onChange={(url) => handleChange("idDocumentUrl", url)}
+      />
     </div>
   );
 };

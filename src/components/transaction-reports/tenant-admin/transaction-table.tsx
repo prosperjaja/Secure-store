@@ -63,53 +63,108 @@ const TYPE_TONES: Record<
   },
 };
 
+// Tone palette covering the full transaction + receipt state machine the
+// backend ships across DEPOSIT / WITHDRAWAL / LOAN / TRADE rows. Grouped
+// by intent so adding a new state is a one-line tweak.
+const TONE_GREEN = {
+  bg: "bg-[#ECFDF3]",
+  text: "text-[#067647]",
+  ring: "ring-[#ABEFC6]",
+  dot: "bg-[#12B76A]",
+};
+const TONE_AMBER = {
+  bg: "bg-[#FFFAEB]",
+  text: "text-[#B54708]",
+  ring: "ring-[#FEDF89]",
+  dot: "bg-[#F79009]",
+};
+const TONE_BLUE = {
+  bg: "bg-[#EFF8FF]",
+  text: "text-[#175CD3]",
+  ring: "ring-[#B2DDFF]",
+  dot: "bg-[#175CD3]",
+};
+const TONE_PURPLE = {
+  bg: "bg-[#F4F3FF]",
+  text: "text-[#5925DC]",
+  ring: "ring-[#E9D7FE]",
+  dot: "bg-[#7a4cff]",
+};
+const TONE_RED = {
+  bg: "bg-[#FEF3F2]",
+  text: "text-[#B42318]",
+  ring: "ring-[#FECDCA]",
+  dot: "bg-[#F04438]",
+};
+const TONE_GREY = {
+  bg: "bg-[#F2F4F7]",
+  text: "text-[#475467]",
+  ring: "ring-[#E4E7EC]",
+  dot: "bg-[#98A2B3]",
+};
+
 const STATUS_TONES: Record<
   string,
   { bg: string; text: string; ring: string; dot: string }
 > = {
-  PENDING: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#FEDF89]",
-    dot: "bg-[#F79009]",
-  },
-  APPROVED: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-    dot: "bg-[#12B76A]",
-  },
-  COMPLETED: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-    dot: "bg-[#12B76A]",
-  },
-  SUCCESS: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-    dot: "bg-[#12B76A]",
-  },
-  REJECTED: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#FECDCA]",
-    dot: "bg-[#F04438]",
-  },
-  FAILED: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#FECDCA]",
-    dot: "bg-[#F04438]",
-  },
-  CANCELLED: {
-    bg: "bg-[#F2F4F7]",
-    text: "text-[#475467]",
-    ring: "ring-[#E4E7EC]",
-    dot: "bg-[#98A2B3]",
-  },
+  // Healthy / completed
+  ACTIVE: TONE_GREEN,
+  APPROVED: TONE_GREEN,
+  COMPLETED: TONE_GREEN,
+  SUCCESS: TONE_GREEN,
+  PAID: TONE_GREEN,
+  DISPATCHED: TONE_GREEN,
+  REPAID: TONE_GREEN,
+  TRADED: TONE_GREEN,
+
+  // Awaiting someone's action
+  PENDING: TONE_AMBER,
+  PENDING_APPROVAL: TONE_AMBER,
+  PENDING_PAYMENT: TONE_AMBER,
+  AWAITING_PAYMENT: TONE_AMBER,
+  AWAITING_DISPATCH: TONE_AMBER,
+
+  // Client did their part, admin's turn
+  PAID_PENDING_APPROVAL: TONE_BLUE,
+
+  // Locked in flight against another transaction
+  HELD_WITHDRAWAL: TONE_BLUE,
+  HELD_LOAN: TONE_BLUE,
+  HELD_TRADE: TONE_BLUE,
+  LIENED: TONE_BLUE,
+  PLEDGED: TONE_BLUE,
+
+  // Internal / lineage states
+  SPLIT: TONE_PURPLE,
+  PARTIALLY_WITHDRAWN: TONE_PURPLE,
+
+  // Terminal — fulfilled
+  WITHDRAWN: TONE_GREY,
+  TRADED_OUT: TONE_GREY,
+  CANCELLED: TONE_GREY,
+  DEFAULTED: TONE_GREY,
+
+  // Failed / bad outcomes
+  REJECTED: TONE_RED,
+  FAILED: TONE_RED,
+  SEIZED: TONE_RED,
+  EXPIRED: TONE_RED,
 };
+
+/**
+ * Render a backend SCREAMING_SNAKE_CASE status as a human-readable label.
+ * Splits on underscores so multi-word states read correctly:
+ *   "PENDING_PAYMENT"        → "Pending payment"
+ *   "PAID_PENDING_APPROVAL"  → "Paid pending approval"
+ *   "HELD_WITHDRAWAL"        → "Held withdrawal"
+ */
+const prettyStatus = (raw: string): string =>
+  raw
+    .toLowerCase()
+    .split("_")
+    .filter(Boolean)
+    .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(" ");
 
 const formatDate = (d?: string | null) => {
   if (!d) return "—";
@@ -253,8 +308,7 @@ export const AdminTransactionTable = ({
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${statusTone.dot}`}
                           />
-                          {statusKey.charAt(0) +
-                            statusKey.slice(1).toLowerCase()}
+                          {prettyStatus(statusKey)}
                         </span>
                       ) : (
                         <span className="text-xs text-[#98A2B3]">—</span>

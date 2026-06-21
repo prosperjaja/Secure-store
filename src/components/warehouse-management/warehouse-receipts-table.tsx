@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Select, Skeleton } from "@mantine/core";
+import { Select } from "@mantine/core";
+
+import { Shimmer } from "../shared/shimmer";
 import {
   ArrowLeft,
   ArrowRight,
@@ -381,17 +383,21 @@ const Th = ({
 );
 
 const Tableskeleton = () => (
-  <div className="p-4 flex flex-col gap-3">
+  <div className="px-4 py-3 flex flex-col divide-y divide-gray-100">
     {Array.from({ length: 5 }).map((_, i) => (
-      <div key={i} className="flex items-center gap-3">
-        <Skeleton height={14} width={90} />
-        <Skeleton height={14} width={120} />
-        <Skeleton height={14} width={80} />
-        <Skeleton height={14} width={70} />
-        <Skeleton height={14} width={90} />
-        <Skeleton height={14} width={70} />
-        <Skeleton height={18} width={70} radius="xl" />
-        <Skeleton height={18} width={70} radius="xl" />
+      <div
+        key={i}
+        className="flex items-center gap-3 py-3"
+        style={{ animationDelay: `${i * 60}ms` }}
+      >
+        <Shimmer width={90} height={12} rounded="sm" />
+        <Shimmer width={120} height={12} rounded="sm" />
+        <Shimmer width={80} height={12} rounded="sm" />
+        <Shimmer width={70} height={12} rounded="sm" />
+        <Shimmer width={90} height={12} rounded="sm" />
+        <Shimmer width={70} height={12} rounded="sm" />
+        <Shimmer width={70} height={18} rounded="full" />
+        <Shimmer width={70} height={18} rounded="full" />
       </div>
     ))}
   </div>

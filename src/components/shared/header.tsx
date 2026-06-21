@@ -1,7 +1,5 @@
 "use client";
 
-import { IoMailOutline } from "react-icons/io5";
-
 import Breadcrumbs from "./bread-crumbs";
 import { HeaderMenu } from "./header-menu";
 import { RoleSwitcher } from "./role-switcher";
@@ -13,13 +11,13 @@ export const Header = () => {
       <Breadcrumbs />
       <div className="flex items-center gap-3">
         <RoleSwitcher />
-        <button
+        {/* <button
           type="button"
           aria-label="Open mailbox"
           className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#172d71] hover:bg-[#F4F3FF] hover:text-[#5925DC] transition-colors duration-150 cursor-pointer"
         >
           <IoMailOutline size={18} color="currentColor" />
-        </button>
+        </button> */}
         <NotificationBell />
         <HeaderMenu />
       </div>

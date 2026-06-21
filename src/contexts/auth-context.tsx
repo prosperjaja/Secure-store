@@ -115,14 +115,28 @@ export const normalizeUser = (u: ApiUser | User): User => {
     email: u.email,
     firstName: u.firstName ?? "",
     lastName: u.lastName ?? "",
+    middleName: u.middleName ?? null,
     role: defaultRole,
     roles: resolvedRoles,
     tenantId: u.tenantId,
     warehouseId: u.warehouseId,
     avatarUrl: u.avatarUrl,
-    phoneNumber: u.phone,
+    // Prefer the canonical `phoneNumber` from the unified projection; fall
+    // back to the legacy `phone` alias from older payloads.
+    phoneNumber: u.phoneNumber ?? u.phone ?? null,
+    contactEmail: u.contactEmail ?? null,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
+    // Security posture — surfaced on /auth/me. Drives the txn auth gate
+    // and the PIN/2FA sections of the settings page.
+    twoFactorEnabled: u.twoFactorEnabled,
+    twoFactorEnabledAt: u.twoFactorEnabledAt ?? null,
+    transactionPinSet: u.transactionPinSet,
+    transactionPinUpdatedAt: u.transactionPinUpdatedAt ?? null,
+    // Self-uploaded profile photo. Persisted via /users/me; the avatar in
+    // the settings hero + anywhere that needs the user's photo reads off
+    // this. `null` is the explicit "no photo" state from the BE.
+    profilePhotoUrl: u.profilePhotoUrl ?? null,
   };
 };
 

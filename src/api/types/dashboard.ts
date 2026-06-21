@@ -28,9 +28,20 @@ export interface DashboardSummary {
   [key: string]: unknown;
 }
 
+/**
+ * Backend `commodity-breakdown` returns the raw inventory per commodity —
+ * percentages are computed FE-side off the full set. `quantity` ships as
+ * a string ("2075") on the wire; older shapes used a number, so we accept
+ * both. Legacy `{ commodityName, percentage }` fields are kept for
+ * tolerance with any pre-migration fixture.
+ */
 export interface CommodityBreakdownItem {
-  commodityName: string;
-  percentage: number;
+  name?: string;
+  quantity?: number | string;
+  unit?: string;
+  /** Legacy / pre-migration. */
+  commodityName?: string;
+  percentage?: number;
 }
 
 export type CommodityBreakdownResponse = CommodityBreakdownItem[];

@@ -90,6 +90,13 @@ export interface ReceiptManagerRef {
   managerCode?: string | null;
   firstName?: string | null;
   lastName?: string | null;
+  /**
+   * Real `/files/<key>` URL from POST /storage/upload. Set on the
+   * underlying User row; the BE projection now surfaces it on every
+   * manager/approvedBy reference so the FE can render the same avatar
+   * pattern next to "Filed by" / "Approved by" lines.
+   */
+  profilePhotoUrl?: string | null;
 }
 
 export interface ReceiptOwnerRef {
@@ -164,6 +171,24 @@ export interface ReceiptDetail
   owner?: ReceiptOwnerRef | null;
   /** Detail endpoint ships the warehouse as an object; list rows ship a string. */
   warehouse?: string | ReceiptWarehouseRef | null;
+
+  /**
+   * Quality intake fields — `grade` is the human-confirmed value (also on
+   * ReceiptListItem); `computedGrade` is what the scorer produced from
+   * intake measurements. They're usually identical; surfacing both lets the
+   * UI render "Grade 2 (computed: Grade 2)" when they diverge for
+   * dispute-trail purposes.
+   */
+  computedGrade?: string | number | null;
+
+  /**
+   * Admin approval audit. `approvedAt` is when the warehouse formally
+   * signed off (≠ dateOfDeposit, which is when the goods arrived);
+   * `approvedBy` is the admin who admitted the receipt — what a printed
+   * receipt would historically carry as the signature line.
+   */
+  approvedAt?: string | null;
+  approvedBy?: ReceiptManagerRef | null;
 
   /** rootReceiptId + parentReceiptId + full pathToRoot for the lineage. */
   provenance?: ReceiptProvenance | null;

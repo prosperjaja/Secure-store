@@ -11,7 +11,6 @@ import { Button } from "../ui/mantine/button";
 import { useEligibleReceipts } from "../../hooks/withdrawals/use-eligible-receipts";
 import { useWithdrawalPrefill } from "../../hooks/withdrawals/use-withdrawal-prefill";
 import { useCalculateWithdrawal } from "../../hooks/withdrawals/use-calculate-withdrawal";
-import { useCreateWithdrawal } from "../../hooks/withdrawals/use-create-withdrawal";
 import { useMeInventoryWarehouses } from "../../hooks/me/use-me-inventory-warehouses";
 import { useMeInventoryCommodities } from "../../hooks/me/use-me-inventory-commodities";
 import { useWithdrawal } from "./withdrawal-context";
@@ -72,11 +71,8 @@ export const Step1SelectCommodity = () => {
     setPrefill,
     setSelectedReceipt,
     setCalculation,
-    setWithdrawal,
-    goToStep,
     next,
   } = useWithdrawal();
-  const create = useCreateWithdrawal(onBehalfClientId);
   const isClientSelf = !onBehalfClientId;
 
   // Cascading lookups — only for client-self. WM-on-behalf reuses the existing
@@ -208,7 +204,11 @@ export const Step1SelectCommodity = () => {
     if (values.quantity === "" || !values.plannedDate) return;
 
     const quantityNum = Number(values.quantity);
-    const available = prefillData?.maxQuantity;
+    // Same fallback chain as the read-only field — prefer prefill, but
+    // fall back to the EligibleReceipt row so WM-on-behalf submissions
+    // catch over-requests inline instead of hitting the calculate 400.
+    const available =
+      prefillData?.maxQuantity ?? pickedReceipt?.availableQuantity ?? null;
     if (typeof available === "number" && quantityNum > available) {
       form.setFieldError(
         "quantity",
@@ -228,21 +228,11 @@ export const Step1SelectCommodity = () => {
       plannedDate: values.plannedDate,
     });
 
-    if (onBehalfClientId) {
-      // No WM-on-behalf calculate / payment flow — the manager submits the
-      // request directly and the client settles fees separately.
-      const withdrawal = await create.mutateAsync({
-        receiptId: values.receiptId,
-        quantity: quantityNum,
-        reason: values.reason,
-        plannedDate: values.plannedDate,
-      });
-      setCalculation(null);
-      setWithdrawal(withdrawal);
-      goToStep(4);
-      return;
-    }
-
+    // Both flows now preview the fees on step 2 before committing. The WM
+    // on-behalf flow used to POST /manager/clients/:id/withdrawals right
+    // here, which left steps 2 + 3 unrenderable (the request already
+    // existed). createWithdrawalRequest is identical between flows on the
+    // backend, so deferring create to step 2 keeps the stepper coherent.
     const calculation = await calculate.mutateAsync({
       receiptId: values.receiptId,
       quantity: quantityNum,
@@ -393,11 +383,19 @@ export const Step1SelectCommodity = () => {
             readOnly
             placeholder={prefill.isFetching ? "Loading…" : "E.g 500"}
             label={`Available quantity${unitLabel ? ` (${unitLabel})` : ""}`}
-            value={
-              prefillData
-                ? `${prefillData.maxQuantity}${unitLabel ? ` ${unitLabel}` : ""}`
-                : ""
-            }
+            value={(() => {
+              // Prefer the prefill's `maxQuantity` (canonical, accounts for
+              // live PENDING_PAYMENT reservations BE-side); fall back to the
+              // EligibleReceipt's `availableQuantity` so the WM-on-behalf
+              // flow doesn't render a blank cell while the prefill is in
+              // flight or 4xx's.
+              const qty =
+                prefillData?.maxQuantity ??
+                pickedReceipt?.availableQuantity ??
+                null;
+              if (qty == null) return "";
+              return `${qty}${unitLabel ? ` ${unitLabel}` : ""}`;
+            })()}
             classNames={{
               label: "!text-sm !font-medium !text-[#344054] !mb-1.5",
               input: "!h-11 !text-sm !border-[#D0D5DD] !bg-[#F9FAFB]",

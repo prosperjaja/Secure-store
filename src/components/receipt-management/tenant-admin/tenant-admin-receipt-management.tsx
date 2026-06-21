@@ -21,6 +21,7 @@ import {
   AdminReceiptStatus,
 } from "@/src/api/types/admin-receipts";
 import { useAdminReceipts } from "@/src/hooks/admin-receipts/use-admin-receipts";
+import { useAdminReceiptStats } from "@/src/hooks/admin-receipts/use-admin-receipt-stats";
 import { usePendingApprovals } from "@/src/hooks/admin-receipts/use-pending-approvals";
 
 import { ReceiptApprovalDrawer } from "./receipt-approval-drawer";
@@ -80,10 +81,12 @@ export const TenantAdminReceiptManagement = () => {
 
   const receipts = useAdminReceipts(params);
   const pending = usePendingApprovals();
+  const overviewStats = useAdminReceiptStats();
 
   const items = receipts.data?.items ?? [];
   const meta = receipts.data?.meta;
-  const stats = receipts.data?.stats;
+  // Legacy inline counts (kept as a fallback for the overview cards).
+  const legacyStats = receipts.data?.stats;
   const pendingCount = pending.data?.length ?? 0;
 
   const hasActiveFilters =
@@ -243,9 +246,10 @@ export const TenantAdminReceiptManagement = () => {
           {/* Overview cards */}
           <motion.div variants={fadeUp} transition={{ duration: 0.45, ease }}>
             <ReceiptOverviewCards
-              stats={stats}
+              stats={overviewStats.data}
+              legacyStats={legacyStats}
               pendingCount={pendingCount}
-              isLoading={receipts.isLoading}
+              isLoading={overviewStats.isLoading && receipts.isLoading}
             />
           </motion.div>
 

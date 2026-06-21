@@ -2,16 +2,25 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { withdrawalRoutes } from "../../api";
+import { ConfirmPaymentPayload } from "../../api/types/withdrawals";
 import { notifyError } from "../../lib/notifications";
 import { DASHBOARD_SUMMARY_KEY } from "../dashboard/use-dashboard-summary";
 import { RECEIPT_STATS_KEY } from "../receipts/use-receipt-stats";
+
+interface ConfirmPaymentArgs {
+  id: string;
+  payload?: ConfirmPaymentPayload;
+}
 
 export const useConfirmWithdrawalPayment = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: string) => {
-      const { data } = await withdrawalRoutes.confirmPayment(id);
+    mutationFn: async (args: ConfirmPaymentArgs) => {
+      const { data } = await withdrawalRoutes.confirmPayment(
+        args.id,
+        args.payload
+      );
       return data.responseData;
     },
     onSuccess: () => {

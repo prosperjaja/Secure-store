@@ -34,8 +34,13 @@ const StepSwitch = () => {
 };
 
 const StepHero = () => {
-  const { currentStep } = useWithdrawal();
+  const { currentStep, onBehalfClientId } = useWithdrawal();
   const isDone = currentStep === 4;
+  const isOnBehalf = Boolean(onBehalfClientId);
+  // Both flows are 4 steps. For WM the Payment step is "collect at the
+  // desk" instead of "pay online"; the stepper layout itself is identical.
+  const totalSteps = 4;
+  const displayStep = currentStep;
 
   return (
     <motion.section
@@ -70,16 +75,24 @@ const StepHero = () => {
           </span>
           <div className="flex flex-col gap-1">
             <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2.5 py-0.5 rounded-full text-white/95">
-              {isDone ? "Submitted" : `Step ${currentStep} of 3`}
+              {isDone ? "Submitted" : `Step ${displayStep} of ${totalSteps}`}
             </span>
             <h1 className="text-xl md:text-2xl font-bold tracking-tight">
               {isDone
-                ? "Withdrawal complete"
+                ? isOnBehalf
+                  ? "Request submitted"
+                  : "Withdrawal complete"
+                : isOnBehalf
+                ? "Withdraw on behalf of client"
                 : "Withdraw your commodities"}
             </h1>
             <p className="text-xs text-white/75 max-w-md">
               {isDone
-                ? "Thanks! We've processed your payment confirmation."
+                ? isOnBehalf
+                  ? "Payment collected. The tenant admin will review and approve next."
+                  : "Thanks! We've processed your payment confirmation."
+                : isOnBehalf
+                ? "File the request and confirm payment collected at the desk."
                 : "Enter details to request a withdrawal. Fees will be calculated automatically."}
             </p>
           </div>

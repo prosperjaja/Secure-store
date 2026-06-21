@@ -1,30 +1,32 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { WithdrawalOverviewCards } from "@/src/components/withdrawal-management/overview-cards";
 import { WithdrawalRequestsTable } from "@/src/components/withdrawal-management/withdrawal-requests-table";
-import { TextInput } from "@mantine/core";
+import { Modal, TextInput } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import {
   SearchNormal1,
   Filter,
   ArrowLeft,
+  CloseCircle,
   Receive,
 } from "iconsax-reactjs";
 import { FaDownload } from "react-icons/fa6";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import clsx from "clsx";
 
 import { useWmWithdrawals } from "@/src/hooks/wm/use-wm-withdrawals";
 import { useWmWithdrawalsStats } from "@/src/hooks/wm/use-wm-withdrawals-stats";
+import { useCancelPendingWithdrawal } from "@/src/hooks/withdrawals/use-cancel-pending-withdrawal";
 import { WithdrawalDetailModal } from "@/src/components/withdrawal-management/withdrawal-detail-modal";
 import { WmWithdrawal } from "@/src/api/types/wm";
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const fadeUp = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } };
 
-type Tab = "all" | "pending" | "completed";
+type Tab = "all" | "pending" | "approved" | "completed";
 
 const fmtDate = (v?: string | null) => {
   if (!v) return "—";
@@ -56,22 +58,63 @@ const toRow = (w: WmWithdrawal) => ({
       : "—",
   grade: w.grade ?? "—",
   requestDate: fmtDate(w.requestedAt ?? w.requestDate ?? w.createdAt),
+  // Raw timestamp threaded down so the row can compute the 30-min
+  // PENDING_PAYMENT TTL hint without re-parsing the localised string.
+  requestedAtIso: w.requestedAt ?? w.requestDate ?? w.createdAt ?? null,
   status: w.status ?? undefined,
 });
 
+const TAB_VALUES: Tab[] = ["all", "pending", "approved", "completed"];
+const parseTab = (raw: string | null): Tab => {
+  if (raw && (TAB_VALUES as string[]).includes(raw)) return raw as Tab;
+  return "all";
+};
+
+/**
+ * `useSearchParams()` (used inside `WithdrawalManagementPageInner` to read the
+ * `?tab=` / `?search=` deep-link state) requires a Suspense boundary above it
+ * for Next.js's static prerender to succeed — otherwise the build fails with
+ * "useSearchParams() should be wrapped in a suspense boundary". Wrap the
+ * actual page contents in Suspense and export that as the route default.
+ */
 export default function WithdrawalManagementPage() {
+  return (
+    <Suspense fallback={null}>
+      <WithdrawalManagementPageInner />
+    </Suspense>
+  );
+}
+
+function WithdrawalManagementPageInner() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<Tab>("all");
-  const [search, setSearch] = useState("");
+  // Read deep-link state from URL — lets surfaces like the client-detail
+  // "Action needed" button drop the WM straight onto the right tab with the
+  // search pre-filled for that client.
+  const searchParams = useSearchParams();
+  const initialTab = parseTab(searchParams.get("tab"));
+  const initialSearch = searchParams.get("search") ?? "";
+
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+  const [search, setSearch] = useState(initialSearch);
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const [page, setPage] = useState(1);
   const [selectedWithdrawalId, setSelectedWithdrawalId] = useState<
     string | null
   >(null);
+  // Cancel-confirmation state. We hold the id of the row the WM clicked
+  // "Cancel request" on so the modal can preview which one is about to be
+  // killed before the hit fires.
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const cancelMutation = useCancelPendingWithdrawal();
 
   const statsQuery = useWmWithdrawalsStats();
+  // "approved" is a UI-only tab — the backend's `tab` param only knows
+  // all/pending/completed, so we translate to the real status filter.
+  // The list endpoint accepts `status` directly per WmWithdrawalListParams.
+  const isApprovedTab = activeTab === "approved";
   const { data, isLoading, isError, refetch } = useWmWithdrawals({
-    tab: activeTab,
+    tab: isApprovedTab ? undefined : activeTab,
+    status: isApprovedTab ? "APPROVED" : undefined,
     search: debouncedSearch || undefined,
     page,
     limit: 10,
@@ -84,17 +127,19 @@ export default function WithdrawalManagementPage() {
     if (!s) return undefined;
     if (tab === "all") return s.all ?? s.total;
     if (tab === "pending") return s.pending;
+    if (tab === "approved") return s.approved;
     return s.completed;
   };
 
   const TABS: { key: Tab; label: string }[] = [
     { key: "all", label: "All withdrawals" },
     { key: "pending", label: "Pending request receipt" },
+    { key: "approved", label: "Awaiting dispatch" },
     { key: "completed", label: "Completed" },
   ];
 
   return (
-    <div className="relative min-h-full w-full p-6 flex flex-col gap-6 overflow-x-hidden">
+    <div className="relative flex-1 min-h-full w-full p-6 flex flex-col gap-6 overflow-x-hidden">
       {/* Decorative backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
@@ -277,6 +322,7 @@ export default function WithdrawalManagementPage() {
               page={page}
               onPageChange={setPage}
               onView={setSelectedWithdrawalId}
+              onCancel={setCancelTargetId}
             />
           )}
         </motion.div>
@@ -286,6 +332,65 @@ export default function WithdrawalManagementPage() {
         withdrawalId={selectedWithdrawalId}
         onClose={() => setSelectedWithdrawalId(null)}
       />
+
+      {/* Cancel-confirmation — gates a destructive action behind one click
+          and explains the BE behaviour ("receipt stays untouched") so the
+          WM doesn't fear they're voiding the deposit too. */}
+      <Modal
+        opened={Boolean(cancelTargetId)}
+        onClose={() => {
+          if (cancelMutation.isPending) return;
+          setCancelTargetId(null);
+        }}
+        centered
+        size="md"
+        radius="lg"
+        withCloseButton={false}
+        overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
+        transitionProps={{ transition: "pop", duration: 220 }}
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#FEF3F2] text-[#B42318] flex-shrink-0">
+              <CloseCircle size={20} color="currentColor" variant="Bold" />
+            </span>
+            <div className="flex flex-col gap-0.5">
+              <h3 className="text-base font-bold tracking-tight text-[#101828]">
+                Cancel this withdrawal?
+              </h3>
+              <p className="text-sm text-[#475467] leading-relaxed">
+                The request will be marked rejected and removed from the
+                client&apos;s pending queue. The underlying receipt stays
+                untouched — no ledger work happens for unconfirmed payments.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCancelTargetId(null)}
+              disabled={cancelMutation.isPending}
+              className="inline-flex items-center h-10 px-4 text-sm font-semibold text-[#344054] rounded-lg border border-[#D0D5DD] bg-white hover:bg-gray-50 cursor-pointer disabled:opacity-60"
+            >
+              Keep request
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!cancelTargetId) return;
+                cancelMutation.mutate(
+                  { id: cancelTargetId },
+                  { onSuccess: () => setCancelTargetId(null) }
+                );
+              }}
+              disabled={cancelMutation.isPending}
+              className="inline-flex items-center h-10 px-4 text-sm font-semibold text-white rounded-lg bg-gradient-to-br from-[#B42318] to-[#912018] hover:opacity-95 cursor-pointer shadow-[0_6px_18px_-6px_rgba(180,35,24,0.5)] disabled:opacity-60"
+            >
+              {cancelMutation.isPending ? "Cancelling…" : "Yes, cancel"}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

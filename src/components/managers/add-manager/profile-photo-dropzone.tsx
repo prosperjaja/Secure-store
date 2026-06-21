@@ -1,28 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Dropzone, IMAGE_MIME_TYPE, FileWithPath } from "@mantine/dropzone";
+import { Dropzone, FileWithPath } from "@mantine/dropzone";
 import { CloseCircle, Gallery, GalleryAdd, Warning2 } from "iconsax-reactjs";
+
+import { useUploadFile, validateForKind } from "../../../hooks/storage/use-upload-file";
+import { STORAGE_KIND_LIMITS, StorageKind } from "../../../api/types/storage";
 
 type Props = {
   /**
-   * Current value — either a data URL (from a freshly-dropped file) or a remote
-   * URL. Empty string means no photo.
+   * Current value — a remote URL we got back from `/storage/upload` (or an
+   * older URL on a pre-migration record). Empty string means no photo.
    */
   value: string;
   onChange: (value: string) => void;
-  /** Max file size in MB. Default 5MB. */
-  maxSizeMb?: number;
   label?: string;
+  /**
+   * Defaults to PROFILE_PHOTO. Use WAREHOUSE_PHOTO when this is reused for
+   * warehouse imagery, etc. The BE's per-kind limits and the inline copy
+   * derive from this.
+   */
+  kind?: StorageKind;
+  /** WM-on-behalf — scopes the BE's path to the client, not the WM. */
+  subjectUserId?: string;
 };
-
-const readFileAsDataUrl = (file: FileWithPath): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error ?? new Error("Read failed"));
-    reader.readAsDataURL(file);
-  });
 
 const formatBytes = (bytes?: number) => {
   if (typeof bytes !== "number") return "";
@@ -34,28 +35,40 @@ const formatBytes = (bytes?: number) => {
 export const ProfilePhotoDropzone = ({
   value,
   onChange,
-  maxSizeMb = 5,
   label = "Profile photo",
+  kind = "PROFILE_PHOTO",
+  subjectUserId,
 }: Props) => {
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ name: string; size: number } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const upload = useUploadFile();
+  const busy = upload.isPending;
+  const limits = STORAGE_KIND_LIMITS[kind];
+  const maxSizeMb = Math.round(limits.maxBytes / 1024 / 1024);
 
   const hasImage = Boolean(value);
 
   const handleDrop = async (files: FileWithPath[]) => {
     const file = files[0];
     if (!file) return;
-    setBusy(true);
     setError(null);
+    const validation = validateForKind(file, kind);
+    if (validation) {
+      setError(validation);
+      return;
+    }
     try {
-      const dataUrl = await readFileAsDataUrl(file);
-      onChange(dataUrl);
-      setMeta({ name: file.name, size: file.size });
-    } catch {
-      setError("Couldn't read that image. Please try a different file.");
-    } finally {
-      setBusy(false);
+      const res = await upload.mutateAsync({ file, kind, subjectUserId });
+      onChange(res.url);
+      setMeta({ name: res.originalName ?? file.name, size: res.size });
+    } catch (e) {
+      // useUploadFile's onError already toasted for network/server errors.
+      // Surface the message inline too — it's easier to find than the toast.
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Upload failed. Please try a different file."
+      );
     }
   };
 
@@ -97,8 +110,8 @@ export const ProfilePhotoDropzone = ({
             <Dropzone
               onDrop={handleDrop}
               onReject={handleReject}
-              accept={IMAGE_MIME_TYPE}
-              maxSize={maxSizeMb * 1024 ** 2}
+              accept={limits.accept}
+              maxSize={limits.maxBytes}
               multiple={false}
               loading={busy}
               activateOnClick
@@ -125,8 +138,8 @@ export const ProfilePhotoDropzone = ({
         <Dropzone
           onDrop={handleDrop}
           onReject={handleReject}
-          accept={IMAGE_MIME_TYPE}
-          maxSize={maxSizeMb * 1024 ** 2}
+          accept={limits.accept}
+          maxSize={limits.maxBytes}
           multiple={false}
           loading={busy}
           className="!rounded-xl !border-dashed !border-[#D0D5DD] hover:!bg-[#FBFAFF] !p-5 transition-colors"

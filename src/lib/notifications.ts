@@ -1,5 +1,8 @@
+import React from "react";
 import { toast } from "sonner";
 import { AxiosError } from "axios";
+
+import { BrandedToast } from "../components/shared/branded-toast";
 
 type ApiErrorPayload = {
   status?: boolean;
@@ -93,11 +96,33 @@ export const resolveErrorMessage = (error: unknown): string => {
   return DEFAULT_ERROR_TITLE;
 };
 
+/**
+ * All three notify helpers funnel through `toast.custom(...)` so the
+ * BrandedToast component owns the entire chrome. We use
+ * React.createElement (not JSX) here because this file stays .ts to keep
+ * every existing import-without-extension working — toast.custom only
+ * needs a function returning a ReactNode.
+ */
+const showBranded = (
+  tone: "success" | "error" | "info",
+  title: string | undefined,
+  description: string | undefined
+) =>
+  toast.custom((id) =>
+    React.createElement(BrandedToast, {
+      id,
+      tone,
+      title,
+      description,
+    })
+  );
+
 export const notifyError = (error: unknown, fallback?: string) => {
   const message = resolveErrorMessage(error) || fallback || DEFAULT_ERROR_TITLE;
-  toast.error(fallback ?? DEFAULT_ERROR_TITLE, {
-    description: message,
-  });
+  // The fallback (when supplied by the caller) is the title — usually a
+  // short noun phrase ("Couldn't change password"); the resolved message
+  // becomes the description with the BE specifics.
+  showBranded("error", fallback ?? DEFAULT_ERROR_TITLE, message);
   return message;
 };
 
@@ -113,9 +138,9 @@ export const notifySuccess = (
     description = messageOrResponse.responseMessage ?? messageOrResponse.message;
   }
 
-  toast.success(title, { description });
+  showBranded("success", title, description);
 };
 
 export const notifyInfo = (message: string, title = "Heads up") => {
-  toast.message(title, { description: message });
+  showBranded("info", title, message);
 };

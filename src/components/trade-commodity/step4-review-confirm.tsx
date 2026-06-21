@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { InfoCircle } from "iconsax-reactjs";
 import { motion } from "framer-motion";
 
@@ -8,6 +9,15 @@ import { useTrade } from "./trade-context";
 import { useCreateTrade } from "../../hooks/trades/use-create-trade";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 import { EmptyState } from "../shared/empty-state";
+import { useAuth } from "../../contexts/auth-context";
+import { useWmClient } from "../../hooks/wm/use-wm-client";
+import {
+  TransactionAuthGate,
+  TransactionAuthValue,
+} from "../shared/transaction-auth-gate";
+import { SecurityErrorBody } from "../../api/types/security";
+import { extractSecurityError } from "../../lib/security-error";
+import { notifyError } from "../../lib/notifications";
 
 const Detail = ({
   label,
@@ -34,6 +44,26 @@ export const Step4ReviewConfirm = () => {
   } = useTrade();
 
   const create = useCreateTrade(onBehalfClientId);
+  const isOnBehalf = Boolean(onBehalfClientId);
+  const { user } = useAuth();
+  const wmClient = useWmClient(isOnBehalf ? (onBehalfClientId ?? null) : null);
+  const targetTwoFactorEnabled = isOnBehalf
+    ? Boolean(wmClient.data?.security?.twoFactorEnabled)
+    : Boolean(user?.twoFactorEnabled);
+  const [authValue, setAuthValue] = useState<TransactionAuthValue>({
+    pin: "",
+    otp: "",
+  });
+  const [authError, setAuthError] = useState<SecurityErrorBody | null>(null);
+  const handleAuthChange = (next: TransactionAuthValue) => {
+    setAuthValue(next);
+    if (authError) setAuthError(null);
+  };
+  const gateSatisfied =
+    !targetTwoFactorEnabled ||
+    (isOnBehalf
+      ? authValue.otp.length === 6
+      : authValue.pin.length === 4 && authValue.otp.length === 6);
 
   if (!receipt || !marketplace) {
     return (
@@ -61,9 +91,23 @@ export const Step4ReviewConfirm = () => {
   const unit = formatUnit(receipt.unit);
 
   const handleConfirm = async () => {
-    const record = await create.mutateAsync({ receiptId: receipt.id });
-    setTrade(record);
-    next();
+    if (!gateSatisfied) return;
+    try {
+      const record = await create.mutateAsync({
+        receiptId: receipt.id,
+        ...(targetTwoFactorEnabled
+          ? isOnBehalf
+            ? { otp: authValue.otp }
+            : { pin: authValue.pin, otp: authValue.otp }
+          : {}),
+      });
+      setTrade(record);
+      next();
+    } catch (err) {
+      const sec = extractSecurityError(err);
+      if (sec?.code) setAuthError(sec);
+      else notifyError(err, "Couldn't push listing");
+    }
   };
 
   return (
@@ -165,6 +209,16 @@ export const Step4ReviewConfirm = () => {
         </div>
       </div>
 
+      <TransactionAuthGate
+        enabled={targetTwoFactorEnabled}
+        mode={isOnBehalf ? "wm-on-behalf" : "client-self"}
+        purpose="TRADE"
+        onBehalfClientId={onBehalfClientId}
+        value={authValue}
+        onChange={handleAuthChange}
+        serverError={authError}
+      />
+
       <div className="flex items-center justify-between">
         <Button
           variant="default"
@@ -178,8 +232,9 @@ export const Step4ReviewConfirm = () => {
           variant="primary"
           loading={create.isPending}
           onClick={handleConfirm}
+          disabled={!gateSatisfied || create.isPending}
           classNames={{
-            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !h-11 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
+            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !h-11 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
           }}
         >
           Push to exchange

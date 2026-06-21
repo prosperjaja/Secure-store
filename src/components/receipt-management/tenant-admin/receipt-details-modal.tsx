@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Modal, Textarea } from "@mantine/core";
 import {
   CloseCircle,
+  Edit2,
   Receipt1,
   Refresh,
   TickCircle,
@@ -27,11 +28,15 @@ import {
 } from "../../../api/types/admin-receipts";
 import { useAdminReceipt } from "../../../hooks/admin-receipts/use-admin-receipt";
 import { useApproveReceipt } from "../../../hooks/admin-receipts/use-approve-receipt";
+import { useEditAdminDeposit } from "../../../hooks/admin-receipts/use-edit-admin-deposit";
 import { useRejectReceipt } from "../../../hooks/admin-receipts/use-reject-receipt";
 import { useApproveLoan } from "../../../hooks/loans/use-approve-loan";
 import { useRejectLoan } from "../../../hooks/loans/use-reject-loan";
 import { useApproveWithdrawal } from "../../../hooks/withdrawals/use-approve-withdrawal";
 import { useRejectWithdrawal } from "../../../hooks/withdrawals/use-reject-withdrawal";
+import { evaluateDepositEdit } from "../../../lib/edit-permissions";
+import { EditDepositModal } from "../../shared/edit-deposit-modal";
+import { PersonAvatar } from "../../shared/person-avatar";
 
 type Props = {
   opened: boolean;
@@ -328,6 +333,8 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
   const [notes, setNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [touched, setTouched] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const editDeposit = useEditAdminDeposit();
 
   // Reset transient state when the modal opens / target changes.
   useEffect(() => {
@@ -556,15 +563,34 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={isPending}
-              aria-label="Close"
-              className="p-1 rounded-lg hover:bg-white/15 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <CloseCircle size={22} color="#fff" variant="Bold" />
-            </button>
+            <div className="flex items-center gap-1">
+              {/* Edit affordance — visible only when the role × state matrix
+                  allows it; otherwise we don't tempt the TA with an
+                  action that would 409. */}
+              {evaluateDepositEdit({ status: r.status, role: "ADMIN" })
+                .canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  disabled={isPending}
+                  aria-label="Edit deposit"
+                  title="Edit deposit"
+                  className="inline-flex items-center gap-1.5 pl-2 pr-2.5 h-8 rounded-lg text-[11px] font-semibold text-white bg-white/10 ring-1 ring-inset ring-white/20 hover:bg-white/20 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <Edit2 size={12} color="#fff" variant="Bold" />
+                  Edit
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleClose}
+                disabled={isPending}
+                aria-label="Close"
+                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <CloseCircle size={22} color="#fff" variant="Bold" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -608,13 +634,20 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
 
           <Section title="Client">
             <Field label="Manager">
-              <span className="flex flex-col gap-0.5">
-                <span>{receiptManagerName(r)}</span>
-                {r.manager?.managerCode && (
-                  <span className="text-[10px] font-mono tracking-wider text-[#5925DC] font-semibold">
-                    {r.manager.managerCode}
-                  </span>
-                )}
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <PersonAvatar
+                  src={r.manager?.profilePhotoUrl}
+                  name={receiptManagerName(r)}
+                  size={28}
+                />
+                <span className="flex flex-col gap-0.5 min-w-0">
+                  <span className="truncate">{receiptManagerName(r)}</span>
+                  {r.manager?.managerCode && (
+                    <span className="text-[10px] font-mono tracking-wider text-[#5925DC] font-semibold">
+                      {r.manager.managerCode}
+                    </span>
+                  )}
+                </span>
               </span>
             </Field>
             <Field label="Client">{receiptClientName(r)}</Field>
@@ -1000,6 +1033,23 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
           )}
         </div>
       </div>
+
+      {/* Deposit-edit modal. Layered above the details modal so the TA can
+          drill in without losing the rest of the receipt context. */}
+      <EditDepositModal
+        opened={editOpen}
+        onClose={() => setEditOpen(false)}
+        receipt={r}
+        role="ADMIN"
+        isSubmitting={editDeposit.isPending}
+        onSubmit={(payload) => {
+          if (!r.id) return;
+          editDeposit.mutate(
+            { receiptId: r.id, payload },
+            { onSuccess: () => setEditOpen(false) }
+          );
+        }}
+      />
     </Modal>
   );
 };

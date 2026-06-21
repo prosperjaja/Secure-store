@@ -20,6 +20,8 @@ import {
   CreateWmClientPayload,
   CreateWmClientResponse,
   CreateWmDepositPayload,
+  EditDepositPayload,
+  EditDepositResponse,
   UpdateWmClientPayload,
   WmClient,
   WmClientDetail,
@@ -42,6 +44,8 @@ import {
   WmDeposit,
   WmDepositPreviewGradingPayload,
   WmDepositPreviewGradingResponse,
+  WmMovementParams,
+  WmMovementResponse,
   WmReceiptDetail,
   WmTransactionDetail,
   WmTransactionReportListResponse,
@@ -61,6 +65,25 @@ import {
 export const wmRoutes = {
   /* Dashboard — live, warehouse-scoped aggregates */
   dashboard: () => api.get<ApiResponse<WmDashboard>>("/manager/dashboard"),
+
+  /**
+   * Filterable movement series for the dashboard chart. `commodityIds` is
+   * collapsed to a single CSV query param — backend accepts both repeated
+   * and CSV; CSV avoids any ambiguity around axios's array serialization
+   * (it would otherwise emit `commodityIds[]=…` which the backend would
+   * have to special-case).
+   */
+  movement: (params?: WmMovementParams) => {
+    const { commodityIds, ...rest } = params ?? {};
+    const clean = sanitizeParams(rest);
+    if (commodityIds && commodityIds.length > 0) {
+      clean.commodityIds = commodityIds.join(",");
+    }
+    return api.get<ApiResponse<WmMovementResponse>>(
+      "/manager/dashboard/movement",
+      { params: clean }
+    );
+  },
 
   /* Clients */
   listClients: (params?: WmClientListParams) =>
@@ -111,6 +134,18 @@ export const wmRoutes = {
   /* Create a graded deposit (PENDING_APPROVAL) */
   createDeposit: (data: CreateWmDepositPayload) =>
     api.post<ApiResponse<WmDeposit>>("/manager/deposits", data),
+
+  /**
+   * Edit an in-flight deposit. WMs can only patch while the receipt is
+   * still PENDING_APPROVAL (the WM must also be assigned to the receipt's
+   * current and destination warehouse). Once TA approves, the backend
+   * routes the WM to ask their TA via the admin endpoint.
+   */
+  editDeposit: (receiptId: string, data: EditDepositPayload) =>
+    api.patch<ApiResponse<EditDepositResponse>>(
+      `/manager/deposits/${receiptId}`,
+      data
+    ),
 
   /**
    * Stateless pre-flight grading score for a candidate deposit. Same

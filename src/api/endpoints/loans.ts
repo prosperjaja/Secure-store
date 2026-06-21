@@ -4,6 +4,8 @@ import { ApiResponse } from "../types/common";
 import {
   CalculateLoanPayload,
   CreateLoanPayload,
+  EditLoanPayload,
+  EditLoanResponse,
   Financier,
   LoanCalculation,
   LoanDetail,
@@ -39,4 +41,15 @@ export const loanRoutes = {
 
   repay: (id: string, data?: RepayLoanPayload) =>
     api.post<ApiResponse<LoanRecord>>(`/loans/${id}/repay`, data ?? {}),
+
+  /**
+   * Edit a loan. State + role gating is server-side:
+   *  - PENDING: amount / financierId / notes / editReason all editable;
+   *    the server recomputes totalInterest, monthlyPayment, tenureMonths
+   *    when amount or financier change.
+   *  - APPROVED / ACTIVE (admin only): notes + editReason only.
+   *  - REPAID / DEFAULTED / REJECTED / CANCELLED: 409 (terminal).
+   */
+  edit: (id: string, data: EditLoanPayload) =>
+    api.patch<ApiResponse<EditLoanResponse>>(`/loans/${id}`, data),
 };

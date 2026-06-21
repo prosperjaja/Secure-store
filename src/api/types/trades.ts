@@ -29,6 +29,10 @@ export interface TradeListing {
  */
 export interface CreateTradePayload {
   receiptId: string;
+  /** Required when the actor has 2FA on — same pin/otp shape as loans /
+   *  withdrawals. WM on-behalf flow omits `pin`. */
+  pin?: string;
+  otp?: string;
 }
 
 export interface CreateTradeResponse {

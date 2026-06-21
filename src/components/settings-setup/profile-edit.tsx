@@ -16,6 +16,8 @@ interface ProfileEditProps {
 type FormValues = {
   firstName: string;
   lastName: string;
+  middleName: string;
+  phoneNumber: string;
 };
 
 const schema = yup.object({
@@ -29,40 +31,86 @@ const schema = yup.object({
     .trim()
     .min(2, "Last name is too short")
     .required("Last name is required"),
+  // Optional fields: empty strings are fine. The BE normalises "" → null.
+  middleName: yup.string().trim().max(80, "Too long").optional(),
+  phoneNumber: yup
+    .string()
+    .trim()
+    .max(32, "Too long")
+    // Accept E.164 or local — both pass on the BE. Reject only obviously
+    // malformed values rather than over-fitting a single format.
+    .matches(/^[+\d][\d\s()-]{4,}$/, {
+      message: "Doesn't look like a phone number",
+      excludeEmptyString: true,
+    })
+    .optional(),
 });
+
+/**
+ * "" represents "the user cleared this field". We send "" so the BE
+ * normalises to null. `null` from the upstream profile (field never set)
+ * also renders as "" in the input. Omitting the key is reserved for
+ * "field unchanged" — handled by skipping unchanged values on submit.
+ */
+const blankIfNull = (v?: string | null) => v ?? "";
 
 export const ProfileEdit = ({ onSave }: ProfileEditProps) => {
   const { data: profile } = useMyProfile();
   const update = useUpdateMyProfile();
 
+  const initial: FormValues = {
+    firstName: blankIfNull(profile?.firstName),
+    lastName: blankIfNull(profile?.lastName),
+    middleName: blankIfNull(profile?.middleName),
+    phoneNumber: blankIfNull(profile?.phoneNumber),
+  };
+
   const form = useForm<FormValues>({
-    initialValues: {
-      firstName: profile?.firstName ?? "",
-      lastName: profile?.lastName ?? "",
-    },
+    initialValues: initial,
     validate: yupResolver(schema),
   });
 
   // Hydrate the form whenever the upstream profile lands or changes.
   useEffect(() => {
     if (profile) {
-      form.setValues({
-        firstName: profile.firstName ?? "",
-        lastName: profile.lastName ?? "",
-      });
-      form.resetDirty({
-        firstName: profile.firstName ?? "",
-        lastName: profile.lastName ?? "",
-      });
+      const next: FormValues = {
+        firstName: blankIfNull(profile.firstName),
+        lastName: blankIfNull(profile.lastName),
+        middleName: blankIfNull(profile.middleName),
+        phoneNumber: blankIfNull(profile.phoneNumber),
+      };
+      form.setValues(next);
+      form.resetDirty(next);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile?.firstName, profile?.lastName]);
+  }, [
+    profile?.firstName,
+    profile?.lastName,
+    profile?.middleName,
+    profile?.phoneNumber,
+  ]);
 
   const handleSubmit = async (values: FormValues) => {
-    await update.mutateAsync({
-      firstName: values.firstName.trim(),
-      lastName: values.lastName.trim(),
-    });
+    // Only send fields the user actually changed. Skipping the rest lets
+    // the BE leave them untouched. We deliberately do NOT send `null` for
+    // empties — the BE's normalise-empty-to-null behaviour means sending
+    // "" already clears them.
+    const payload: Partial<FormValues> = {};
+    if (values.firstName.trim() !== initial.firstName)
+      payload.firstName = values.firstName.trim();
+    if (values.lastName.trim() !== initial.lastName)
+      payload.lastName = values.lastName.trim();
+    if (values.middleName.trim() !== initial.middleName)
+      payload.middleName = values.middleName.trim();
+    if (values.phoneNumber.trim() !== initial.phoneNumber)
+      payload.phoneNumber = values.phoneNumber.trim();
+
+    if (Object.keys(payload).length === 0) {
+      onSave();
+      return;
+    }
+
+    await update.mutateAsync(payload);
     onSave();
   };
 
@@ -104,6 +152,29 @@ export const ProfileEdit = ({ onSave }: ProfileEditProps) => {
           </div>
         </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-[#344054]">
+              Middle name <span className="text-[#98A2B3]">(optional)</span>
+            </span>
+            <TextInput
+              placeholder="Robert"
+              classNames={{ input: "!h-11" }}
+              {...form.getInputProps("middleName")}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-[#344054]">
+              Phone number
+            </span>
+            <TextInput
+              placeholder="+234 800 000 0000"
+              classNames={{ input: "!h-11" }}
+              {...form.getInputProps("phoneNumber")}
+            />
+          </div>
+        </div>
+
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-[#344054]">
             Email address
@@ -116,9 +187,29 @@ export const ProfileEdit = ({ onSave }: ProfileEditProps) => {
             }}
           />
           <span className="text-xs text-[#98A2B3]">
-            Contact support to change your email.
+            Contact support to change your email — it routes your security
+            codes, so the swap needs a step-up.
           </span>
         </div>
+
+        {profile?.contactEmail && (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-[#344054]">
+              Contact email
+            </span>
+            <TextInput
+              value={profile.contactEmail}
+              readOnly
+              classNames={{
+                input: "!h-11 !bg-[#F9FAFB] !text-[#667085]",
+              }}
+            />
+            <span className="text-xs text-[#98A2B3]">
+              This is where we send your OTPs and password reset links.
+              Contact support to update it.
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-end gap-3 pt-2 border-t border-dashed border-gray-200">

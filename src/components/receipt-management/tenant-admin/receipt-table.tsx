@@ -1,6 +1,9 @@
 "use client";
 
-import { Skeleton, Tooltip } from "@mantine/core";
+import { Tooltip } from "@mantine/core";
+
+import { Shimmer } from "../../shared/shimmer";
+import { PersonAvatar } from "../../shared/person-avatar";
 import {
   ArrowLeft,
   ArrowRight,
@@ -219,7 +222,16 @@ export const ReceiptTable = ({
                         {receiptWarehouseName(r)}
                       </td>
                       <td className="py-2.5 px-4 text-[13px] text-[#475467]">
-                        {receiptManagerName(r)}
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <PersonAvatar
+                            src={r.manager?.profilePhotoUrl}
+                            name={receiptManagerName(r)}
+                            size={24}
+                          />
+                          <span className="truncate">
+                            {receiptManagerName(r)}
+                          </span>
+                        </span>
                       </td>
                       <td className="py-2.5 px-4 text-[13px] text-[#475467]">
                         {formatDate(
@@ -301,18 +313,24 @@ const Th = ({
 );
 
 const TableSkeleton = () => (
-  <div className="p-4 flex flex-col gap-3">
+  // Real gradient-sweep placeholders that match the live row rhythm:
+  // narrow id/numbers, medium text, two badge pills, action chip.
+  <div className="px-4 py-3 flex flex-col divide-y divide-gray-100">
     {Array.from({ length: 6 }).map((_, i) => (
-      <div key={i} className="flex items-center gap-3">
-        <Skeleton height={14} width={90} />
-        <Skeleton height={14} width={120} />
-        <Skeleton height={14} width={80} />
-        <Skeleton height={14} width={120} />
-        <Skeleton height={14} width={90} />
-        <Skeleton height={14} width={70} />
-        <Skeleton height={18} width={70} radius="xl" />
-        <Skeleton height={18} width={70} radius="xl" />
-        <Skeleton height={24} width={48} radius="md" />
+      <div
+        key={i}
+        className="flex items-center gap-3 py-3"
+        style={{ animationDelay: `${i * 60}ms` }}
+      >
+        <Shimmer width={90} height={12} rounded="sm" />
+        <Shimmer width={140} height={12} rounded="sm" />
+        <Shimmer width={80} height={12} rounded="sm" />
+        <Shimmer width={120} height={12} rounded="sm" />
+        <Shimmer width={90} height={12} rounded="sm" />
+        <Shimmer width={70} height={12} rounded="sm" />
+        <Shimmer width={70} height={18} rounded="full" />
+        <Shimmer width={70} height={18} rounded="full" />
+        <Shimmer width={48} height={24} rounded="md" />
       </div>
     ))}
   </div>

@@ -25,7 +25,7 @@ import { resolveErrorMessage } from "../../../lib/notifications";
  *  backend expects. NaN/empty entries are dropped so the preview endpoint
  *  doesn't 400 on a partial form. */
 const toNumericMeasurements = (
-  measurements: Record<string, string>
+  measurements: Record<string, string>,
 ): Record<string, number> => {
   const out: Record<string, number> = {};
   Object.entries(measurements).forEach(([k, v]) => {
@@ -83,15 +83,13 @@ export const DepositCommodityForm = ({
 }: DepositCommodityFormProps) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [draft, setDraft] = useState<DepositDraft>(blankDraft);
-  const [gradingError, setGradingError] = useState<GradingFailure | null>(
-    null
-  );
+  const [gradingError, setGradingError] = useState<GradingFailure | null>(null);
   const [pickedClientId, setPickedClientId] = useState<string>("");
 
   // Client picker only when no fixed client was supplied.
   const pickMode = !clientId;
   const { data: clientsData, isLoading: loadingClients } = useWmClients(
-    pickMode ? { limit: 100 } : undefined
+    pickMode ? { limit: 100 } : undefined,
   );
   const clientOptions = useMemo(
     () =>
@@ -99,7 +97,7 @@ export const DepositCommodityForm = ({
         value: wmClientId(c),
         label: wmClientFullName(c) || wmClientId(c),
       })),
-    [clientsData]
+    [clientsData],
   );
   const effectiveClientId = clientId ?? pickedClientId;
   const effectiveClientName =
@@ -107,26 +105,24 @@ export const DepositCommodityForm = ({
     clientOptions.find((o) => o.value === pickedClientId)?.label ??
     "";
 
-  const { data: warehouses, isLoading: loadingWarehouses } =
-    useWmWarehouses();
+  const { data: warehouses, isLoading: loadingWarehouses } = useWmWarehouses();
   const createDeposit = useCreateWmDeposit();
 
   const selectedWarehouse = useMemo(
     () => (warehouses ?? []).find((w) => w.id === draft.warehouseId) ?? null,
-    [warehouses, draft.warehouseId]
+    [warehouses, draft.warehouseId],
   );
 
   const commodities: WmAcceptedCommodity[] = useMemo(
     () => warehouseCommodities(selectedWarehouse),
-    [selectedWarehouse]
+    [selectedWarehouse],
   );
 
   const selectedCommodity = useMemo(
     () =>
-      commodities.find(
-        (c) => (c.id ?? c.commodityId) === draft.commodityId
-      ) ?? null,
-    [commodities, draft.commodityId]
+      commodities.find((c) => (c.id ?? c.commodityId) === draft.commodityId) ??
+      null,
+    [commodities, draft.commodityId],
   );
 
   const {
@@ -141,7 +137,7 @@ export const DepositCommodityForm = ({
     if (!gradingError) return [];
     const params = grading?.parameters ?? [];
     const names = new Set(
-      gradingError.failingParamNames.map((n) => n.toLowerCase())
+      gradingError.failingParamNames.map((n) => n.toLowerCase()),
     );
     return params.filter((p) => names.has(p.name.trim().toLowerCase()));
   }, [gradingError, grading]);
@@ -156,8 +152,7 @@ export const DepositCommodityForm = ({
   }, [draft.warehouseId]);
 
   const handleContinue = () => {
-    if (pickMode && !pickedClientId)
-      return toast.error("Select a client");
+    if (pickMode && !pickedClientId) return toast.error("Select a client");
     if (!draft.warehouseId) return toast.error("Select a warehouse");
     if (!draft.commodityId) return toast.error("Select a commodity");
     const qty = parseFloat(draft.quantity);
@@ -166,9 +161,7 @@ export const DepositCommodityForm = ({
 
     const params = grading?.parameters ?? [];
     if (params.length === 0)
-      return toast.error(
-        "This commodity has no grading parameters configured"
-      );
+      return toast.error("This commodity has no grading parameters configured");
 
     for (const p of params) {
       const raw = draft.measurements[p.id];
@@ -182,7 +175,7 @@ export const DepositCommodityForm = ({
   // Numeric measurements for both the preview query and the create call.
   const numericMeasurements = useMemo(
     () => toNumericMeasurements(draft.measurements),
-    [draft.measurements]
+    [draft.measurements],
   );
 
   // Live grading preview — only fires on step 2 (the review screen) where
@@ -190,11 +183,10 @@ export const DepositCommodityForm = ({
   // path as createDeposit, so preview and submit can never disagree.
   const previewQuery = useWmDepositGradingPreview(
     currentStep === 2 ? draft.commodityId : null,
-    numericMeasurements
+    numericMeasurements,
   );
 
-  const previewBlocksSubmit =
-    previewQuery.data?.acceptable === false;
+  const previewBlocksSubmit = previewQuery.data?.acceptable === false;
 
   const handleSubmit = () => {
     setGradingError(null);
@@ -217,7 +209,7 @@ export const DepositCommodityForm = ({
             failingParamNames: parseFailingParamNames(message),
           });
         },
-      }
+      },
     );
   };
 
@@ -278,7 +270,7 @@ export const DepositCommodityForm = ({
                       "bg-gradient-to-br from-[#3850d9] to-[#7a4cff] text-white shadow-[0_8px_18px_-8px_rgba(56,80,217,0.7)]",
                     active &&
                       "bg-white text-[#5925DC] ring-2 ring-[#5925DC] shadow-[0_0_0_4px_rgba(89,37,220,0.12)]",
-                    !done && !active && "bg-[#EEF0F4] text-[#98A2B3]"
+                    !done && !active && "bg-[#EEF0F4] text-[#98A2B3]",
                   )}
                 >
                   {done ? (
@@ -299,7 +291,7 @@ export const DepositCommodityForm = ({
                   <span
                     className={clsx(
                       "text-sm font-semibold leading-tight truncate transition-colors",
-                      done || active ? "text-[#101828]" : "text-[#98A2B3]"
+                      done || active ? "text-[#101828]" : "text-[#98A2B3]",
                     )}
                   >
                     {step.title}
@@ -314,7 +306,7 @@ export const DepositCommodityForm = ({
                   <div
                     className={clsx(
                       "h-full rounded-full bg-gradient-to-r from-[#3850d9] to-[#7a4cff] transition-all duration-500",
-                      done ? "w-full" : "w-0"
+                      done ? "w-full" : "w-0",
                     )}
                   />
                 </div>
@@ -325,7 +317,7 @@ export const DepositCommodityForm = ({
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-auto px-6 py-6">
+      <div className="flex-1 overflow-auto  py-6">
         {currentStep === 1 && (
           <Step1CommodityDetails
             draft={draft}

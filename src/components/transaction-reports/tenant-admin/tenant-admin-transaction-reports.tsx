@@ -266,7 +266,12 @@ export const TenantAdminTransactionReports = () => {
             leftSection={<SearchNormal1 size={16} color="#667085" />}
             classNames={{
               root: "flex-1 min-w-[220px] max-w-md",
-              input: "!h-10 !rounded-lg border-[#D0D5DD]",
+              // The shared TextInput module zeroes Mantine's default
+              // leftSection spacing, so the icon and placeholder stack at
+              // the left edge. Reserve room for the glyph (~36px) and
+              // anchor the section there so text starts after it.
+              input: "!h-10 !rounded-lg border-[#D0D5DD] !pl-9",
+              section: "!w-9 !justify-center",
             }}
           />
 

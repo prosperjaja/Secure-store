@@ -9,10 +9,12 @@ import { motion } from "framer-motion";
 
 import { Button } from "../ui/mantine/button";
 import { ProfileEdit } from "./profile-edit";
+import { WarehouseLocationSection } from "./warehouse-location-section";
 import { ProfilePhoto } from "./profile-photo";
 import { PasswordSettings } from "./password-settings";
 import { NotificationsSettings } from "./notifications-settings";
 import { IdCard } from "./id-card";
+import { AuthedImage } from "../shared/authed-image";
 import { useAuth } from "../../contexts/auth-context";
 import { getRoleDisplayName, UserRole } from "../../types/auth";
 import { useMyProfile } from "../../hooks/users/use-my-profile";
@@ -50,6 +52,14 @@ export const SettingsSetup = () => {
   const userRole = user?.role
     ? getRoleDisplayName(user.role)
     : "Client/Depositor";
+  // Prefer the live /users/me projection over the auth context — both
+  // carry the same shape after the rollout, but the profile query is what
+  // refetches after a successful PATCH so it lands first.
+  const profilePhotoUrl =
+    profile?.profilePhotoUrl ?? user?.profilePhotoUrl ?? null;
+  const initials =
+    `${firstName.charAt(0) ?? ""}${lastName.charAt(0) ?? ""}`.toUpperCase() ||
+    "•";
 
   const isTenantAdmin = user?.role === UserRole.TENANT_ADMIN;
 
@@ -196,11 +206,27 @@ export const SettingsSetup = () => {
                         />
                       </div>
                       <div className="absolute -bottom-14 left-8 flex items-end gap-4">
-                        <Avatar
-                          size={120}
-                          radius="50%"
-                          className="border-4 border-white shadow-[0_8px_24px_-8px_rgba(16,24,40,0.25)]"
-                        />
+                        {profilePhotoUrl ? (
+                          <AuthedImage
+                            src={profilePhotoUrl}
+                            alt={`${firstName} ${lastName}`.trim() || "Profile"}
+                            className="w-[120px] h-[120px] rounded-full object-cover border-4 border-white shadow-[0_8px_24px_-8px_rgba(16,24,40,0.25)] bg-white"
+                            fallback={
+                              <span className="text-2xl font-bold text-[#5925DC]">
+                                {initials}
+                              </span>
+                            }
+                          />
+                        ) : (
+                          <Avatar
+                            size={120}
+                            radius="50%"
+                            color="indigo"
+                            className="border-4 border-white shadow-[0_8px_24px_-8px_rgba(16,24,40,0.25)]"
+                          >
+                            {initials}
+                          </Avatar>
+                        )}
                         <div className="pb-2 flex flex-col gap-0.5">
                           <span className="text-base font-bold tracking-tight text-[#101828]">
                             {firstName} {lastName}
@@ -214,54 +240,64 @@ export const SettingsSetup = () => {
                     <div className="h-16" />
 
                     <div className="p-6">
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-                          <span
-                            aria-hidden
-                            className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
-                          />
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                        {/* Left column: Details + (role-specific) warehouse
+                            context stack. The two cards share the same
+                            footprint so the right column's ID card stays
+                            aligned with the Details header. */}
+                        <div className="flex flex-col gap-6">
+                          <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
+                            />
 
-                          <div className="flex items-center justify-between border-b border-dashed border-gray-200 pb-4">
-                            <h2 className="text-base font-bold tracking-tight text-[#101828]">
-                              Details
-                            </h2>
-                            <Button
-                              variant="default"
-                              leftSection={<Edit2 size={14} color="#3850d9" />}
-                              classNames={{
-                                root: "!rounded-lg !border-[#E0DDFF] !bg-[#F4F3FF] hover:!bg-[#EEF2FF] !px-3 !py-1.5 transition-colors",
-                                label: "!text-[#3850d9] !font-semibold",
-                              }}
-                              onClick={() => setIsEditingProfile(true)}
-                            >
-                              Edit
-                            </Button>
+                            <div className="flex items-center justify-between border-b border-dashed border-gray-200 pb-4">
+                              <h2 className="text-base font-bold tracking-tight text-[#101828]">
+                                Details
+                              </h2>
+                              <Button
+                                variant="default"
+                                leftSection={<Edit2 size={14} color="#3850d9" />}
+                                classNames={{
+                                  root: "!rounded-lg !border-[#E0DDFF] !bg-[#F4F3FF] hover:!bg-[#EEF2FF] !px-3 !py-1.5 transition-colors",
+                                  label: "!text-[#3850d9] !font-semibold",
+                                }}
+                                onClick={() => setIsEditingProfile(true)}
+                              >
+                                Edit
+                              </Button>
+                            </div>
+
+                            <div className="flex flex-col gap-4">
+                              <DetailRow
+                                label="First name"
+                                value={firstName}
+                                loading={profileLoading}
+                              />
+                              <DetailRow
+                                label="Last name"
+                                value={lastName}
+                                loading={profileLoading}
+                              />
+                              <DetailRow
+                                label="Email address"
+                                value={email}
+                                loading={profileLoading}
+                              />
+                              <DetailRow label="Role" value={userRole} />
+                              <DetailRow
+                                label="User ID"
+                                value={userId}
+                                loading={profileLoading}
+                                mono
+                              />
+                            </div>
                           </div>
 
-                          <div className="flex flex-col gap-4">
-                            <DetailRow
-                              label="First name"
-                              value={firstName}
-                              loading={profileLoading}
-                            />
-                            <DetailRow
-                              label="Last name"
-                              value={lastName}
-                              loading={profileLoading}
-                            />
-                            <DetailRow
-                              label="Email address"
-                              value={email}
-                              loading={profileLoading}
-                            />
-                            <DetailRow label="Role" value={userRole} />
-                            <DetailRow
-                              label="User ID"
-                              value={userId}
-                              loading={profileLoading}
-                              mono
-                            />
-                          </div>
+                          {/* Renders only for WM and CLIENT roles —
+                              returns null for everyone else. */}
+                          <WarehouseLocationSection />
                         </div>
 
                         <div>
@@ -273,6 +309,7 @@ export const SettingsSetup = () => {
                             clientId={userId}
                             role={userRole}
                             validUntil="31 Dec 2026"
+                            avatarUrl={profilePhotoUrl}
                           />
                         </div>
                       </div>

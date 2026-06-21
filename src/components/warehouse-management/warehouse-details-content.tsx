@@ -9,6 +9,7 @@ import { useAdminWarehouse } from "../../hooks/admin-warehouses/use-admin-wareho
 
 import { AddWarehouseForm } from "./add-warehouse/add-warehouse-form";
 import { WarehouseCommoditiesPanel } from "./warehouse-commodities-panel";
+import { WarehouseCredentialsPanel } from "./warehouse-credentials-panel";
 import { WarehouseDetailsHeader } from "./warehouse-details-header";
 import { WarehouseManagersPanel } from "./warehouse-managers-panel";
 import { WarehousePortfolioCards } from "./warehouse-portfolio-cards";
@@ -134,6 +135,10 @@ export function WarehouseDetailsPageContent({ id }: Props) {
               summary={warehouse.data?.summary}
               isLoading={warehouse.isLoading}
             />
+          </motion.div>
+
+          <motion.div variants={fadeUp} transition={{ duration: 0.45, ease }}>
+            <WarehouseCredentialsPanel warehouse={warehouse.data} />
           </motion.div>
 
           {/* Two-column layout — sidebar with managers + commodities, main with receipts */}
