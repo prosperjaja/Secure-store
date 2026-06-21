@@ -21,6 +21,7 @@ import {
   managerAssignedWarehouses,
   managerFullName,
 } from "../../api/types/managers";
+import { AuthedImage } from "../shared/authed-image";
 
 type Props = {
   manager?: Manager;
@@ -107,7 +108,18 @@ export const ManagerDetailsHeader = ({
 
   const tone = STATUS_TONES[manager.status] ?? STATUS_TONES.INACTIVE;
   const name = managerFullName(manager) || "—";
-  const initial = (name?.[0] ?? "M").toUpperCase();
+  /*
+   * Two-letter initials: first + last name. Falls back to the first
+   * letter alone for single-token names (rare here since the BE requires
+   * both) and to "MGR" if the projection somehow returns an empty name.
+   */
+  const initials = (() => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0 || parts[0] === "—") return "MGR";
+    const first = parts[0]?.[0] ?? "";
+    const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? "" : "";
+    return (first + last).toUpperCase() || "MGR";
+  })();
   const assignedWarehouses = managerAssignedWarehouses(manager);
   const warehouseSummary =
     assignedWarehouses.length === 0
@@ -140,18 +152,24 @@ export const ManagerDetailsHeader = ({
       <div className="relative p-6 flex items-start justify-between gap-4 flex-wrap">
         {/* Identity */}
         <div className="flex items-start gap-4">
-          {manager.profilePhotoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+          {/*
+            Storage URLs require a JWT — using a bare <img src=...> hits a
+            401 and renders broken (which is exactly what the screenshot
+            showed). AuthedImage fetches with the token, blob-ifies, and on
+            any failure renders the frosted-glass initials chip instead. No
+            avatar can break: even if the upload was never completed,
+            `src` is null and the fallback wins immediately with no fetch.
+          */}
+          <span className="relative inline-flex items-center justify-center w-16 h-16 rounded-2xl ring-2 ring-white/30 backdrop-blur shadow-[0_4px_14px_-4px_rgba(0,0,0,0.45)] overflow-hidden bg-gradient-to-br from-white/30 to-white/15">
+            <AuthedImage
               src={manager.profilePhotoUrl}
               alt={name}
-              className="w-16 h-16 rounded-2xl object-cover ring-2 ring-white/30 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.45)]"
+              className="w-full h-full object-cover text-white font-bold text-2xl bg-gradient-to-br from-white/30 to-white/15"
+              fallback={
+                <span className="text-white font-bold text-2xl">{initials}</span>
+              }
             />
-          ) : (
-            <span className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-white/30 to-white/15 text-white font-bold text-2xl ring-2 ring-white/30 backdrop-blur shadow-[0_4px_14px_-4px_rgba(0,0,0,0.45)]">
-              {initial}
-            </span>
-          )}
+          </span>
 
           <div className="flex flex-col gap-2 min-w-0">
             <div className="flex items-center gap-3 flex-wrap">

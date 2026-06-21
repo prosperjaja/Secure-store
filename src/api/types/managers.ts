@@ -92,6 +92,19 @@ export interface Manager {
   profilePhotoUrl?: string | null;
   // Identity / counts
   managerCode?: string | null;
+  /**
+   * Live counts scoped to the warehouses this manager currently oversees.
+   * Added by the BE owner to feed the portfolio KPI cards without the
+   * client recomputing from `clients`/`assignments`. Both fields are
+   * derived live (no cache), so they stay coherent with the WM dashboard
+   * and warehouse-detail counts.
+   */
+  stats?: {
+    totalClients?: number;
+    activeClients?: number;
+    assignedWarehouses?: number;
+  };
+  /** Legacy root-level counts — retained for tolerance with older projections. */
   totalClients?: number;
   activeClients?: number;
   capacityUtilizedMt?: number;
@@ -186,14 +199,41 @@ export interface AssignWarehousesPayload {
 export interface ManagerClient {
   id: string;
   clientId?: string;
+  /** Human-readable client code, e.g. CLT-2026-0001. */
+  clientCode?: string;
   name?: string;
   firstName?: string;
   lastName?: string;
+  email?: string | null;
   type?: string;
+  /**
+   * Canonical receipt count — scoped to the calling manager's warehouses
+   * by the BE projection. The legacy `receiptsCount` / `totalReceipts`
+   * names are kept below for tolerance with older deploys.
+   */
+  receiptCount?: number;
   receiptsCount?: number;
+  totalReceipts?: number;
+  receipts?: number;
+  /**
+   * Canonical total quantity in metric tons (same scope as receiptCount).
+   * Legacy aliases retained so the cell populates regardless of shape.
+   */
+  totalQuantityMt?: number;
   totalWeightMt?: number;
-  lastDepositAt?: string;
-  outstandingFee?: number;
+  weightMt?: number;
+  totalWeight?: number;
+  weight?: number;
+  /** Canonical timestamp; alternatives kept for tolerance. */
+  lastDepositAt?: string | null;
+  lastDeposit?: string | null;
+  /**
+   * Canonical fee total. BE owner ships `null` for now (column not yet
+   * computed) — the cell shows "—" via the formatter.
+   */
+  outstandingFee?: number | null;
+  fees?: number | null;
+  outstanding?: number | null;
   status?: "ACTIVE" | "INACTIVE" | "SUSPENDED" | string;
   [key: string]: unknown;
 }

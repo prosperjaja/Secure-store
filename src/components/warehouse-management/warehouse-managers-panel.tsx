@@ -51,9 +51,9 @@ export const WarehouseManagersPanel = ({ warehouseId }: Props) => {
             type="button"
             onClick={() => setIsAssignOpen(true)}
             aria-label="Assign managers"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] hover:bg-[#EAE7FF] ring-1 ring-inset ring-[#E0DDFF] rounded-md cursor-pointer transition-colors flex-shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-gradient-to-br from-[#7A4CFF] via-[#5D3DEB] to-[#3850D9] rounded-lg shadow-[0_2px_6px_-1px_rgba(88,53,217,0.4)] ring-1 ring-inset ring-white/15 hover:shadow-[0_4px_12px_-2px_rgba(88,53,217,0.55)] hover:-translate-y-[1px] active:translate-y-0 cursor-pointer transition-all duration-150 flex-shrink-0"
           >
-            <Add size={12} color="#5925DC" />
+            <Add size={13} color="#fff" />
             Assign
           </button>
         </Tooltip>
@@ -93,7 +93,7 @@ export const WarehouseManagersPanel = ({ warehouseId }: Props) => {
           <button
             type="button"
             onClick={() => setIsAssignOpen(true)}
-            className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg cursor-pointer transition-colors"
+            className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-br from-[#7A4CFF] via-[#5D3DEB] to-[#3850D9] rounded-lg shadow-[0_4px_10px_-2px_rgba(88,53,217,0.45)] ring-1 ring-inset ring-white/15 hover:shadow-[0_6px_16px_-3px_rgba(88,53,217,0.6)] hover:-translate-y-[1px] active:translate-y-0 cursor-pointer transition-all duration-150"
           >
             <Add size={14} color="#fff" />
             Assign managers

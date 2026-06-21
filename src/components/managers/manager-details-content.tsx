@@ -170,13 +170,26 @@ export function ManagerDetailsPageContent({ id }: Props) {
           />
         )}
 
+        {/*
+          BE owner now ships `stats: { totalClients, activeClients,
+          assignedWarehouses }` scoped to this manager's warehouses, derived
+          live. Prefer those over the legacy root-level fields. The
+          `assignedWarehouses` count falls back to the relationship array
+          length, which was the original source before the BE added the
+          stats block.
+        */}
         <ManagerPortfolioCards
-          totalClients={manager.data?.totalClients}
-          activeClients={manager.data?.activeClients}
+          totalClients={
+            manager.data?.stats?.totalClients ?? manager.data?.totalClients
+          }
+          activeClients={
+            manager.data?.stats?.activeClients ?? manager.data?.activeClients
+          }
           assignedWarehouses={
-            manager.data
+            manager.data?.stats?.assignedWarehouses ??
+            (manager.data
               ? managerAssignedWarehouses(manager.data).length
-              : undefined
+              : undefined)
           }
           isLoading={manager.isLoading}
         />
@@ -185,7 +198,15 @@ export function ManagerDetailsPageContent({ id }: Props) {
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(340px,360px)_1fr] gap-6">
           <ManagerWarehousesPanel managerId={id} />
 
-          <div className="flex flex-col gap-3">
+          {/*
+            `min-w-0` is load-bearing: CSS grid tracks default to a min size
+            of `auto` (the min-content of their contents). The clients table
+            sets `min-w-[900px]`, so without `min-w-0` here the grid track
+            refuses to shrink and the page overflows horizontally. With it,
+            the track can collapse below the table's natural width and the
+            table's own `overflow-x-auto` wrapper takes over.
+          */}
+          <div className="flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[#101828]">
                 Registered clients

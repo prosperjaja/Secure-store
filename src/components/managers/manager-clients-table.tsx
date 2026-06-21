@@ -67,6 +67,26 @@ const formatDate = (d?: string) => {
 const formatNumber = (n?: number) =>
   typeof n === "number" ? n.toLocaleString() : "—";
 
+/**
+ * Pick the first defined numeric value across a list of candidates. The
+ * BE projection on this endpoint has drifted across deploys — the
+ * current contract ships `receiptCount` / `totalQuantityMt`, but older
+ * tenants may still send `receiptsCount` / `totalWeightMt`. `null` is
+ * treated the same as `undefined` (the BE returns `outstandingFee: null`
+ * while that column is unimplemented).
+ */
+const pickNumber = (
+  ...candidates: (number | null | undefined)[]
+): number | undefined =>
+  candidates.find((v): v is number => typeof v === "number");
+
+const pickString = (
+  ...candidates: (string | null | undefined)[]
+): string | undefined =>
+  candidates.find(
+    (v): v is string => typeof v === "string" && v.length > 0
+  );
+
 export const ManagerClientsTable = ({
   clients,
   meta,
@@ -148,7 +168,7 @@ export const ManagerClientsTable = ({
                       className="border-b last:border-b-0 border-[#E5E7EB] hover:bg-[#FBFAFF]/50 transition-colors"
                     >
                       <td className="py-3 px-4 text-sm font-medium text-[#101828] font-mono">
-                        {c.clientId ?? "—"}
+                        {pickString(c.clientCode, c.clientId) ?? "—"}
                       </td>
                       <td className="py-3 px-4 text-sm text-[#101828]">
                         {fullName(c)}
@@ -157,16 +177,33 @@ export const ManagerClientsTable = ({
                         {c.type ?? "—"}
                       </td>
                       <td className="py-3 px-4 text-sm text-[#475467] text-right tabular-nums">
-                        {formatNumber(c.receiptsCount)}
+                        {formatNumber(
+                          pickNumber(
+                            c.receiptCount,
+                            c.receiptsCount,
+                            c.totalReceipts,
+                            c.receipts
+                          )
+                        )}
                       </td>
                       <td className="py-3 px-4 text-sm text-[#475467] text-right tabular-nums">
-                        {formatNumber(c.totalWeightMt)}
+                        {formatNumber(
+                          pickNumber(
+                            c.totalQuantityMt,
+                            c.totalWeightMt,
+                            c.weightMt,
+                            c.totalWeight,
+                            c.weight
+                          )
+                        )}
                       </td>
                       <td className="py-3 px-4 text-sm text-[#475467]">
-                        {formatDate(c.lastDepositAt)}
+                        {formatDate(pickString(c.lastDepositAt, c.lastDeposit))}
                       </td>
                       <td className="py-3 px-4 text-sm text-[#475467] text-right tabular-nums">
-                        {formatNumber(c.outstandingFee)}
+                        {formatNumber(
+                          pickNumber(c.outstandingFee, c.fees, c.outstanding)
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span

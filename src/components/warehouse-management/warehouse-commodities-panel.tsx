@@ -69,9 +69,9 @@ export const WarehouseCommoditiesPanel = ({ warehouse, isLoading }: Props) => {
             onClick={() => setIsLinkOpen(true)}
             disabled={!warehouseId}
             aria-label="Link commodity"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#067647] bg-[#ECFDF3] hover:bg-[#D1FADF] ring-1 ring-inset ring-[#ABEFC6] rounded-md cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors flex-shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-gradient-to-br from-[#10B981] via-[#0B9D6F] to-[#067647] rounded-lg shadow-[0_2px_6px_-1px_rgba(6,118,71,0.4)] ring-1 ring-inset ring-white/15 hover:shadow-[0_4px_12px_-2px_rgba(6,118,71,0.55)] hover:-translate-y-[1px] active:translate-y-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none disabled:translate-y-0 transition-all duration-150 flex-shrink-0"
           >
-            <Add size={12} color="#067647" />
+            <Add size={13} color="#fff" />
             Link
           </button>
         </Tooltip>
@@ -103,7 +103,7 @@ export const WarehouseCommoditiesPanel = ({ warehouse, isLoading }: Props) => {
           <button
             type="button"
             onClick={() => setIsLinkOpen(true)}
-            className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#067647] hover:bg-[#056B3F] rounded-lg cursor-pointer transition-colors"
+            className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-br from-[#10B981] via-[#0B9D6F] to-[#067647] rounded-lg shadow-[0_4px_10px_-2px_rgba(6,118,71,0.45)] ring-1 ring-inset ring-white/15 hover:shadow-[0_6px_16px_-3px_rgba(6,118,71,0.6)] hover:-translate-y-[1px] active:translate-y-0 cursor-pointer transition-all duration-150"
           >
             <Add size={14} color="#fff" />
             Link commodity
