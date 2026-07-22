@@ -18,6 +18,9 @@ export type StorageKind =
   | "ID_DOCUMENT"
   | "CLIENT_DOCUMENT"
   | "WAREHOUSE_PHOTO"
+  | "LICENSE_DOC"
+  | "AGREEMENT_DOC"
+  | "COURT_ORDER"
   | "OTHER";
 
 export interface StorageKindLimits {
@@ -53,6 +56,21 @@ export const STORAGE_KIND_LIMITS: Record<StorageKind, StorageKindLimits> = {
     maxBytes: 8 * MB,
     accept: IMG,
     hint: "JPG, PNG or WebP · up to 8 MB",
+  },
+  LICENSE_DOC: {
+    maxBytes: 15 * MB,
+    accept: IMG_OR_PDF,
+    hint: "JPG, PNG, WebP or PDF · up to 15 MB",
+  },
+  AGREEMENT_DOC: {
+    maxBytes: 15 * MB,
+    accept: IMG_OR_PDF,
+    hint: "JPG, PNG, WebP or PDF · up to 15 MB",
+  },
+  COURT_ORDER: {
+    maxBytes: 25 * MB,
+    accept: IMG_OR_PDF,
+    hint: "JPG, PNG, WebP or PDF · up to 25 MB",
   },
   OTHER: {
     maxBytes: 10 * MB,

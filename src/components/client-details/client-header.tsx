@@ -13,14 +13,12 @@ import {
   Box,
   BoxRemove,
   Convertshape2,
-  Bank,
   Flash,
 } from "iconsax-reactjs";
 import clsx from "clsx";
 import { useDrawerContext } from "../providers/drawer-provider";
 import { DepositCommodityForm } from "./deposit-commodity-form";
 import { RequestWithdrawalSetup } from "../request-withdrawal/request-withdrawal-setup";
-import { LoanSetup } from "../loan/loan-setup";
 import { TradeCommoditySetup } from "../trade-commodity/trade-commodity-setup";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -98,13 +96,6 @@ export const ClientHeader = ({ client }: ClientHeaderProps) => {
   const handleTrade = () => {
     openDrawer({
       component: <TradeCommoditySetup onBehalfClientId={client.id} />,
-      size: "60%",
-    });
-  };
-
-  const handleLoan = () => {
-    openDrawer({
-      component: <LoanSetup onBehalfClientId={client.id} />,
       size: "60%",
     });
   };
@@ -244,12 +235,6 @@ export const ClientHeader = ({ client }: ClientHeaderProps) => {
                   onClick={handleTrade}
                 >
                   Trade commodity
-                </Menu.Item>
-                <Menu.Item
-                  leftSection={<Bank size={16} color="currentColor" />}
-                  onClick={handleLoan}
-                >
-                  Take a loan
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>

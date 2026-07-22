@@ -1,7 +1,7 @@
 "use client";
 
-import { LienOperations } from "@/src/components/lien-operations";
+import { LienPortfolio } from "@/src/components/lien-operations/lien-portfolio";
 
 export default function LienOperationsPage() {
-  return <LienOperations />;
+  return <LienPortfolio />;
 }

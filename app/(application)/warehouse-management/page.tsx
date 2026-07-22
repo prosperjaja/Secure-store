@@ -13,6 +13,9 @@ import { useDrawerContext } from "@/src/components/providers/drawer-provider";
 import { AddWarehouseForm } from "@/src/components/warehouse-management/add-warehouse/add-warehouse-form";
 import { AdminWarehouseStatus } from "@/src/api/types/admin-warehouses";
 import { useAdminWarehouses } from "@/src/hooks/admin-warehouses/use-admin-warehouses";
+import { FinancierWarehouses } from "@/src/components/financier-warehouses";
+import { useAuth } from "@/src/contexts/auth-context";
+import { UserRole } from "@/src/types/auth";
 
 type StatusFilter = "ALL" | AdminWarehouseStatus;
 
@@ -39,7 +42,7 @@ const fadeUp = {
   show: { opacity: 1, y: 0 },
 };
 
-export default function WarehouseManagementPage() {
+function TenantWarehouseManagement() {
   const { openDrawer, closeDrawer } = useDrawerContext();
 
   const [search, setSearch] = useState("");
@@ -287,4 +290,11 @@ export default function WarehouseManagementPage() {
       </div>
     </div>
   );
+}
+
+export default function WarehouseManagementPage() {
+  const { user } = useAuth();
+
+  if (user?.role === UserRole.FINANCIER) return <FinancierWarehouses />;
+  return <TenantWarehouseManagement />;
 }

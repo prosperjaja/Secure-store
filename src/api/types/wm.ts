@@ -107,6 +107,14 @@ export interface WmClient {
   state?: string | null;
   lga?: string | null;
   nationalId?: string | null;
+  /**
+   * Nigerian financial-tier identifiers. 11-digit strings enforced at the
+   * BE boundary (regex `/^\d{11}$/`). Each is unique per tenant when set;
+   * a mismatch surfaces as a `NIN_ALREADY_IN_USE` / `BVN_ALREADY_IN_USE`
+   * 409 on create/update.
+   */
+  nin?: string | null;
+  bvn?: string | null;
   description?: string | null;
   /** Real `/files/<key>` URL from `POST /storage/upload`. */
   profilePhotoUrl?: string | null;
@@ -366,6 +374,15 @@ export interface CreateWmClientPayload {
   stateOfOrigin?: string;
   lga?: string;
   nationalId?: string;
+  /**
+   * Nigerian financial-tier identifiers. The BE regex `/^\d{11}$/` rejects
+   * anything else with a 400. Optional at the payload level — the create
+   * form can save a draft without KYC — but if provided, uniqueness is
+   * enforced per tenant. A duplicate surfaces as a structured 409:
+   * `{ code: "NIN_ALREADY_IN_USE" | "BVN_ALREADY_IN_USE", field, existingClientCode }`.
+   */
+  nin?: string;
+  bvn?: string;
   residentialAddress?: string;
   /** New multi-commodity payload field — array of commodity UUIDs. */
   focusCommodityIds?: string[];
@@ -405,13 +422,173 @@ export interface CreateWmClientPayload {
   documents?: WmOrgDocumentPayload[];
 }
 
-/** PATCH /manager/clients/{id} — no email / DOB / gender / docs (immutable). */
+/**
+ * `PATCH /manager/clients/{id}` payload.
+ *
+ * Immutable at the BE: `email` (the system-generated login alias),
+ * `gender`, and `dateOfBirth`. Everything else the DTO accepts is
+ * patchable — including `profilePhotoUrl` and `idDocumentUrl`, which
+ * were re-added by the BE so the WM edit form can replace the photo /
+ * ID scan on the client's behalf. The service mirrors an updated
+ * `profilePhotoUrl` onto both the `User` row (where `/me` reads from)
+ * and the `ClientProfile` row so both surfaces stay in sync.
+ */
 export type UpdateWmClientPayload = Partial<
-  Omit<
-    CreateWmClientPayload,
-    "email" | "gender" | "dateOfBirth" | "profilePhotoUrl" | "idDocumentUrl"
-  >
+  Omit<CreateWmClientPayload, "email" | "gender" | "dateOfBirth">
 >;
+
+/* ─────────────────── Multi-warehouse client attach ────────────────── */
+
+/**
+ * `GET /manager/clients/lookup?identifier=<X>&warehouseId=<Y>`.
+ *
+ * The BE returns a uniform shape regardless of hit/miss/out-of-scope
+ * plus a 200 ms wall-clock floor and 10-per-minute rate limit — anti-
+ * probing hardening so an operator can't enumerate NIN/BVN existence
+ * by response timing or error shape. Handle the four semantic states
+ * on the FE by branching on the booleans and `identity`:
+ *
+ *   - existsInScope=true                → client is already in this WM's list.
+ *                                         Offer "View client" instead of attach.
+ *   - existsElsewhere=true, canAttach=true → client is in the tenant but not
+ *                                            in this WM's scope. Show the
+ *                                            preview card + Attach CTA.
+ *   - identity=null                     → not found (or found but the BE
+ *                                          chose not to reveal). Offer a
+ *                                          fall-through to "register as new".
+ *
+ * `presentInOtherWarehouses` counts warehouses (attachments + receipt
+ * presence) EXCLUDING the passed `warehouseId`, so the number reads as
+ * "other warehouses" from the requesting WM's perspective.
+ */
+export interface WmClientLookupResponse {
+  existsInScope: boolean;
+  existsElsewhere: boolean;
+  canAttach: boolean;
+  identity: null | {
+    id: string;
+    clientCode: string;
+    name: string;
+    type: string;
+  };
+  presentInOtherWarehouses: number;
+}
+
+export interface WmAttachClientPayload {
+  /** User id of the client — take from `WmClientLookupResponse.identity.id`. */
+  clientId: string;
+  /** Optional free-text note ("moved from Lagos to Ibadan branch"). */
+  reason?: string;
+}
+
+/**
+ * Rows from `POST /manager/warehouses/:warehouseId/clients/attach`. The
+ * BE includes the joined client / warehouse / attachedBy sub-records to
+ * save the FE a follow-up fetch; we type them liberally to tolerate future
+ * projection changes.
+ */
+export interface WmClientAttachmentRecord {
+  id: string;
+  clientId: string;
+  warehouseId: string;
+  attachedById: string;
+  reason?: string | null;
+  detachedAt?: string | null;
+  createdAt?: string;
+  client?: {
+    id: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    clientProfile?: { clientCode?: string | null; type?: string | null };
+  };
+  warehouse?: { id: string; name: string; code?: string | null };
+  attachedBy?: {
+    id: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    managerCode?: string | null;
+  };
+  [key: string]: unknown;
+}
+
+/**
+ * Structured error codes the WM client mutations may return. Keep in sync
+ * with the BE `ConflictException` payloads so `extractWmClientConflict`
+ * can surface field-level errors on the create/edit form.
+ */
+export const WM_CLIENT_ERR = {
+  NIN_ALREADY_IN_USE: "NIN_ALREADY_IN_USE",
+  BVN_ALREADY_IN_USE: "BVN_ALREADY_IN_USE",
+  CLIENT_ALREADY_ATTACHED: "CLIENT_ALREADY_ATTACHED",
+} as const;
+
+export type WmClientErrCode = (typeof WM_CLIENT_ERR)[keyof typeof WM_CLIENT_ERR];
+
+export interface WmClientConflict {
+  code: WmClientErrCode;
+  field?: "nin" | "bvn";
+  message?: string;
+  existingClientCode?: string;
+  attachmentId?: string;
+}
+
+/**
+ * Pull the structured conflict payload out of an axios error. The BE
+ * ships the code / field / message under either the flat body or a
+ * nested `error`/`data` envelope — try both. Returns `null` when the
+ * error isn't a recognised conflict so callers can fall through to a
+ * generic toast.
+ */
+export const extractWmClientConflict = (err: unknown): WmClientConflict | null => {
+  if (!err || typeof err !== "object") return null;
+  const anyErr = err as {
+    response?: { status?: number; data?: unknown };
+    status?: number;
+    data?: unknown;
+  };
+  const status = anyErr.response?.status ?? anyErr.status;
+  if (status !== 409) return null;
+  const raw = anyErr.response?.data ?? anyErr.data;
+  const candidates: unknown[] = [
+    raw,
+    (raw as { error?: unknown } | null)?.error,
+    (raw as { data?: unknown } | null)?.data,
+    (raw as { responseData?: unknown } | null)?.responseData,
+  ];
+  for (const c of candidates) {
+    if (!c || typeof c !== "object") continue;
+    const obj = c as Record<string, unknown>;
+    const code = obj.code;
+    if (
+      code === WM_CLIENT_ERR.NIN_ALREADY_IN_USE ||
+      code === WM_CLIENT_ERR.BVN_ALREADY_IN_USE ||
+      code === WM_CLIENT_ERR.CLIENT_ALREADY_ATTACHED
+    ) {
+      return {
+        code,
+        field:
+          obj.field === "nin" || obj.field === "bvn"
+            ? (obj.field as "nin" | "bvn")
+            : undefined,
+        message:
+          typeof obj.message === "string"
+            ? obj.message
+            : typeof obj.message === "object" && obj.message
+            ? String(
+                (obj.message as { toString?: () => string }).toString?.() ?? ""
+              )
+            : undefined,
+        existingClientCode:
+          typeof obj.existingClientCode === "string"
+            ? obj.existingClientCode
+            : undefined,
+        attachmentId:
+          typeof obj.attachmentId === "string" ? obj.attachmentId : undefined,
+      };
+    }
+  }
+  return null;
+};
 
 /**
  * One-time login credentials returned by POST /manager/clients. Loose because

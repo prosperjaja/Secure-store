@@ -22,6 +22,7 @@ import { PreferenceSettings } from "./tenant-admin/preference-settings";
 import { GradingSettings } from "./tenant-admin/grading-settings";
 import { StorageFeeSettings } from "./tenant-admin/storage-fee-settings";
 import { ApprovalSettings } from "./tenant-admin/approval-settings";
+import { PledgeSettings } from "./financier/pledge-settings";
 
 type MainTabValue =
   | "profile"
@@ -30,7 +31,8 @@ type MainTabValue =
   | "preference"
   | "grading"
   | "storage-fee"
-  | "approval";
+  | "approval"
+  | "pledges";
 type ProfileTabValue = "edit" | "profile-photo";
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -62,6 +64,7 @@ export const SettingsSetup = () => {
     "•";
 
   const isTenantAdmin = user?.role === UserRole.TENANT_ADMIN;
+  const isFinancier = user?.role === UserRole.FINANCIER;
 
   const baseTabs = [
     { value: "profile" as MainTabValue, label: "Profile" },
@@ -77,7 +80,16 @@ export const SettingsSetup = () => {
     { value: "approval" as MainTabValue, label: "Approval" },
   ];
 
-  const mainTabs = isTenantAdmin ? tenantAdminTabs : baseTabs;
+  const financierTabs = [
+    ...baseTabs,
+    { value: "pledges" as MainTabValue, label: "Pledges" },
+  ];
+
+  const mainTabs = isTenantAdmin
+    ? tenantAdminTabs
+    : isFinancier
+      ? financierTabs
+      : baseTabs;
 
   return (
     <div className="relative flex-1 flex flex-col overflow-auto">
@@ -420,6 +432,12 @@ export const SettingsSetup = () => {
             {activeMainTab === "approval" && isTenantAdmin && (
               <div className="p-6">
                 <ApprovalSettings />
+              </div>
+            )}
+
+            {activeMainTab === "pledges" && isFinancier && (
+              <div className="p-6">
+                <PledgeSettings />
               </div>
             )}
           </div>

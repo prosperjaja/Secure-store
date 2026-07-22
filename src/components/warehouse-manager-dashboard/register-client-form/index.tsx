@@ -1,12 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import clsx from "clsx";
+import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { ProfileAdd } from "iconsax-reactjs";
+import { ProfileAdd, UserAdd, UserTick } from "iconsax-reactjs";
 
 import { Button } from "../../ui/mantine/button";
 import { useDrawerContext } from "../../providers/drawer-provider";
+import {
+  IdentifierKind,
+  useIdentifierPreflight,
+} from "../../../hooks/wm/use-identifier-preflight";
 import { useWmClient } from "../../../hooks/wm/use-wm-client";
 import {
   ClientRegistrationFormData,
@@ -16,11 +22,13 @@ import {
 import {
   CreateWmClientPayload,
   UpdateWmClientPayload,
+  WM_CLIENT_ERR,
   WmClient,
   WmClientCredentials,
   WmClientMode,
   WmOrgDirectorPayload,
   WmOrgDocumentPayload,
+  extractWmClientConflict,
   extractWmClientCredentials,
   warehouseCommodities,
   wmClientFullName,
@@ -29,6 +37,8 @@ import {
 import { useCreateWmClient } from "../../../hooks/wm/use-create-wm-client";
 import { useUpdateWmClient } from "../../../hooks/wm/use-update-wm-client";
 import { useWmWarehouses } from "../../../hooks/wm/use-wm-warehouses";
+
+import { AttachExistingClientPanel } from "./attach-existing-client-panel";
 
 import { Step1PersonalInformation } from "./step1-personal-information";
 import { Step2ContactInformation } from "./step2-contact-information";
@@ -198,6 +208,10 @@ const clientToFormData = (c: WmClient): ClientRegistrationFormData => {
     nationalId: c.nationalId ?? undefined,
     profilePhotoUrl: c.profilePhotoUrl ?? undefined,
     idDocumentUrl: c.idDocumentUrl ?? undefined,
+    // Nigerian financial-tier identifiers. Both are 11-digit strings on
+    // the BE — the type is `string | null` (null when never set).
+    nin: c.nin ?? undefined,
+    bvn: c.bvn ?? undefined,
     accountName: c.bank?.accountName ?? undefined,
     accountNumber: c.bank?.accountNumber ?? undefined,
     bankName: c.bank?.bankName ?? undefined,
@@ -244,6 +258,12 @@ const toCreatePayload = (
     // dropped by `trimmed`'s empty-string normalisation.
     profilePhotoUrl: trimmed(d.profilePhotoUrl),
     idDocumentUrl: trimmed(d.idDocumentUrl),
+    // NIN / BVN — 11-digit strings. `trimmed` drops empty/whitespace so
+    // the BE won't reject with its `/^\d{11}$/` regex when the fields are
+    // untouched. Format validation is handled client-side in Step 1's
+    // IdentifierField before the user reaches submit.
+    nin: trimmed(d.nin),
+    bvn: trimmed(d.bvn),
     bankAccountName: trimmed(d.accountName),
     bankAccountNumber: trimmed(d.accountNumber),
     bankName: trimmed(d.bankName),
@@ -331,6 +351,36 @@ export const RegisterClientForm = ({
   const [credentials, setCredentials] =
     useState<WmClientCredentials | null>(null);
   const { close } = useDrawerContext();
+  const router = useRouter();
+
+  /*
+   * Top-level intent switch: create a brand-new client vs attach an
+   * already-existing tenant client to one of the WM's warehouses. Only
+   * exposed in create mode — edit mode is always the wizard, since the
+   * BE rejects re-registering an already-created client.
+   */
+  const [intent, setIntent] = useState<"NEW" | "EXISTING">("NEW");
+
+  /*
+   * Prefill state for the attach panel. When the create submit returns a
+   * `NIN_ALREADY_IN_USE` / `BVN_ALREADY_IN_USE` 409, the WM can jump
+   * straight into the attach flow with the identifier pre-populated —
+   * "did you mean to attach the existing client instead?"
+   */
+  const [attachPrefill, setAttachPrefill] = useState<{
+    identifier: string;
+    kind: "NIN" | "BVN";
+  } | null>(null);
+
+  /*
+   * Field-level errors from the BE's structured 409. Step 1's
+   * IdentifierField reads this and renders a red hint + a link to switch
+   * into the attach flow. Cleared whenever the user edits the offending
+   * field or switches tabs.
+   */
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<"nin" | "bvn", { message: string; existingClientCode?: string }>>
+  >({});
 
   // The list row passed in via `initialClient` only carries the slim
   // projection — firstName/lastName/email/phone/bank/NoK — so step 1's
@@ -356,7 +406,7 @@ export const RegisterClientForm = ({
       mode: prev.mode ?? fromDetail.mode ?? "INDIVIDUAL",
       ...stripUndefined(prev as unknown as Record<string, unknown>),
     }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [clientDetail, isEdit]);
 
   const mode: WmClientMode = formData.mode ?? "INDIVIDUAL";
@@ -368,6 +418,38 @@ export const RegisterClientForm = ({
   const { data: warehouses } = useWmWarehouses();
 
   const submitting = createClient.isPending || updateClient.isPending;
+
+  /*
+   * Pre-flight duplicate check. As the WM completes a NIN/BVN we look the
+   * person up so they learn *before* filling the whole form whether the
+   * person already exists (block if in their scope, offer attach if
+   * elsewhere). Only in create + "New client" mode. We pass the WM's
+   * warehouse id only when there's exactly one, so `presentInOtherWarehouses`
+   * reads correctly; with several we omit it (count includes all).
+   */
+  const lookupWarehouseId =
+    warehouses && warehouses.length === 1 ? warehouses[0].id : undefined;
+  const preflight = useIdentifierPreflight(
+    formData.nin,
+    formData.bvn,
+    lookupWarehouseId,
+    !isEdit && intent === "NEW",
+  );
+  const identifierStep: Step = mode === "ORGANIZATION" ? 2 : 1;
+  const blockContinue =
+    currentStep === identifierStep &&
+    preflight?.result?.existsInScope === true;
+
+  const handlePreflightAttach = (identifier: string, kind: IdentifierKind) => {
+    setAttachPrefill({ identifier, kind });
+    setIntent("EXISTING");
+    setFieldErrors({});
+  };
+
+  const handlePreflightViewProfile = (clientId: string) => {
+    router.push(`/clients/${clientId}`);
+    close();
+  };
 
   /** Focus-commodity options sourced from the manager's assigned warehouses. */
   const commodityOptions = useMemo(() => {
@@ -462,7 +544,10 @@ export const RegisterClientForm = ({
     if (isEdit && initialClient) {
       updateClient.mutate(
         { id: wmClientId(initialClient), payload: toUpdatePayload(formData) },
-        { onSuccess: () => close() }
+        {
+          onSuccess: () => close(),
+          onError: (err) => handleConflictError(err),
+        }
       );
       return;
     }
@@ -476,7 +561,46 @@ export const RegisterClientForm = ({
           close();
         }
       },
+      onError: (err) => handleConflictError(err),
     });
+  };
+
+  /**
+   * Maps a NIN_ALREADY_IN_USE / BVN_ALREADY_IN_USE 409 into a field-level
+   * error on Step 1 and flips the wizard back to that step so the WM sees
+   * the highlight. Also snapshots the current value so the "Attach existing
+   * client instead" link inside the error hint can prefill the attach
+   * panel without the user retyping.
+   */
+  const handleConflictError = (err: unknown) => {
+    const conflict = extractWmClientConflict(err);
+    if (!conflict) return;
+    if (
+      conflict.code === WM_CLIENT_ERR.NIN_ALREADY_IN_USE ||
+      conflict.code === WM_CLIENT_ERR.BVN_ALREADY_IN_USE
+    ) {
+      const field: "nin" | "bvn" =
+        conflict.field ??
+        (conflict.code === WM_CLIENT_ERR.NIN_ALREADY_IN_USE ? "nin" : "bvn");
+      setFieldErrors((prev) => ({
+        ...prev,
+        [field]: {
+          message:
+            conflict.message ??
+            `This ${field.toUpperCase()} is already in use by another client in your organisation.`,
+          existingClientCode: conflict.existingClientCode,
+        },
+      }));
+      // Send the WM back to whichever step surfaces the NIN/BVN inputs
+      // — Step 1 in the individual flow, Step 2 (the authorised
+      // representative KYC) in the organisation flow. Both use the
+      // shared `IdentifierField` so the red state renders identically.
+      setCurrentStep(isOrg ? 2 : 1);
+      toast.error(
+        conflict.message ??
+          "This identifier is already in use by another client."
+      );
+    }
   };
 
   const handleModeChange = (next: WmClientMode) => {
@@ -535,11 +659,38 @@ export const RegisterClientForm = ({
           </div>
         </div>
 
-        {/* Mode picker — create-only. Mode is immutable on the backend, so
-            edit mode hides this entirely and we render the matching stepper
-            without the swap UI. */}
+        {/*
+          Top-level intent picker — is this a brand-new client, or an
+          existing tenant client we're attaching to one of the WM's
+          warehouses? Only rendered in create mode; edit mode always
+          shows the wizard since re-registering an existing client is
+          exactly what the BE rejects. The mode picker below
+          (INDIVIDUAL/ORGANIZATION) only appears under "New".
+        */}
         {!isEdit && (
           <div className="relative mt-5">
+            <IntentPicker
+              value={intent}
+              onChange={(next: "NEW" | "EXISTING") => {
+                if (next === intent) return;
+                setIntent(next);
+                if (next === "NEW") {
+                  // Coming back from Attach → clear any prefill so a
+                  // second visit is a clean slate.
+                  setAttachPrefill(null);
+                }
+              }}
+              disabled={submitting}
+            />
+          </div>
+        )}
+
+        {/* Mode picker — create-only + only in the "New client" intent.
+            Mode is immutable on the backend, so edit mode hides this
+            entirely and we render the matching stepper without the swap
+            UI. */}
+        {!isEdit && intent === "NEW" && (
+          <div className="relative mt-4">
             <ClientModePicker
               value={mode}
               onChange={handleModeChange}
@@ -549,7 +700,35 @@ export const RegisterClientForm = ({
         )}
       </div>
 
-      {/* Stepper */}
+      {/*
+        When the WM is attaching an existing client, the whole wizard
+        collapses into a single-purpose panel — no stepper, no
+        multi-step footer. Everything below (stepper + steps + save
+        button) is skipped in that branch.
+      */}
+      {!isEdit && intent === "EXISTING" ? (
+        <>
+          <div className="flex-1 overflow-auto px-6 py-6">
+            <AttachExistingClientPanel
+              prefillIdentifier={attachPrefill?.identifier}
+              prefillKind={attachPrefill?.kind}
+            />
+          </div>
+          <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-white">
+            <Button
+              variant="default"
+              onClick={close}
+              classNames={{
+                root: "!rounded-lg !border-[#D0D5DD] !text-[#344054] hover:!bg-gray-50 !h-11 !px-6",
+              }}
+            >
+              Close
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Stepper */}
       <div className="flex items-stretch px-6 py-5 bg-[#FBFAFF] border-b border-gray-100">
         {steps.map((step, index) => {
           const done = currentStep > step.number;
@@ -627,7 +806,29 @@ export const RegisterClientForm = ({
             {currentStep === 2 && (
               <OrgStep2Representative
                 formData={formData}
-                onFormDataChange={setFormData}
+                onFormDataChange={(next) => {
+                  // Mirror Step 1's clear-on-edit behaviour so the red
+                  // state on NIN/BVN goes away the moment the WM fixes
+                  // the offending value.
+                  setFieldErrors((prev) => {
+                    if (!prev.nin && !prev.bvn) return prev;
+                    const cleared = { ...prev };
+                    if (prev.nin && next.nin !== formData.nin) delete cleared.nin;
+                    if (prev.bvn && next.bvn !== formData.bvn) delete cleared.bvn;
+                    return cleared;
+                  });
+                  setFormData(next);
+                }}
+                fieldErrors={fieldErrors}
+                onSwitchToAttach={(identifier) => {
+                  const kind: "NIN" | "BVN" = fieldErrors.nin ? "NIN" : "BVN";
+                  setAttachPrefill({ identifier, kind });
+                  setIntent("EXISTING");
+                  setFieldErrors({});
+                }}
+                preflight={preflight}
+                onPreflightAttach={handlePreflightAttach}
+                onPreflightViewProfile={handlePreflightViewProfile}
               />
             )}
             {currentStep === 3 && (
@@ -649,8 +850,32 @@ export const RegisterClientForm = ({
             {currentStep === 1 && (
               <Step1PersonalInformation
                 formData={formData}
-                onFormDataChange={setFormData}
+                onFormDataChange={(next) => {
+                  // Clear the field-level 409 hint the moment the user
+                  // edits the offending value — otherwise the red state
+                  // sticks after they've fixed the issue.
+                  setFieldErrors((prev) => {
+                    if (!prev.nin && !prev.bvn) return prev;
+                    const cleared = { ...prev };
+                    if (prev.nin && next.nin !== formData.nin) delete cleared.nin;
+                    if (prev.bvn && next.bvn !== formData.bvn) delete cleared.bvn;
+                    return cleared;
+                  });
+                  setFormData(next);
+                }}
                 commodityOptions={commodityOptions}
+                fieldErrors={fieldErrors}
+                onSwitchToAttach={(identifier) => {
+                  // Route the "attach existing instead" link into the
+                  // attach tab with the just-typed identifier pre-filled.
+                  const kind: "NIN" | "BVN" = fieldErrors.nin ? "NIN" : "BVN";
+                  setAttachPrefill({ identifier, kind });
+                  setIntent("EXISTING");
+                  setFieldErrors({});
+                }}
+                preflight={preflight}
+                onPreflightAttach={handlePreflightAttach}
+                onPreflightViewProfile={handlePreflightViewProfile}
               />
             )}
             {currentStep === 2 && (
@@ -700,8 +925,9 @@ export const RegisterClientForm = ({
           <Button
             onClick={currentStep === 4 ? handleSubmit : handleNext}
             loading={submitting}
+            disabled={blockContinue}
             classNames={{
-              root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !h-11 !px-6 !shadow-[0_8px_20px_-8px_rgba(74,58,255,0.6)] !border-0",
+              root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !h-11 !px-6 !shadow-[0_8px_20px_-8px_rgba(74,58,255,0.6)] !border-0 disabled:!opacity-40 disabled:!shadow-none",
             }}
           >
             {currentStep === 4
@@ -712,6 +938,8 @@ export const RegisterClientForm = ({
           </Button>
         </div>
       </div>
+        </>
+      )}
 
       <ClientCredentialsModal
         opened={Boolean(credentials)}
@@ -723,6 +951,95 @@ export const RegisterClientForm = ({
           close();
         }}
       />
+    </div>
+  );
+};
+
+/* ─────────────────── Intent picker (New vs Existing) ─────────────────── */
+
+/**
+ * Two-tab segmented control at the top of the create drawer. Sits above
+ * the INDIVIDUAL/ORGANIZATION mode picker (which only appears in the
+ * "New" tab). Not rendered in edit mode.
+ */
+const IntentPicker = ({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: "NEW" | "EXISTING";
+  onChange: (next: "NEW" | "EXISTING") => void;
+  disabled?: boolean;
+}) => {
+  const tabs: {
+    key: "NEW" | "EXISTING";
+    label: string;
+    hint: string;
+    Icon: typeof UserAdd;
+  }[] = [
+    {
+      key: "NEW",
+      label: "New client",
+      hint: "Register from scratch",
+      Icon: UserAdd,
+    },
+    {
+      key: "EXISTING",
+      label: "Existing client",
+      hint: "Attach by NIN or BVN",
+      Icon: UserTick,
+    },
+  ];
+
+  return (
+    <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-white border border-gray-200/70 shadow-[0_1px_2px_rgba(16,24,40,0.04)] w-full sm:w-auto">
+      {tabs.map((t) => {
+        const active = value === t.key;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => onChange(t.key)}
+            disabled={disabled}
+            className={clsx(
+              "relative flex items-center gap-2.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer flex-1 sm:flex-none justify-center sm:justify-start",
+              active ? "text-white" : "text-[#667085] hover:text-[#344054]",
+              disabled && "opacity-60 cursor-not-allowed"
+            )}
+          >
+            {active && (
+              <motion.span
+                layoutId="client-intent-picker-active"
+                className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
+                transition={{ type: "spring", stiffness: 400, damping: 32 }}
+              />
+            )}
+            <span
+              className={clsx(
+                "relative z-10 inline-flex items-center justify-center w-7 h-7 rounded-lg flex-shrink-0 transition-colors",
+                active ? "bg-white/15" : "bg-[#F2F4F7]"
+              )}
+            >
+              <t.Icon
+                size={14}
+                color={active ? "#fff" : "#98A2B3"}
+                variant={active ? "Bold" : "Linear"}
+              />
+            </span>
+            <span className="relative z-10 flex flex-col leading-tight items-start">
+              <span>{t.label}</span>
+              <span
+                className={clsx(
+                  "text-[10px] font-medium",
+                  active ? "text-white/75" : "text-[#98A2B3]"
+                )}
+              >
+                {t.hint}
+              </span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 };

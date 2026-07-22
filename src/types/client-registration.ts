@@ -49,6 +49,15 @@ export interface ClientRegistrationFormData {
   contactDateOfBirth?: string;
   nationalIdNumber?: string;
   nationalId?: string;
+  /**
+   * Nigerian financial-tier identifiers. Both are exactly 11 digits — the
+   * BE regex `/^\d{11}$/` rejects anything else with a 400. The form
+   * enforces the same format client-side so the user gets an immediate
+   * hint. Uniqueness is checked server-side and surfaces as a structured
+   * 409 that the form maps back to a field-level error.
+   */
+  nin?: string;
+  bvn?: string;
 
   // Step 3: Bank Details
   accountName?: string;

@@ -18,12 +18,15 @@ import {
 
 const pinStyles = {
   input: {
-    width: "48px",
-    height: "44px",
-    fontSize: "20px",
+    width: "34px",
+    height: "36px",
+    fontSize: "15px",
     fontWeight: 600,
-    border: "1px solid #D0D5DD",
+    color: "#101828",
+    border: "1px solid #E4E7EC",
     borderRadius: "8px",
+    boxShadow: "0 1px 2px rgba(16,24,40,0.04)",
+    transition: "border-color 120ms ease, box-shadow 120ms ease",
   },
 };
 
@@ -154,7 +157,8 @@ export const TransactionAuthGate = ({
               mask
               value={value.pin}
               onChange={(pin) => onChange({ ...value, pin })}
-              size="lg"
+              size="sm"
+              gap={6}
               styles={pinStyles}
             />
           </div>
@@ -189,7 +193,8 @@ export const TransactionAuthGate = ({
             type="number"
             value={value.otp}
             onChange={(otp) => onChange({ ...value, otp })}
-            size="lg"
+            size="sm"
+            gap={6}
             styles={pinStyles}
           />
           {otpInfo && (

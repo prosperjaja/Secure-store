@@ -8,10 +8,31 @@ import { ClientRegistrationFormData } from "../../../../types/client-registratio
 import { WmOrgIdType } from "../../../../api/types/wm";
 import { useCountries } from "../../../../hooks/reference/use-countries";
 import { SectionHeading, FormDateInput } from "../ui";
+import {
+  IdentifierField,
+  IdentifierFieldErrors,
+} from "../identifier-field";
+import { IdentifierPreflightBanner } from "../identifier-preflight-banner";
+import {
+  IdentifierKind,
+  IdentifierPreflight,
+} from "../../../../hooks/wm/use-identifier-preflight";
 
 interface Props {
   formData: ClientRegistrationFormData;
   onFormDataChange: (data: ClientRegistrationFormData) => void;
+  /**
+   * Field-level 409 hints for NIN / BVN. Same shape and semantics as the
+   * individual Step 1 — a `NIN_ALREADY_IN_USE` / `BVN_ALREADY_IN_USE`
+   * from the BE lands here so the rep-KYC step highlights the offending
+   * input and offers to switch into the attach-existing-client flow.
+   */
+  fieldErrors?: IdentifierFieldErrors;
+  onSwitchToAttach?: (identifier: string) => void;
+  /** Live NIN/BVN duplicate-check result rendered under the identifier card. */
+  preflight?: IdentifierPreflight | null;
+  onPreflightAttach?: (identifier: string, kind: IdentifierKind) => void;
+  onPreflightViewProfile?: (clientId: string) => void;
 }
 
 const MARITAL_OPTIONS = [
@@ -36,6 +57,11 @@ const ID_TYPE_OPTIONS: { value: WmOrgIdType; label: string }[] = [
 export const OrgStep2Representative = ({
   formData,
   onFormDataChange,
+  fieldErrors,
+  onSwitchToAttach,
+  preflight,
+  onPreflightAttach,
+  onPreflightViewProfile,
 }: Props) => {
   const countries = useCountries();
   const countryOptions = (countries.data ?? []).map((c) => ({
@@ -279,6 +305,55 @@ export const OrgStep2Representative = ({
               onChange={(v) => handleChange("idExpiryDate", v ?? undefined)}
             />
           </div>
+        </div>
+      </div>
+
+      {/*
+        NIN / BVN for the authorised representative. On the BE these live
+        on the same top-level `nin`/`bvn` columns the individual flow uses
+        — for ORGANIZATION mode the person on those columns is the rep
+        (whose name is already in `firstName` / `lastName` on this step).
+        Kept as its own labelled block so the security-sensitive fields
+        don't get lost in the general identity grid.
+      */}
+      <div className="flex flex-col gap-3">
+        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#475467]">
+          Financial-tier identifiers
+        </span>
+        <div className="bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col gap-4">
+          <span className="text-xs text-[#667085]">
+            The representative&apos;s NIN and BVN are optional but recommended —
+            they let the same person be re-attached across warehouses (or
+            recognised on a new organisation) without re-registration.
+          </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <IdentifierField
+              label="NIN"
+              value={formData.nin ?? ""}
+              error={fieldErrors?.nin}
+              onSwitchToAttach={onSwitchToAttach}
+              onChange={(next) =>
+                onFormDataChange({ ...formData, nin: next || undefined })
+              }
+            />
+            <IdentifierField
+              label="BVN"
+              value={formData.bvn ?? ""}
+              error={fieldErrors?.bvn}
+              onSwitchToAttach={onSwitchToAttach}
+              onChange={(next) =>
+                onFormDataChange({ ...formData, bvn: next || undefined })
+              }
+            />
+          </div>
+
+          {onPreflightAttach && onPreflightViewProfile ? (
+            <IdentifierPreflightBanner
+              state={preflight ?? null}
+              onAttach={onPreflightAttach}
+              onViewProfile={onPreflightViewProfile}
+            />
+          ) : null}
         </div>
       </div>
     </div>

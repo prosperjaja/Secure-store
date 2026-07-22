@@ -23,10 +23,13 @@ import {
   EditDepositPayload,
   EditDepositResponse,
   UpdateWmClientPayload,
+  WmAttachClientPayload,
   WmClient,
+  WmClientAttachmentRecord,
   WmClientDetail,
   WmClientListParams,
   WmClientListResponse,
+  WmClientLookupResponse,
   WmClientReceiptsParams,
   WmClientReceiptsResponse,
   WmClientsStats,
@@ -118,6 +121,48 @@ export const wmRoutes = {
 
   updateClient: (id: string, data: UpdateWmClientPayload) =>
     api.patch<ApiResponse<WmClient>>(`/manager/clients/${id}`, data),
+
+  /**
+   * Multi-warehouse "add existing client" lookup. Query the tenant for a
+   * client by NIN / BVN / national ID / generic idNumber; returns a
+   * uniform-shape response with a slim identity envelope suitable for the
+   * FE preview card. See `WmClientLookupResponse` for the branching
+   * contract. Pass the WM's currently-selected warehouse so the
+   * `presentInOtherWarehouses` count excludes it.
+   */
+  lookupClient: (identifier: string, warehouseId?: string) =>
+    api.get<ApiResponse<WmClientLookupResponse>>("/manager/clients/lookup", {
+      params: sanitizeParams({ identifier, warehouseId }),
+    }),
+
+  /**
+   * Attach an existing tenant client to one of the WM's warehouses. Call
+   * only when the lookup returned `canAttach: true` (i.e. `existsElsewhere`)
+   * and the WM confirmed the preview.
+   */
+  attachClientToWarehouse: (
+    warehouseId: string,
+    payload: WmAttachClientPayload,
+  ) =>
+    api.post<ApiResponse<WmClientAttachmentRecord>>(
+      `/manager/warehouses/${warehouseId}/clients/attach`,
+      payload,
+    ),
+
+  /**
+   * Soft-detach: marks the attachment row as detached (historical
+   * receipts stay queryable, the client just stops appearing in this
+   * warehouse's client list).
+   */
+  detachClientFromWarehouse: (
+    warehouseId: string,
+    clientId: string,
+    reason?: string,
+  ) =>
+    api.delete<ApiResponse<WmClientAttachmentRecord>>(
+      `/manager/warehouses/${warehouseId}/clients/${clientId}/attach`,
+      reason ? { data: { reason } } : undefined,
+    ),
 
   /* Warehouses assigned to the current manager (+ accepted commodities) */
   warehouses: () =>

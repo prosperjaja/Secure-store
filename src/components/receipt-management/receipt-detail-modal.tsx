@@ -19,9 +19,15 @@ import {
   ReceiptManagerRef,
   ReceiptTimelineEntry,
 } from "../../api/types/receipts";
+import { useAuth } from "../../contexts/auth-context";
+import { useReceiptEncumbrance } from "../../hooks/collateral/use-receipt-encumbrance";
+import { UserRole } from "../../types/auth";
 import { EmptyState } from "../shared/empty-state";
 import { PersonAvatar } from "../shared/person-avatar";
 import { formatUnit } from "../request-withdrawal/fee-utils";
+import { PledgeModal } from "./pledge-modal";
+import { ReceiptEncumbrancePanel } from "./receipt-encumbrance-panel";
+import { RequestReleaseModal } from "./request-release-modal";
 
 /** Resolve warehouse display from either the legacy string or the new
  *  `{ name, location }` object the backend now ships on the detail endpoint. */
@@ -694,6 +700,10 @@ export const ReceiptDetailModal = ({
   // head of the stack is the receipt currently being shown. Empty stack →
   // we're on the originally-opened receipt.
   const [stack, setStack] = useState<string[]>([]);
+  const [releaseOpen, setReleaseOpen] = useState(false);
+  const [pledgeOpen, setPledgeOpen] = useState(false);
+  const { user } = useAuth();
+  const isClient = user?.role === UserRole.CLIENT;
 
   // Reset the stack whenever the modal is opened against a different receipt.
   useEffect(() => {
@@ -702,6 +712,10 @@ export const ReceiptDetailModal = ({
 
   const activeId = stack.length > 0 ? stack[stack.length - 1] : receiptId;
   const { data, isLoading, isError } = useReceiptDetail(activeId);
+  const encumbranceQuery = useReceiptEncumbrance(isClient ? activeId : null);
+  const encumbrance = encumbranceQuery.data?.encumbrance;
+  const canPledge = Number(encumbrance?.available ?? 0) > 0;
+  const canRequestRelease = Number(encumbrance?.liened ?? 0) > 0;
 
   const drillDown = (id: string) => {
     if (!id || id === activeId) return;
@@ -772,12 +786,63 @@ export const ReceiptDetailModal = ({
           description="The receipt details failed to load."
         />
       ) : data ? (
-        <Body receipt={data} onDrillDown={drillDown} />
+        <>
+          <Body receipt={data} onDrillDown={drillDown} />
+
+          {isClient && (
+            <div className="mt-4 flex flex-col gap-4">
+              <ReceiptEncumbrancePanel
+                detail={encumbranceQuery.data}
+                loading={encumbranceQuery.isLoading}
+              />
+
+              {(canPledge || canRequestRelease) && (
+                <div className="sticky bottom-0 -mx-1 bg-white border-t border-gray-100 pt-3 pb-1 px-1 flex items-center justify-end gap-3">
+                  {canRequestRelease && (
+                    <button
+                      type="button"
+                      onClick={() => setReleaseOpen(true)}
+                      className="shrink-0 px-4 py-2 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer"
+                    >
+                      Request Release
+                    </button>
+                  )}
+                  {canPledge && (
+                    <button
+                      type="button"
+                      onClick={() => setPledgeOpen(true)}
+                      className="shrink-0 px-4 py-2 text-sm font-medium text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg cursor-pointer"
+                    >
+                      Pledge to Financier
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       ) : (
         <EmptyState
           compact
           title="Receipt not found"
           description="We couldn't locate this receipt."
+        />
+      )}
+
+      <RequestReleaseModal
+        receiptId={activeId}
+        opened={releaseOpen}
+        onClose={() => setReleaseOpen(false)}
+      />
+
+      {activeId && (
+        <PledgeModal
+          opened={pledgeOpen}
+          onClose={() => setPledgeOpen(false)}
+          receiptId={activeId}
+          receiptNumber={data?.receiptNumber}
+          warehouseId={data?.warehouseId}
+          encumbrance={encumbrance}
         />
       )}
     </Modal>

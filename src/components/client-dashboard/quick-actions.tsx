@@ -50,9 +50,9 @@ export const QuickActions = () => {
                 root: "!rounded-lg !bg-white/15 !backdrop-blur-lg !border !border-white/30 !shadow-lg !font-medium hover:!bg-white/25 transition-colors",
                 label: "!text-[#fff] !font-semibold !font-sans !text-sm",
               }}
-              onClick={() => push("/loan")}
+              onClick={() => push("/financing")}
             >
-              Take Loan
+              Get Financing
             </Button>
           </motion.div>
           <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} transition={{ duration: 0.18 }}>

@@ -43,8 +43,8 @@ export const clientNavigation: NavItem[] = [
     icon: Buildings2,
   },
   {
-    label: "Take a Loan",
-    href: "/loan",
+    label: "Financing",
+    href: "/financing",
     icon: Wallet,
   },
   {
@@ -155,6 +155,11 @@ export const tenantAdminNavigation: NavItem[] = [
     href: "/receipt-management",
     icon: Receipt1,
   },
+  {
+    label: "Financiers",
+    href: "/financiers",
+    icon: Money,
+  },
 
   {
     label: "Reports",
@@ -190,17 +195,17 @@ export const financierNavigation: NavItem[] = [
     icon: Category2,
   },
   {
-    label: "Tenant Request",
-    href: "/tenant-request",
-    icon: People,
+    label: "Warehouses",
+    href: "/warehouse-management",
+    icon: Buildings2,
   },
   {
-    label: "Loan Request",
-    href: "/loan-request",
+    label: "Pledge Requests",
+    href: "/pledge-requests",
     icon: Wallet,
   },
   {
-    label: "Lien Operations",
+    label: "Lien Portfolio",
     href: "/lien-operations",
     icon: Money,
   },
@@ -246,6 +251,11 @@ export const globalAdminNavigation: NavItem[] = [
     label: "Users",
     href: "/users",
     icon: People,
+  },
+  {
+    label: "Lien Enforcement",
+    href: "/lien-enforcement",
+    icon: Shield,
   },
   {
     label: "Audit Logs",

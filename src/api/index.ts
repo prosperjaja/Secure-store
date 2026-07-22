@@ -19,3 +19,8 @@ export { adminTransactionRoutes } from "./endpoints/admin-transactions";
 export { wmRoutes } from "./endpoints/wm";
 export { securityRoutes, wmSecurityRoutes } from "./endpoints/security";
 export { storageRoutes } from "./endpoints/storage";
+export {
+  collateralRoutes,
+  financierRoutes,
+  adminFinancierRoutes,
+} from "./endpoints/collateral";
