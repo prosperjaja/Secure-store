@@ -10,9 +10,10 @@ import {
   Setting2,
   People,
   Money,
-  DocumentText,
   Shield,
   Activity,
+  Bank,
+  Building,
 } from "iconsax-reactjs";
 
 export interface NavItem {
@@ -248,9 +249,14 @@ export const globalAdminNavigation: NavItem[] = [
     icon: Buildings2,
   },
   {
-    label: "Users",
-    href: "/users",
-    icon: People,
+    label: "Financiers",
+    href: "/financiers",
+    icon: Bank,
+  },
+  {
+    label: "Warehouses",
+    href: "/network-warehouses",
+    icon: Building,
   },
   {
     label: "Lien Enforcement",
@@ -258,21 +264,11 @@ export const globalAdminNavigation: NavItem[] = [
     icon: Shield,
   },
   {
-    label: "Audit Logs",
-    href: "/audit-logs",
-    icon: DocumentText,
-  },
-  {
     label: "System",
     href: null,
     children: [
       {
-        label: "Permissions",
-        href: "/permissions",
-        icon: Shield,
-      },
-      {
-        label: "System Activities",
+        label: "System Activity",
         href: "/system-activities",
         icon: Activity,
       },

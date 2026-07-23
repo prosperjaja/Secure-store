@@ -3,9 +3,11 @@
 import { useMemo, useState } from "react";
 import { Money, ReceiptItem } from "iconsax-reactjs";
 
-import { LienStatus } from "@/src/api/types/collateral";
+import { Lien, LienStatus } from "@/src/api/types/collateral";
 import { useFinancierLiens } from "@/src/hooks/financier/use-financier-liens";
+import { useDrawerContext } from "../providers/drawer-provider";
 import { formatUnit } from "../request-withdrawal/fee-utils";
+import { LienDetailDrawer } from "./lien-detail-drawer";
 import {
   ListState,
   PILL,
@@ -55,8 +57,15 @@ const formatNaira = (value?: string | null) => {
  * no manual "place lien" operation.
  */
 export const LienPortfolio = () => {
+  const { openDrawer, closeDrawer } = useDrawerContext();
   const [status, setStatus] = useState<LienStatus | "ALL">("ACTIVE");
   const [search, setSearch] = useState("");
+
+  const openDetail = (lien: Lien) =>
+    openDrawer({
+      component: <LienDetailDrawer lien={lien} onClose={closeDrawer} />,
+      size: "42%",
+    });
 
   const liensQuery = useFinancierLiens(
     status === "ALL" ? undefined : { status },
@@ -80,7 +89,7 @@ export const LienPortfolio = () => {
       <PageHeader
         eyebrow="Collateral book"
         title="Lien Portfolio"
-        subtitle="Commodities under lien to you. Liens are placed when you accept a pledge and lifted when you approve a release request."
+        subtitle="Every commodity currently pledged to you as collateral — what you're holding, for whom, and what it's worth today. A lien appears when you accept a pledge and clears when you approve the client's release request."
         icon={<Money size={20} color="#fff" variant="Bold" />}
       />
 
@@ -104,7 +113,7 @@ export const LienPortfolio = () => {
         error={liensQuery.isError}
         empty={liens.length === 0}
         emptyTitle="No liens in this view"
-        emptyMessage="Accept a pledge to place your first lien."
+        emptyMessage="When you accept a client's pledge, the collateral it secures is listed here."
         emptyIcon={<ReceiptItem size={22} color="#4A3AFF" variant="Bold" />}
         onRetry={() => liensQuery.refetch()}
       />
@@ -122,16 +131,21 @@ export const LienPortfolio = () => {
             "Current Valuation",
             "Placed",
             "Status",
+            "",
           ]}
         >
           {liens.map((lien) => (
-            <tr key={lien.id} className={rowClass}>
+            <tr
+              key={lien.id}
+              onClick={() => openDetail(lien)}
+              className={`${rowClass} cursor-pointer group`}
+            >
               <td className={cellClass}>
                 <span className="inline-flex items-center gap-2">
                   <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#F4F3FF] flex-shrink-0">
                     <ReceiptItem size={14} color="#5925DC" variant="Bold" />
                   </span>
-                  <span className="font-mono font-semibold text-xs tracking-wide">
+                  <span className="font-mono font-semibold text-xs tracking-wide group-hover:text-[#5925DC] transition-colors">
                     {lien.receipt.receiptNumber}
                   </span>
                 </span>
@@ -158,6 +172,11 @@ export const LienPortfolio = () => {
                 <StatusPill
                   style={STATUS_PILLS[lien.status] ?? STATUS_PILLS.ACTIVE}
                 />
+              </td>
+              <td className="py-3.5 px-4 text-right">
+                <span className="text-xs font-semibold text-[#5925DC] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                  View
+                </span>
               </td>
             </tr>
           ))}

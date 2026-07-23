@@ -9,8 +9,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -23,7 +23,23 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-roboto);
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  /* Slightly tighter tracking suits Jakarta's wider default sidebearings. */
+  letter-spacing: -0.011em;
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* Numbers in tables/tiles line up column-to-column. */
+.tabular-nums,
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Headings carry the tightening a little further. */
+h1,
+h2,
+h3 {
+  letter-spacing: -0.021em;
 }
 
 /* ---------------------------------------------------------------

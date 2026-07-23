@@ -5,6 +5,7 @@ import { Modal, Textarea } from "@mantine/core";
 import {
   CloseCircle,
   Edit2,
+  Lock1,
   Receipt1,
   Refresh,
   TickCircle,
@@ -372,20 +373,39 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
       ? request.paymentConfirmed
       : PAYMENT_CONFIRMED_STATUSES.has(requestStatus);
 
-  const approvalContext: ApprovalContext =
-    statusKey === "PENDING_APPROVAL"
+  /*
+   * Collateral is not the TA's to approve. There are three separate approval
+   * flows in the system and the TA owns exactly one of them:
+   *
+   *   deposit  — receipt PENDING_APPROVAL → ACTIVE          → TENANT ADMIN
+   *   pledge   — pledge PENDING → ACCEPTED (places a lien)   → FINANCIER
+   *   release  — release request PENDING → APPROVED (lifts)  → FINANCIER
+   *
+   * Once a receipt carries a lien it belongs to the client↔financier
+   * relationship; the TA has no decision to make on it. Rendering
+   * Approve/Reject there is misleading and the BE would reject the call.
+   */
+  const isCollateral =
+    statusKey === "HELD_LIEN" ||
+    statusKey === "LIEN" ||
+    statusKey === "PLEDGED";
+
+  const approvalContext: ApprovalContext = isCollateral
+    ? "none"
+    : statusKey === "PENDING_APPROVAL"
       ? "receipt"
       : requestKind === "WITHDRAWAL"
-      ? "withdrawal"
-      : requestKind === "LOAN"
-      ? "loan"
-      : requestKind === "TRADE"
-      ? "trade"
-      : approvalKey === "PENDING"
-      ? // Fallback for older payloads that don't ship the `request` field yet
-        // but still have a PENDING approvalStatus on a fresh deposit.
-        "receipt"
-      : "none";
+        ? "withdrawal"
+        : requestKind === "LOAN"
+          ? "loan"
+          : requestKind === "TRADE"
+            ? "trade"
+            : approvalKey === "PENDING"
+              ? // Fallback for older payloads that don't ship the `request`
+                // field yet but still have a PENDING approvalStatus on a
+                // fresh deposit.
+                "receipt"
+              : "none";
 
   // For withdrawals the TA can only approve once the client has confirmed
   // payment (status === PAID_PENDING_APPROVAL). Reject stays available
@@ -941,6 +961,23 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
             </div>
           )}
         </div>
+
+        {/* Collateral notice — explains why there's nothing to approve. */}
+        {isCollateral && mode === "view" && (
+          <div className="mx-5 mb-4 flex items-start gap-3 rounded-xl ring-1 ring-[#E0DDFF]/70 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] p-3.5">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#E0DDFF] flex-shrink-0">
+              <Lock1 size={15} color="#5925DC" variant="Bold" />
+            </span>
+            <p className="text-xs text-[#475467] leading-relaxed">
+              <span className="font-semibold text-[#101828]">
+                This receipt is pledged as collateral.
+              </span>{" "}
+              The lien is between the client and their financier — the
+              financier lifts it when the client requests a release. Nothing
+              here needs your approval.
+            </p>
+          </div>
+        )}
 
         {/* Footer actions */}
         <div className="border-t border-[#E5E7EB] bg-[#FAFAFC] px-5 py-4 flex items-center gap-3">

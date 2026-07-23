@@ -8,6 +8,7 @@ import {
   CreateFinancierUserPayload,
   FinancierOrgAdminItem,
   FinancierUserAdminItem,
+  UpdateFinancierOrgPayload,
 } from "../../api/types/collateral";
 import { Paginated } from "../../api/types/common";
 import { useAuth } from "../../contexts/auth-context";
@@ -47,6 +48,35 @@ export const useCreateFinancier = () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "financiers"] });
     },
     onError: (error) => notifyError(error, "Could not create financier"),
+  });
+};
+
+/**
+ * Complete or correct an institution's KYC after onboarding — the path for
+ * attaching a licence document to an org created without one.
+ */
+export const useUpdateFinancier = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: UpdateFinancierOrgPayload;
+    }) => {
+      const { data } = await adminFinancierRoutes.update(id, payload);
+      return data.responseData;
+    },
+    onSuccess: (org) => {
+      notifySuccess(
+        `${org?.name ?? "Financier"} updated.`,
+        "Details saved",
+      );
+      queryClient.invalidateQueries({ queryKey: ["admin", "financiers"] });
+    },
+    onError: (error) => notifyError(error, "Could not update financier"),
   });
 };
 
@@ -119,5 +149,30 @@ export const useReactivateFinancier = () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "financiers"] });
     },
     onError: (error) => notifyError(error, "Could not reactivate financier"),
+  });
+};
+
+/**
+ * Terminal offboard (GLOBAL_ADMIN). Refused by the BE while the financier
+ * still holds active liens — that 409 surfaces through the shared error
+ * toast with the server's own message.
+ */
+export const useOffboardFinancier = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const { data } = await adminFinancierRoutes.offboard(id, { reason });
+      return data.responseData;
+    },
+    onSuccess: () => {
+      notifySuccess(
+        "Financier offboarded — they can no longer receive pledges.",
+        "Relationship closed",
+      );
+      queryClient.invalidateQueries({ queryKey: ["admin", "financiers"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "overview"] });
+    },
+    onError: (error) => notifyError(error, "Could not offboard financier"),
   });
 };

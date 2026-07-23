@@ -288,10 +288,34 @@ Reference prices are managed by admins (§4).
     "name": "Access Bank",
     "licenseNumber": "…",
     "licenseDocUrl": "…",
+    "contactEmail": "collateral@bank.com",
+    "phoneNumber": "+234…",
+    "address": "…",
     "logoUrl": null,
     "firstUser": { "firstName": "…", "lastName": "…", "email": "…" }
   }
   ```
+  **BASIC-KYC UPDATE (July 2026)** — financial institutions are heavily
+  regulated and resist being KYC'd, so this mirrors the tenant-creation shape
+  but with far fewer mandatory fields. **Only `name` and `firstUser` are
+  required**; `licenseNumber`, `licenseDocUrl`, `contactEmail`, `phoneNumber`
+  and `address` are all optional and omitted from the payload when blank.
+  `contactEmail` / `phoneNumber` / `address` are new and should be persisted
+  and echoed back on `FinancierOrgAdminItem`. `licenseNumber` may now be
+  absent — return `""` (or null) and the FE renders "Not provided".
+
+  ✅ **AS BUILT**: all three are persisted and read back on every
+  list/detail response, and `licenseNumber` falls back to `""`. The BE also
+  returns `tin` / `regulator` / `website` as optional pass-through fields.
+
+- **`PATCH /admin/financiers/:id`** — ✅ **IMPLEMENTED**, `GLOBAL_ADMIN` only.
+  All fields optional: `name`, `licenseNumber`, `licenseDocUrl`, `logoUrl`,
+  `contactEmail`, `phoneNumber`, `address`, `tin`, `regulator`, `website`.
+  Returns the updated `FinancierOrgAdminItem`. The FE surfaces this as
+  **Edit details** on the financiers table (GA only), reusing the create
+  drawer in edit mode — this is the supported path for completing KYC after
+  onboarding, e.g. attaching a licence document to an institution that was
+  created without one.
   **AS BUILT**: `licenseDocUrl` (optional, nullable) is stored on the org and
   returned on every list/detail/suspend/reactivate response. Uploaded with
   storage kind `LICENSE_DOC` (15 MB, PDF/image). Dedicated kinds now exist:

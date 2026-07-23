@@ -1,17 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { CopyButton, TextInput } from "@mantine/core";
+import { CopyButton, TextInput, Textarea } from "@mantine/core";
 import { Bank, Copy, People, TickCircle } from "iconsax-reactjs";
 
-import { FinancierUserCredentials } from "@/src/api/types/collateral";
-import { useCreateFinancier } from "@/src/hooks/admin-financiers/use-admin-financiers";
+import {
+  FinancierOrgAdminItem,
+  FinancierUserCredentials,
+} from "@/src/api/types/collateral";
+import {
+  useCreateFinancier,
+  useUpdateFinancier,
+} from "@/src/hooks/admin-financiers/use-admin-financiers";
 import {
   ActionButton,
   CredentialsCard,
   DrawerShell,
   SectionCard,
   fieldClasses,
+  textareaClasses,
 } from "../shared/collateral-ui";
 import {
   DocumentUploadField,
@@ -20,6 +27,8 @@ import {
 
 type AddFinancierFormProps = {
   onClose: () => void;
+  /** When provided the drawer runs in edit mode (PATCH instead of POST). */
+  financier?: FinancierOrgAdminItem | null;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,32 +38,77 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * (decision Q5). The BE returns the first user's temporary password exactly
  * once, so on success this switches to a one-time credentials view.
  */
-export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
+export const AddFinancierForm = ({
+  onClose,
+  financier,
+}: AddFinancierFormProps) => {
+  const isEdit = Boolean(financier);
   const createFinancier = useCreateFinancier();
+  const updateFinancier = useUpdateFinancier();
+  const pending = createFinancier.isPending || updateFinancier.isPending;
 
-  const [name, setName] = useState("");
-  const [licenseNumber, setLicenseNumber] = useState("");
-  const [licenseDoc, setLicenseDoc] = useState<UploadedDoc | null>(null);
+  const [name, setName] = useState(financier?.name ?? "");
+  const [licenseNumber, setLicenseNumber] = useState(
+    financier?.licenseNumber ?? "",
+  );
+  const [licenseDoc, setLicenseDoc] = useState<UploadedDoc | null>(
+    financier?.licenseDocUrl
+      ? { url: financier.licenseDocUrl, name: "License on file" }
+      : null,
+  );
+  const [contactEmail, setContactEmail] = useState(
+    financier?.contactEmail ?? "",
+  );
+  const [phoneNumber, setPhoneNumber] = useState(financier?.phoneNumber ?? "");
+  const [address, setAddress] = useState(financier?.address ?? "");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [credentials, setCredentials] =
     useState<FinancierUserCredentials | null>(null);
 
-  const canSubmit =
-    name.trim().length > 1 &&
-    licenseNumber.trim().length > 0 &&
-    firstName.trim().length > 0 &&
-    lastName.trim().length > 0 &&
-    EMAIL_RE.test(email.trim());
+  /*
+   * Basic KYC only: banks are already heavily regulated and bristle at being
+   * KYC'd, so the institution's name and a user to sign in are all we insist
+   * on — licence details and contact info are captured when offered. Edit
+   * mode touches the institution only; its users are managed separately.
+   */
+  const canSubmit = isEdit
+    ? name.trim().length > 1
+    : name.trim().length > 1 &&
+      firstName.trim().length > 0 &&
+      lastName.trim().length > 0 &&
+      EMAIL_RE.test(email.trim());
 
   const submit = () => {
-    if (!canSubmit || createFinancier.isPending) return;
+    if (!canSubmit || pending) return;
+
+    if (isEdit && financier) {
+      updateFinancier.mutate(
+        {
+          id: financier.id,
+          payload: {
+            name: name.trim(),
+            licenseNumber: licenseNumber.trim() || undefined,
+            licenseDocUrl: licenseDoc?.url ?? undefined,
+            contactEmail: contactEmail.trim() || undefined,
+            phoneNumber: phoneNumber.trim() || undefined,
+            address: address.trim() || undefined,
+          },
+        },
+        { onSuccess: onClose },
+      );
+      return;
+    }
+
     createFinancier.mutate(
       {
         name: name.trim(),
-        licenseNumber: licenseNumber.trim(),
+        licenseNumber: licenseNumber.trim() || undefined,
         licenseDocUrl: licenseDoc?.url ?? undefined,
+        contactEmail: contactEmail.trim() || undefined,
+        phoneNumber: phoneNumber.trim() || undefined,
+        address: address.trim() || undefined,
         firstUser: {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
@@ -105,27 +159,33 @@ export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
 
   return (
     <DrawerShell
-      eyebrow="New financier"
-      title="Add a financial institution"
-      subtitle="Create the institution and its first user in one step — you'll get their one-time login credentials to share."
+      eyebrow={isEdit ? "Edit financier" : "New financier"}
+      title={isEdit ? financier!.name : "Add a financial institution"}
+      subtitle={
+        isEdit
+          ? "Update the institution's details — use this to complete KYC, such as attaching a licence document captured after onboarding."
+          : "Create the institution and its first user in one step — you'll get their one-time login credentials to share."
+      }
       icon={<Bank size={20} color="#fff" variant="Bold" />}
       onClose={onClose}
-      closeDisabled={createFinancier.isPending}
+      closeDisabled={pending}
       footer={
         <>
-          <ActionButton
-            variant="subtle"
-            onClick={onClose}
-            disabled={createFinancier.isPending}
-          >
+          <ActionButton variant="subtle" onClick={onClose} disabled={pending}>
             Cancel
           </ActionButton>
           <ActionButton
             variant="primary"
             onClick={submit}
-            disabled={!canSubmit || createFinancier.isPending}
+            disabled={!canSubmit || pending}
           >
-            {createFinancier.isPending ? "Creating…" : "Create Financier"}
+            {pending
+              ? isEdit
+                ? "Saving…"
+                : "Creating…"
+              : isEdit
+                ? "Save changes"
+                : "Create Financier"}
           </ActionButton>
         </>
       }
@@ -137,7 +197,7 @@ export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
         tint="bg-[radial-gradient(120%_120%_at_100%_0%,#EFF8FF_0%,#FFFFFF_55%)]"
         ring="ring-[#B2DDFF]/40"
         title="Institution"
-        subtitle="The bank or financial institution receiving pledges."
+        subtitle="Basic details only — regulated institutions are verified off-platform."
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <TextInput
@@ -150,7 +210,6 @@ export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
           />
           <TextInput
             label="License number"
-            withAsterisk
             placeholder="e.g. CBN-AB-2026-014"
             value={licenseNumber}
             onChange={(e) => setLicenseNumber(e.currentTarget.value)}
@@ -159,7 +218,30 @@ export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
               input: `${fieldClasses.input} font-mono tracking-wider`,
             }}
           />
+          <TextInput
+            label="Contact email"
+            placeholder="collateral@bank.com"
+            value={contactEmail}
+            onChange={(e) => setContactEmail(e.currentTarget.value)}
+            classNames={fieldClasses}
+          />
+          <TextInput
+            label="Phone number"
+            placeholder="+234…"
+            value={phoneNumber}
+            onChange={(e) => setPhoneNumber(e.currentTarget.value)}
+            classNames={fieldClasses}
+          />
         </div>
+
+        <Textarea
+          label="Head office address"
+          placeholder="Street, city, state"
+          minRows={2}
+          value={address}
+          onChange={(e) => setAddress(e.currentTarget.value)}
+          classNames={textareaClasses}
+        />
 
         <DocumentUploadField
           kind="LICENSE_DOC"
@@ -167,10 +249,12 @@ export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
           optional
           value={licenseDoc}
           onChange={setLicenseDoc}
-          disabled={createFinancier.isPending}
+          disabled={pending}
         />
       </SectionCard>
 
+      {/* Users are invited from the team modal once the org exists. */}
+      {isEdit ? null : (
       <SectionCard
         icon={<People size={16} color="currentColor" variant="Bold" />}
         iconColor="#5925DC"
@@ -213,6 +297,7 @@ export const AddFinancierForm = ({ onClose }: AddFinancierFormProps) => {
           classNames={fieldClasses}
         />
       </SectionCard>
+      )}
     </DrawerShell>
   );
 };

@@ -13,6 +13,7 @@ import {
   CreateReleaseRequestPayload,
   FinancierDashboardSummary,
   FinancierOrgAdminItem,
+  FinancierOrgStatus,
   FinancierOtpResponse,
   FinancierSettings,
   FinancierSummary,
@@ -26,6 +27,7 @@ import {
   PledgeListParams,
   ReceiptEncumbranceDetail,
   ReceiptValuation,
+  UpdateFinancierOrgPayload,
   RejectPledgePayload,
   RejectReleasePayload,
   ReleaseRequest,
@@ -177,6 +179,13 @@ export const adminFinancierRoutes = {
   detail: (id: string) =>
     api.get<ApiResponse<FinancierOrgAdminItem>>(`/admin/financiers/${id}`),
 
+  /** GLOBAL_ADMIN — complete or correct an institution's KYC after onboarding. */
+  update: (id: string, data: UpdateFinancierOrgPayload) =>
+    api.patch<ApiResponse<FinancierOrgAdminItem>>(
+      `/admin/financiers/${id}`,
+      data,
+    ),
+
   users: (id: string) =>
     api.get<ApiResponse<FinancierUserAdminItem[]>>(
       `/admin/financiers/${id}/users`,
@@ -188,7 +197,7 @@ export const adminFinancierRoutes = {
       data,
     ),
 
-  list: (params?: { status?: "ACTIVE" | "SUSPENDED" }) =>
+  list: (params?: { status?: FinancierOrgStatus }) =>
     api.get<ApiResponse<Paginated<FinancierOrgAdminItem>>>(
       "/admin/financiers",
       { params: sanitizeParams(params) },
@@ -202,6 +211,18 @@ export const adminFinancierRoutes = {
   reactivate: (id: string) =>
     api.post<ApiResponse<FinancierOrgAdminItem>>(
       `/admin/financiers/${id}/reactivate`,
+    ),
+
+  /**
+   * Terminate the institution's participation entirely (GLOBAL_ADMIN).
+   * Distinct from `suspend`, which is a reversible pause: offboarding
+   * closes the commercial relationship and is refused (409
+   * ACTIVE_LIENS_EXIST) while the financier still holds collateral.
+   */
+  offboard: (id: string, data: { reason: string }) =>
+    api.post<ApiResponse<FinancierOrgAdminItem>>(
+      `/admin/financiers/${id}/offboard`,
+      data,
     ),
 
   warehouseLinks: (params?: { status?: WarehouseLinkStatus }) =>

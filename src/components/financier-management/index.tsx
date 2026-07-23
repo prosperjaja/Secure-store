@@ -3,10 +3,15 @@
 import { useState } from "react";
 import { Add, Bank, Buildings2 } from "iconsax-reactjs";
 
-import { WarehouseLinkStatus } from "@/src/api/types/collateral";
+import {
+  FinancierOrgAdminItem,
+  WarehouseLinkStatus,
+} from "@/src/api/types/collateral";
 import { useAdminFinanciers } from "@/src/hooks/admin-financiers/use-admin-financiers";
 import { useAdminWarehouseLinks } from "@/src/hooks/admin-financiers/use-admin-warehouse-links";
 import { useDrawerContext } from "@/src/components/providers/drawer-provider";
+import { useAuth } from "@/src/contexts/auth-context";
+import { UserRole } from "@/src/types/auth";
 import {
   ActionButton,
   ListState,
@@ -21,6 +26,15 @@ type TopTab = "financiers" | "onboarding";
 
 export const FinancierManagement = () => {
   const { openDrawer, closeDrawer } = useDrawerContext();
+  const { user } = useAuth();
+  /*
+   * Onboarding a financial institution is a platform-level commercial
+   * relationship (and SecureStore's licensing revenue), so only the Global
+   * Admin creates or offboards one. A Tenant Admin still sees the register
+   * — they need to know who can finance their clients — and still approves
+   * warehouse links, since a warehouse is a subset of their tenant.
+   */
+  const isGlobalAdmin = user?.role === UserRole.GLOBAL_ADMIN;
   const [topTab, setTopTab] = useState<TopTab>("financiers");
   const [linkStatus, setLinkStatus] = useState<WarehouseLinkStatus | "ALL">(
     "PENDING",
@@ -40,15 +54,27 @@ export const FinancierManagement = () => {
       size: "45%",
     });
 
+  const openEditFinancier = (financier: FinancierOrgAdminItem) =>
+    openDrawer({
+      component: (
+        <AddFinancierForm financier={financier} onClose={closeDrawer} />
+      ),
+      size: "45%",
+    });
+
   return (
     <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
       <PageHeader
         eyebrow="Collateral network"
         title="Financiers"
-        subtitle="Financial institutions that finance commodities stored in your warehouses — manage them and review their warehouse onboarding requests."
+        subtitle={
+          isGlobalAdmin
+            ? "Financial institutions licensed to finance commodities across the platform. Onboard them here; tenants approve which of their warehouses each one may serve."
+            : "Financial institutions that finance commodities stored in your warehouses — review and approve their warehouse onboarding requests."
+        }
         icon={<Bank size={20} color="#fff" variant="Bold" />}
         actions={
-          topTab === "financiers" ? (
+          topTab === "financiers" && isGlobalAdmin ? (
             <ActionButton
               variant="primary"
               onClick={openAddFinancier}
@@ -103,20 +129,34 @@ export const FinancierManagement = () => {
             error={financiersQuery.isError}
             empty={financiers.length === 0}
             emptyTitle="No financiers yet"
-            emptyMessage="Add a financial institution so clients can pledge their receipts for financing."
+            emptyMessage={
+              isGlobalAdmin
+                ? "Onboard a financial institution so clients can pledge their receipts for financing."
+                : "Once the platform operator onboards a financial institution, it will appear here."
+            }
             emptyIcon={<Bank size={22} color="#4A3AFF" variant="Bold" />}
             emptyAction={
-              <ActionButton variant="primary" size="sm" onClick={openAddFinancier}>
-                <Add size={14} color="#fff" />
-                Add Financier
-              </ActionButton>
+              isGlobalAdmin ? (
+                <ActionButton
+                  variant="primary"
+                  size="sm"
+                  onClick={openAddFinancier}
+                >
+                  <Add size={14} color="#fff" />
+                  Add Financier
+                </ActionButton>
+              ) : undefined
             }
             onRetry={() => financiersQuery.refetch()}
           />
           {!financiersQuery.isLoading &&
           !financiersQuery.isError &&
           financiers.length > 0 ? (
-            <FinanciersTable financiers={financiers} />
+            <FinanciersTable
+              financiers={financiers}
+              canManage={isGlobalAdmin}
+              onEdit={openEditFinancier}
+            />
           ) : null}
         </>
       ) : (

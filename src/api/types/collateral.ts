@@ -187,10 +187,17 @@ export interface WarehouseLink {
   agreementDocUrl?: string | null;
   signedAt?: string | null;
   decisionReason?: string | null;
-  /** Position stats are not implemented BE-side yet — currently always null. */
+  /**
+   * Live rollups on the list endpoint. The onboard/offboard mutations don't
+   * compute them inline and return null — the FE refetches the list after
+   * mutating.
+   *  - totalStockValue: the whole warehouse's stock × current prices
+   *  - lienedValue: THIS financier's remaining liens × current prices
+   */
   totalStockValue?: string | null;
   lienedValue?: string | null;
   clientCount?: number | null;
+  currency?: string | null;
 }
 
 /** Warehouse a financier can onboard (no link yet, or previous link ended). */
@@ -251,11 +258,19 @@ export interface UpdateFinancierSettingsPayload {
 /* ───── Tenant-admin surfaces (decisions Q3 + Q5) ───── */
 
 /** POST /admin/financiers — org + first user created in one step. */
+/**
+ * Basic KYC only. Financial institutions are already heavily regulated, so
+ * this mirrors the tenant-creation shape but keeps almost everything
+ * optional — `name` and `firstUser` are the only required fields.
+ */
 export interface CreateFinancierOrgPayload {
   name: string;
-  licenseNumber: string;
-  /** Uploaded license certificate (storage kind LICENSE_DOC). Optional. */
+  licenseNumber?: string;
+  /** Uploaded license certificate (storage kind LICENSE_DOC). */
   licenseDocUrl?: string | null;
+  contactEmail?: string;
+  phoneNumber?: string;
+  address?: string;
   logoUrl?: string | null;
   firstUser: {
     firstName: string;
@@ -264,15 +279,43 @@ export interface CreateFinancierOrgPayload {
   };
 }
 
+/**
+ * PATCH /admin/financiers/:id (GLOBAL_ADMIN). Every field optional — used
+ * to complete KYC after onboarding (e.g. attaching a licence document to an
+ * institution that was created without one).
+ */
+export interface UpdateFinancierOrgPayload {
+  name?: string;
+  licenseNumber?: string;
+  licenseDocUrl?: string;
+  logoUrl?: string;
+  contactEmail?: string;
+  phoneNumber?: string;
+  address?: string;
+  tin?: string;
+  regulator?: string;
+  website?: string;
+}
+
+/** OFFBOARDED is terminal — the relationship is closed, not paused. */
+export type FinancierOrgStatus = "ACTIVE" | "SUSPENDED" | "OFFBOARDED";
+
 export interface FinancierOrgAdminItem {
   id: string;
   name: string;
+  /** Empty string when the institution was onboarded without one. */
   licenseNumber: string;
+  contactEmail?: string | null;
+  phoneNumber?: string | null;
+  address?: string | null;
+  tin?: string | null;
+  regulator?: string | null;
+  website?: string | null;
   /** null when no license document was uploaded (create-only for now — no
    *  PATCH endpoint exists to backfill). */
   licenseDocUrl?: string | null;
   logoUrl?: string | null;
-  status: "ACTIVE" | "SUSPENDED";
+  status: FinancierOrgStatus;
   lienCount?: number;
   warehouseCount?: number;
   createdAt: string;
