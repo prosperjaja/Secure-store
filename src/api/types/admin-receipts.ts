@@ -144,6 +144,13 @@ export interface AdminReceipt {
   /** Populated ONLY for HELD_* rows. Drives the TA approve-button branching
    *  between /admin/receipts/:id/approve and /withdrawals|loans/:id/approve. */
   request?: AdminReceiptActiveRequest | null;
+  /**
+   * For the signed-in admin: approving this would be refused with
+   * SELF_APPROVAL_NOT_ALLOWED, because they recorded the deposit or
+   * confirmed the payment of the withdrawal holding it. Per caller: two
+   * admins see different values. The approve routes still check.
+   */
+  selfApprovalBlocked?: boolean;
   // Storage + measurement
   warehouseSection?: string;
   /** Backend ships this as a string ("300", "100" …). Legacy fixtures and
@@ -222,6 +229,12 @@ export interface AdminReceiptListParams {
   clientId?: string;
   page?: string | number;
   limit?: string | number;
+}
+
+/** `GET /admin/receipts/pending-approvals`, oldest first (B-19). */
+export interface PendingApprovalsParams {
+  page?: number;
+  limit?: number;
 }
 
 export interface ApproveReceiptPayload {

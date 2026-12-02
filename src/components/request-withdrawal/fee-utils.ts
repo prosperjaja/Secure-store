@@ -4,6 +4,7 @@ import {
   WithdrawalFeePeriod,
   WithdrawalFeePolicy,
 } from "../../api/types/withdrawals";
+import { formatDate, formatEndDay } from "../../lib/format";
 
 export interface FeeLine {
   label: string;
@@ -78,26 +79,8 @@ export const formatCurrency = (amount: number) =>
     maximumFractionDigits: 2,
   }).format(amount);
 
-const UNIT_LABELS: Record<string, string> = {
-  METRIC_TON: "MT",
-  METRIC_TONS: "MT",
-  METRIC_TONNE: "MT",
-  MT: "MT",
-  KILOGRAM: "kg",
-  KILOGRAMS: "kg",
-  KG: "kg",
-  LITER: "L",
-  LITERS: "L",
-  LITRE: "L",
-  LITRES: "L",
-  L: "L",
-};
-
-export const formatUnit = (unit?: string | null): string => {
-  if (!unit) return "";
-  const key = unit.toUpperCase();
-  return UNIT_LABELS[key] ?? unit;
-};
+// Unit labels moved to lib/format; re-exported for existing importers.
+export { formatUnit } from "../../lib/format";
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   NGN: "₦",
@@ -168,22 +151,20 @@ const dayDiff = (from?: string | null, to?: string | null): number | null => {
   return Math.max(0, Math.round((b - a) / 86_400_000));
 };
 
-const shortDate = (iso?: string | null): string | null => {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-};
+const validDate = (iso?: string | null): iso is string =>
+  Boolean(iso) && !Number.isNaN(new Date(iso as string).getTime());
 
-/** "Apr 15, 2026 → May 23, 2026 (38 days)" — returns "" when both ends are missing. */
+/** "15 Apr 2026 → 22 May 2026 (38 days)" — returns "" when both ends are
+ *  missing. `throughDate` is an exclusive end (midnight after the last
+ *  day), so it shows the last day it covers (R-19). */
 export const formatPeriod = (period?: WithdrawalFeePeriod | null): string => {
   if (!period) return "";
-  const from = shortDate(period.depositDate);
-  const to = shortDate(period.throughDate);
+  const from = validDate(period.depositDate)
+    ? formatDate(period.depositDate)
+    : null;
+  const to = validDate(period.throughDate)
+    ? formatEndDay(period.throughDate)
+    : null;
   if (!from && !to) return "";
   const range = [from, to].filter(Boolean).join(" → ");
   const days = dayDiff(period.depositDate, period.throughDate);

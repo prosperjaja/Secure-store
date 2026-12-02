@@ -27,6 +27,11 @@ export interface AdminWarehouse {
   _count?: { receipts?: number; [key: string]: unknown };
   createdAt?: string;
   updatedAt?: string;
+  /** Desk sign-in fields. Only the tenant admin's own
+   *  `GET /admin/warehouses/:id` carries them. */
+  email?: string | null;
+  mustChangePassword?: boolean;
+  passwordSetAt?: string | null;
 }
 
 export interface AdminWarehouseMeta {
@@ -167,7 +172,8 @@ export interface AdminWarehouseDetail extends AdminWarehouse {
 
 export interface CreateAdminWarehousePayload {
   name: string;
-  location?: string;
+  /** Required on create (BE `CreateWarehouseDto`). */
+  location: string;
   code: string;
   type?: WarehouseType;
   state?: string;
@@ -177,7 +183,19 @@ export interface CreateAdminWarehousePayload {
   managerIds?: string[];
 }
 
+/** `managerIds` and `commodityIds` only ever add: removal goes through
+ *  `DELETE /admin/managers/:id/warehouses/:warehouseId` and
+ *  `DELETE /admin/warehouses/:id/commodities/:commodityId`. */
 export type UpdateAdminWarehousePayload = Partial<CreateAdminWarehousePayload>;
+
+/** Field limits from the BE warehouse DTOs. */
+export const WAREHOUSE_FIELD_MAX = {
+  name: 120,
+  location: 200,
+  code: 40,
+  state: 80,
+  address: 300,
+} as const;
 
 export interface AssignWarehouseManagersPayload {
   managerIds: string[];
@@ -203,6 +221,8 @@ export interface SetWarehouseCredentialsPayload {
 export interface WarehouseCredentialsReveal {
   email: string;
   initialPassword: string;
+  /** `${FRONTEND_URL}/warehouse-sign-in`, where the desk signs in. */
+  loginUrl?: string;
 }
 
 export interface SetWarehouseCredentialsResponse {
@@ -288,6 +308,23 @@ export const WAREHOUSE_RECEIPT_APPROVAL_STATUS_LABELS: Record<
 };
 
 /* ────────────── Helpers ────────────── */
+
+/**
+ * Where the desk's shared sign-in stands. `mustChangePassword` defaults to
+ * true, so it only means "change pending" once credentials exist; any
+ * roster change or credential reset sets it again.
+ */
+export type DeskPasswordState = "not-set-up" | "change-pending" | "active";
+
+export const deskPasswordState = (
+  w?: Pick<AdminWarehouse, "email" | "mustChangePassword"> | null
+): DeskPasswordState | null => {
+  if (!w || (w.email === undefined && w.mustChangePassword === undefined)) {
+    return null;
+  }
+  if (!w.email) return "not-set-up";
+  return w.mustChangePassword ? "change-pending" : "active";
+};
 
 export const warehouseManagerName = (m?: WarehouseManagerRef | null): string =>
   [m?.firstName, m?.lastName]

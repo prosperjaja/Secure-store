@@ -24,7 +24,7 @@ export const useForceReleaseLien = () => {
     },
     onSuccess: () => {
       notifySuccess(
-        "Lien force-released. Both the financier and the client have been notified.",
+        "Lien force-released. The bank and the client have been notified.",
         "Force release recorded",
       );
       queryClient.invalidateQueries({ queryKey: ["financier", "liens"] });

@@ -1,0 +1,87 @@
+/*
+ * App-wide chrome for Mantine overlays (Modal, Drawer, Menu, Popover,
+ * Tooltip). Wired up in ui/theme.tsx. Unlayered, so these beat Mantine's
+ * layered defaults without !important; per-call Tailwind `!` classes still
+ * win where a screen needs something different.
+ */
+
+/* ── Modal / Drawer ─────────────────────────────────────────────── */
+.modalContent {
+  box-shadow: var(--shadow-lg);
+}
+
+.modalHeader {
+  gap: 12px;
+}
+
+.modalTitle {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+  color: var(--color-gray-900);
+}
+
+.modalClose {
+  color: var(--color-gray-500);
+  border-radius: 8px;
+
+  &:hover {
+    background: var(--color-gray-100);
+    color: var(--color-gray-800);
+  }
+}
+
+/* ── Menu ───────────────────────────────────────────────────────── */
+.menuDropdown {
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--color-gray-200);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+.menuItem {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: var(--menu-item-color, var(--color-gray-800));
+
+  &:where(:hover, :focus, [data-hovered]):where(:not(:disabled, [data-disabled])) {
+    background: var(--menu-item-hover, var(--color-gray-100));
+  }
+
+  &:where([data-disabled]) {
+    color: var(--color-gray-400);
+  }
+}
+
+.menuLabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-gray-500);
+}
+
+.menuDivider {
+  border-color: var(--color-gray-100);
+}
+
+/* ── Popover ────────────────────────────────────────────────────── */
+.popoverDropdown {
+  background: #fff;
+  border: 1px solid var(--color-gray-200);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+/* ── Tooltip ────────────────────────────────────────────────────── */
+.tooltip {
+  /* `color="dark"` etc. still maps through --tooltip-bg. */
+  background: var(--tooltip-bg, var(--color-gray-900));
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}

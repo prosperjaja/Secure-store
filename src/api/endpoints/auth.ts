@@ -5,8 +5,6 @@ import {
   LoginPayload,
   LoginResponseData,
   MeResponse,
-  RefreshTokenPayload,
-  RefreshTokenResponseData,
   ResetPasswordPayload,
   WarehouseChangePasswordPayload,
   WarehouseChangePasswordResponse,
@@ -20,10 +18,17 @@ export const authRoutes = {
   login: (data: LoginPayload) =>
     api.post<ApiResponse<LoginResponseData>>("/auth/login", data),
 
-  refresh: (data: RefreshTokenPayload) =>
-    api.post<ApiResponse<RefreshTokenResponseData>>("/auth/refresh", data),
-
-  logout: () => api.post<ApiResponse<null>>("/auth/logout"),
+  /**
+   * Ends the session on the backend too. It carries the session's own token,
+   * since sign-out clears the stored one straight after, and `keepalive`, so
+   * it still goes out when a new page loads at once. Nothing waits on it.
+   */
+  logout: (token: string) =>
+    api.post<ApiResponse<null>>("/auth/logout", undefined, {
+      headers: { Authorization: `Bearer ${token}` },
+      adapter: ["fetch", "xhr"],
+      fetchOptions: { keepalive: true },
+    }),
 
   forgotPassword: (data: ForgotPasswordPayload) =>
     api.post<ApiResponse<null>>("/auth/forgot-password", data),

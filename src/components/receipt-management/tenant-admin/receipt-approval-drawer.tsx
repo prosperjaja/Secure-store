@@ -1,13 +1,7 @@
 "use client";
 
-import { Skeleton } from "@mantine/core";
-import {
-  CloseCircle,
-  Receipt1,
-  Refresh,
-  TickCircle,
-  Warning2,
-} from "iconsax-reactjs";
+import { useEffect, useState } from "react";
+import { CloseButton, Skeleton } from "@mantine/core";
 
 import {
   AdminReceipt,
@@ -15,164 +9,186 @@ import {
   receiptCommodityName,
   receiptWarehouseName,
 } from "../../../api/types/admin-receipts";
+import { LIST_PAGE_SIZE } from "../../../api/types/common";
 import { usePendingApprovals } from "../../../hooks/admin-receipts/use-pending-approvals";
+import { EmptyState } from "../../shared/empty-state";
+import { Pagination } from "../../ui/data-table";
+import { Button } from "../../ui/mantine/button";
+import { StatusBadge } from "../../ui/status-badge";
+import { formatDate, formatQtyUnit } from "../../../lib/format";
 
 type Props = {
   onClose: () => void;
   onViewReceipt: (receipt: AdminReceipt) => void;
 };
 
-const formatDate = (d?: string | null) => {
-  if (!d) return "—";
-  const date = new Date(d);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+/** What the TA is being asked to decide on for a queued receipt. */
+const requestLabel = (r: AdminReceipt): string => {
+  switch ((r.request?.kind ?? "").toUpperCase()) {
+    case "WITHDRAWAL":
+      return "Withdrawal";
+    case "LOAN":
+      return "Loan";
+    case "TRADE":
+      return "Trade";
+    default:
+      return "Deposit";
+  }
+};
+
+const quantityOf = (r: AdminReceipt) =>
+  formatQtyUnit(
+    r.quantity ?? r.weightMt,
+    r.quantityUnit ??
+      r.commodity?.unitOfMeasure ??
+      (typeof r.weightMt === "number" ? "METRIC_TON" : undefined),
+  );
+
+/** Maker-checker: this admin recorded or confirmed it, so another approves. */
+export const AnotherAdminBadge = () => (
+  <span title="You recorded or confirmed this, so another administrator must approve it. You can still reject it.">
+    <StatusBadge tone="neutral" label="Another admin approves" />
+  </span>
+);
+
+/**
+ * One queued receipt: what it is, who it belongs to and a Review button
+ * that opens the details modal where the decision is made. Shared by the
+ * drawer and the queue card on the receipts page.
+ */
+export const PendingApprovalRow = ({
+  receipt: r,
+  onReview,
+}: {
+  receipt: AdminReceipt;
+  onReview: (receipt: AdminReceipt) => void;
+}) => {
+  const qty = quantityOf(r);
+  return (
+    <li className="flex items-center justify-between gap-3 px-5 py-3.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-sm font-medium text-gray-900">
+            {receiptCommodityName(r)}
+            {qty !== "—" && (
+              <span className="font-normal text-gray-500 tabular-nums">
+                {" "}
+                · {qty}
+              </span>
+            )}
+          </span>
+          <StatusBadge tone="neutral" label={requestLabel(r)} />
+          {r.selfApprovalBlocked && <AnotherAdminBadge />}
+        </div>
+        <span className="truncate text-xs text-gray-500">
+          {receiptClientName(r)} · {receiptWarehouseName(r)} ·{" "}
+          {formatDate(
+            r.request?.requestedAt ??
+              r.depositDate ??
+              r.dateIssued ??
+              r.createdAt,
+          )}
+        </span>
+      </div>
+      <Button
+        variant="default"
+        size="xs"
+        onClick={() => onReview(r)}
+        aria-label={`Review ${r.receiptNumber ?? receiptCommodityName(r)}`}
+        className="shrink-0"
+      >
+        Review
+      </Button>
+    </li>
+  );
 };
 
 export const ReceiptApprovalDrawer = ({ onClose, onViewReceipt }: Props) => {
-  const pending = usePendingApprovals();
-  const items = pending.data ?? [];
+  // The whole queue, oldest first, a page at a time (B-19).
+  const [page, setPage] = useState(1);
+  const pending = usePendingApprovals({ page, limit: LIST_PAGE_SIZE });
+  const items = pending.data?.items ?? [];
+  const total = pending.data?.meta?.total ?? 0;
+  const lastPage = Math.max(1, pending.data?.meta?.totalPages ?? 1);
+
+  // The queue shrank while open (decided elsewhere): back to the last page.
+  useEffect(() => {
+    if (!pending.isLoading && page > lastPage) setPage(lastPage);
+  }, [pending.isLoading, page, lastPage]);
 
   return (
-    <div className="flex flex-col h-full bg-white">
-      {/* Header band */}
-      <div
-        className="relative px-6 py-5 text-white overflow-hidden"
-        style={{
-          backgroundImage:
-            "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-        }}
-      >
-        <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-        <div className="relative flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/15 border border-white/20 backdrop-blur">
-              <Receipt1 size={18} color="#fff" variant="Bold" />
-            </span>
-            <div className="flex flex-col gap-0.5">
-              <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2 py-0.5 rounded-full text-white/95">
-                Action needed
-              </span>
-              <h2 className="text-lg font-bold tracking-tight">
-                Receipts awaiting approval
-              </h2>
-              <p className="text-xs text-white/75">
-                {pending.isLoading
-                  ? "Loading…"
-                  : `${items.length} receipt${
-                      items.length === 1 ? "" : "s"
-                    } pending your review`}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1 rounded-lg hover:bg-white/15 cursor-pointer transition-colors"
-          >
-            <CloseCircle size={22} color="#fff" variant="Bold" />
-          </button>
+    <div className="flex h-full flex-col bg-white">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-base font-semibold text-gray-900">
+            Awaiting your approval
+          </h2>
+          <p className="text-sm text-gray-500">
+            {pending.isLoading
+              ? "Loading the queue…"
+              : `${total} ${
+                  total === 1 ? "request" : "requests"
+                } to review. Open one to approve or reject it.`}
+          </p>
         </div>
+        <CloseButton onClick={onClose} aria-label="Close" />
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {pending.isLoading ? (
-          <div className="p-5 flex flex-col gap-3">
+          <ul className="divide-y divide-gray-100">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="rounded-xl border border-[#E5E7EB] p-3 flex items-center gap-3"
-              >
-                <Skeleton height={36} width={36} radius="md" />
-                <div className="flex-1 flex flex-col gap-1.5">
-                  <Skeleton height={12} width="60%" />
-                  <Skeleton height={10} width="40%" />
+              <li key={i} className="flex items-center gap-3 px-5 py-4">
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <Skeleton height={12} width="55%" radius="sm" />
+                  <Skeleton height={10} width="40%" radius="sm" />
                 </div>
-                <Skeleton height={28} width={56} radius="md" />
-              </div>
-            ))}
-          </div>
-        ) : pending.isError ? (
-          <div className="p-5">
-            <div className="flex items-center gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3">
-              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
-                <Warning2 size={16} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex-1 flex flex-col">
-                <span className="text-sm font-semibold text-[#B42318]">
-                  Couldn&apos;t load pending receipts
-                </span>
-                <span className="text-xs text-[#B42318]/80">Please retry.</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => pending.refetch()}
-                disabled={pending.isFetching}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-              >
-                <Refresh
-                  size={12}
-                  color="currentColor"
-                  className={pending.isFetching ? "animate-spin" : undefined}
-                />
-                Retry
-              </button>
-            </div>
-          </div>
-        ) : items.length === 0 ? (
-          <div className="flex flex-col items-center text-center gap-2 p-10">
-            <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#ECFDF3] text-[#067647]">
-              <TickCircle size={22} color="currentColor" variant="Bold" />
-            </span>
-            <p className="text-base font-semibold text-[#101828]">
-              All caught up
-            </p>
-            <p className="text-sm text-[#667085] max-w-xs">
-              There are no receipts awaiting your approval right now.
-            </p>
-          </div>
-        ) : (
-          <ul className="divide-y divide-[#F2F4F7]">
-            {items.map((r) => (
-              <li
-                key={r.id}
-                className="flex items-start justify-between px-6 py-4 gap-3 hover:bg-[#FBFAFF]/40 transition-colors"
-              >
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#F4F3FF] text-[#5925DC] flex-shrink-0">
-                    <Receipt1 size={16} color="currentColor" variant="Bold" />
-                  </span>
-                  <div className="flex flex-col leading-tight min-w-0">
-                    <span className="text-sm font-semibold text-[#101828] truncate">
-                      {receiptCommodityName(r)} deposit
-                    </span>
-                    <span className="text-xs text-[#667085] truncate">
-                      {receiptClientName(r)} · {receiptWarehouseName(r)}
-                    </span>
-                    <span className="text-xs text-[#667085]">
-                      {formatDate(
-                        r.depositDate ?? r.dateIssued ?? r.createdAt
-                      )}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onViewReceipt(r)}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-[#4F46E5] rounded-lg hover:bg-[#4338CA] cursor-pointer transition-colors flex-shrink-0"
-                >
-                  Review
-                </button>
+                <Skeleton height={28} width={64} radius="md" />
               </li>
+            ))}
+          </ul>
+        ) : pending.isError ? (
+          <EmptyState
+            tone="error"
+            title="Couldn't load pending approvals"
+            description="Something went wrong talking to the server."
+            action={
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => pending.refetch()}
+                loading={pending.isFetching}
+              >
+                Try again
+              </Button>
+            }
+          />
+        ) : items.length === 0 ? (
+          <EmptyState
+            title="All caught up"
+            description="There are no receipts awaiting your approval right now."
+          />
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {items.map((r) => (
+              <PendingApprovalRow
+                key={r.id}
+                receipt={r}
+                onReview={onViewReceipt}
+              />
             ))}
           </ul>
         )}
       </div>
+
+      {!pending.isError && lastPage > 1 && (
+        <Pagination
+          page={page}
+          totalPages={lastPage}
+          total={total}
+          onChange={setPage}
+        />
+      )}
     </div>
   );
 };

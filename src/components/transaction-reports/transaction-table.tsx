@@ -1,11 +1,8 @@
 "use client";
 
-import { Checkbox } from "@mantine/core";
-import { ArrowLeft, ArrowRight } from "iconsax-reactjs";
-import clsx from "clsx";
-import { motion } from "framer-motion";
-
 import { ManagerListMeta } from "@/src/api/types/managers";
+import { Column, DataTable } from "@/src/components/ui/data-table";
+import { StatusBadge } from "@/src/components/ui/status-badge";
 
 interface Transaction {
   id: string;
@@ -22,239 +19,113 @@ interface Transaction {
 interface TransactionTableProps {
   transactions: Transaction[];
   loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
+  /** True when a search or type tab is narrowing the list. */
+  filtered?: boolean;
   meta?: ManagerListMeta;
   page?: number;
   onPageChange?: (page: number) => void;
   onView?: (id: string) => void;
 }
 
-const STATUS_STYLES: Record<
-  string,
-  { pill: string; dot: string; ring: string; label: string }
-> = {
-  success: {
-    pill: "bg-[#ECFDF3]",
-    dot: "bg-[#12B76A]",
-    ring: "ring-[#067647]/15",
-    label: "text-[#067647]",
-  },
-  failed: {
-    pill: "bg-[#FEF3F2]",
-    dot: "bg-[#F04438]",
-    ring: "ring-[#B42318]/15",
-    label: "text-[#B42318]",
-  },
-  pending: {
-    pill: "bg-[#FFFAEB]",
-    dot: "bg-[#F79009]",
-    ring: "ring-[#B54708]/15",
-    label: "text-[#B54708]",
-  },
-};
+const cap = (s: string) =>
+  s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : "—";
 
-const styleFor = (raw?: string) => {
-  const s = (raw ?? "").toUpperCase();
-  if (["COMPLETED", "ACTIVE", "APPROVED", "SUCCESS"].includes(s))
-    return STATUS_STYLES.success;
-  if (["FAILED", "REJECTED", "CANCELLED", "EXPIRED"].includes(s))
-    return STATUS_STYLES.failed;
-  return STATUS_STYLES.pending;
-};
-
-const prettyStatus = (raw?: string) =>
-  raw
-    ? raw
-        .replace(/_/g, " ")
-        .toLowerCase()
-        .replace(/^\w/, (c) => c.toUpperCase())
-    : "—";
+const columns: Column<Transaction>[] = [
+  {
+    key: "transaction",
+    header: "Transaction",
+    cell: (t) => (
+      <span className="whitespace-nowrap font-medium text-gray-900 tabular-nums">
+        {t.transactionId}
+      </span>
+    ),
+  },
+  {
+    key: "type",
+    header: "Type",
+    cell: (t) => cap(t.type),
+  },
+  {
+    key: "client",
+    header: "Client",
+    cell: (t) => <span className="whitespace-nowrap">{t.clientName}</span>,
+  },
+  {
+    key: "commodity",
+    header: "Commodity",
+    hideOnMobile: true,
+    cell: (t) => t.commodity,
+  },
+  {
+    key: "quantity",
+    header: "Quantity",
+    align: "right",
+    cell: (t) => <span className="whitespace-nowrap">{t.quantity}</span>,
+  },
+  {
+    key: "receipt",
+    header: "Receipt",
+    hideOnMobile: true,
+    cell: (t) => (
+      <span className="whitespace-nowrap tabular-nums">{t.receiptId}</span>
+    ),
+  },
+  {
+    key: "date",
+    header: "Date",
+    hideOnMobile: true,
+    cell: (t) => <span className="whitespace-nowrap">{t.date}</span>,
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (t) => <StatusBadge status={t.status} />,
+  },
+];
 
 export const TransactionTable = ({
   transactions,
   loading,
+  error,
+  onRetry,
+  filtered,
   meta,
   page = 1,
   onPageChange,
   onView,
-}: TransactionTableProps) => {
-  const totalPages = meta?.totalPages ?? 1;
-  const canPrev = page > 1;
-  const canNext = totalPages ? page < totalPages : false;
-  const pageNumbers: (number | "...")[] =
-    !totalPages || totalPages <= 7
-      ? Array.from({ length: Math.max(totalPages, 1) }, (_, i) => i + 1)
-      : ([1, 2, 3, "...", totalPages - 1, totalPages] as (number | "...")[]);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] overflow-hidden"
-    >
-      <div className="w-full min-w-0 overflow-x-auto">
-        <table className="w-full min-w-[900px]">
-          <thead className="bg-[#FAFAFB] border-b border-gray-100 sticky top-0 z-10">
-            <tr>
-              <th className="px-6 py-3 text-left">
-                <Checkbox size="xs" />
-              </th>
-              {[
-                "Transaction ID",
-                "Status",
-                "Client name",
-                "Date",
-                "Type",
-                "Commodity",
-                "Quantity(mt)",
-                "Receipt ID",
-                "Action",
-              ].map((label) => (
-                <th
-                  key={label}
-                  className="px-6 py-3 text-left text-[11px] font-semibold text-[#475467] uppercase tracking-wider"
-                >
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="bg-white">
-            {loading ? (
-              Array.from({ length: 6 }).map((_, idx) => (
-                <tr key={idx} className="border-b border-gray-100">
-                  {Array.from({ length: 10 }).map((__, c) => (
-                    <td key={c} className="px-6 py-4">
-                      <div className="h-4 w-20 rounded bg-gray-100 animate-pulse" />
-                    </td>
-                  ))}
-                </tr>
-              ))
-            ) : transactions.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={10}
-                  className="px-6 py-14 text-center text-sm text-[#667085]"
-                >
-                  No transactions found.
-                </td>
-              </tr>
-            ) : (
-              transactions.map((transaction, idx) => {
-              const style = styleFor(transaction.status);
-              return (
-                <tr
-                  key={transaction.id ?? idx}
-                  className={clsx(
-                    "group transition-colors duration-150 border-b border-gray-100 last:border-b-0",
-                    idx % 2 === 1 && "bg-[#FCFBFF]",
-                    "hover:!bg-[#F4F3FF]"
-                  )}
-                >
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <Checkbox size="xs" />
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-2">
-                      <span className="inline-flex items-center justify-center w-1 h-5 rounded-full bg-gradient-to-b from-[#3850d9] to-[#7a4cff] opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-                      <span className="text-sm font-semibold text-[#101828] tracking-tight">
-                        {transaction.transactionId}
-                      </span>
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span
-                      className={clsx(
-                        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ring-1 ring-inset",
-                        style.pill,
-                        style.ring,
-                        style.label
-                      )}
-                    >
-                      <span
-                        className={clsx("w-1.5 h-1.5 rounded-full", style.dot)}
-                      />
-                      {prettyStatus(transaction.status)}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-[#475467]">
-                    {transaction.clientName}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
-                    {transaction.date}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] capitalize font-medium">
-                    {(transaction.type ?? "").toLowerCase() || "—"}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467]">
-                    {transaction.commodity}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-[#475467] tabular-nums">
-                    {transaction.quantity}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-[#5925DC]">
-                    {transaction.receiptId}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => onView?.(transaction.id)}
-                      className="text-sm font-semibold text-[#475467] hover:text-[#5925DC] hover:bg-[#F4F3FF] rounded-lg py-1 px-2.5 inline-flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      View
-                    </button>
-                  </td>
-                </tr>
-              );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination */}
-      <div className="flex items-center justify-between px-6 py-4 border-t border-gray-100 bg-gradient-to-r from-[#FAFAFB] via-white to-[#FAFAFB]">
-        <button
-          onClick={() => canPrev && onPageChange?.(page - 1)}
-          disabled={!canPrev}
-          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <ArrowLeft size={16} color="#344054" />
-          Previous
-        </button>
-
-        <div className="flex items-center gap-1.5">
-          {pageNumbers.map((p, index) =>
-            p === "..." ? (
-              <span key={`e${index}`} className="px-2 text-[#475467]">
-                …
-              </span>
-            ) : (
-              <button
-                key={p}
-                onClick={() => onPageChange?.(p)}
-                className={clsx(
-                  "w-9 h-9 rounded-lg text-sm font-semibold transition-colors cursor-pointer tabular-nums",
-                  p === page
-                    ? "bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] text-white shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
-                    : "text-[#475467] hover:bg-[#F4F3FF] hover:text-[#5925DC]"
-                )}
-              >
-                {p}
-              </button>
-            )
-          )}
-        </div>
-
-        <button
-          onClick={() => canNext && onPageChange?.(page + 1)}
-          disabled={!canNext}
-          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#344054] hover:bg-gray-50 hover:border-gray-300 rounded-lg border border-gray-200 bg-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          Next
-          <ArrowRight size={16} color="#344054" />
-        </button>
-      </div>
-    </motion.div>
-  );
-};
+}: TransactionTableProps) => (
+  <DataTable
+    columns={columns}
+    rows={transactions}
+    getRowId={(t) => t.id}
+    loading={loading}
+    error={error}
+    onRetry={onRetry}
+    onRowClick={onView ? (t) => onView(t.id) : undefined}
+    minWidth={600}
+    empty={
+      filtered
+        ? {
+            title: "No transactions match",
+            description: "Try another type or search term.",
+          }
+        : {
+            title: "No transactions yet",
+            description:
+              "Deposits, withdrawals and pledges at your warehouses appear here.",
+          }
+    }
+    pagination={
+      onPageChange
+        ? {
+            page,
+            totalPages: meta?.totalPages ?? 1,
+            total: meta?.total,
+            onChange: onPageChange,
+          }
+        : undefined
+    }
+  />
+);

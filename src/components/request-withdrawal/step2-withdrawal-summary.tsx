@@ -1,17 +1,21 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { InfoCircle, Printer, ReceiptItem } from "iconsax-reactjs";
-import { motion } from "framer-motion";
+import { Printer } from "iconsax-reactjs";
 import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { gray } from "../ui/tokens";
+import { formatDate, formatQty, formatQtyUnit } from "../../lib/format";
+import { Notice, StepCard, StepFooter, StepHeading } from "./wizard-ui";
 import { useWithdrawal } from "./withdrawal-context";
 import { useCreateWithdrawal } from "../../hooks/withdrawals/use-create-withdrawal";
 import { useCancelPendingWithdrawal } from "../../hooks/withdrawals/use-cancel-pending-withdrawal";
 import { useAuth } from "../../contexts/auth-context";
-import { useWmClient } from "../../hooks/wm/use-wm-client";
 import {
   TransactionAuthGate,
   TransactionAuthValue,
+  clearStaleAuth,
+  forgetSentCode,
 } from "../shared/transaction-auth-gate";
 import { SecurityErrorBody } from "../../api/types/security";
 import { extractSecurityError } from "../../lib/security-error";
@@ -20,7 +24,8 @@ import {
   WITHDRAWAL_ERR,
   extractWithdrawalError,
 } from "../../lib/withdrawal-error";
-import { notifyError } from "../../lib/notifications";
+import { API_ERR } from "../../api/types/common";
+import { errorCode, notifyError } from "../../lib/notifications";
 import {
   formatCurrency,
   formatPeriod,
@@ -31,33 +36,24 @@ import {
 import { PendingWithdrawalResumeModal } from "./pending-withdrawal-resume-modal";
 import { CreateWithdrawalPayload, WithdrawalRecord } from "../../api/types/withdrawals";
 
-const formatDate = (value: string | Date | null | undefined) => {
-  if (!value) return "—";
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-  });
-};
-
 const Detail = ({ label, value }: { label: string; value: React.ReactNode }) => (
-  <div className="flex flex-col gap-1">
-    <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
-      {label}
-    </span>
-    <span className="text-sm font-semibold text-[#101828]">{value}</span>
+  <div className="flex min-w-0 flex-col gap-1">
+    <dt className="text-xs text-gray-500">{label}</dt>
+    <dd className="text-sm font-medium text-gray-900">{value}</dd>
   </div>
 );
 
-const SectionLabel = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex items-center gap-2 py-1">
-    <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-      {children}
-    </span>
-    <span className="flex-1 h-px bg-gradient-to-r from-gray-200 to-transparent" />
-  </div>
+const Group = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) => (
+  <section className="flex flex-col gap-3 border-t border-gray-100 pt-4 first:border-t-0 first:pt-0">
+    <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+    {children}
+  </section>
 );
 
 export const Step2WithdrawalSummary = () => {
@@ -84,14 +80,11 @@ export const Step2WithdrawalSummary = () => {
   const [pendingExisting, setPendingExisting] =
     useState<PendingWithdrawalExisting | null>(null);
 
-  // 2FA gating posture. Client-self reads from /me; WM on-behalf reads
-  // from the cached client detail (the manager just came from /clients/:id,
-  // so it's almost always in cache — useWmClient also covers the cold path).
+  // Who confirms. A manager filing for a client always needs the client's
+  // one-time code, 2FA or not (batch 2B, AZ-08). A client filing for
+  // themselves needs their PIN and a code only with 2FA on.
   const { user } = useAuth();
-  const wmClient = useWmClient(isOnBehalf ? (onBehalfClientId ?? null) : null);
-  const targetTwoFactorEnabled = isOnBehalf
-    ? Boolean(wmClient.data?.security?.twoFactorEnabled)
-    : Boolean(user?.twoFactorEnabled);
+  const gateEnabled = isOnBehalf || Boolean(user?.twoFactorEnabled);
 
   const [authValue, setAuthValue] = useState<TransactionAuthValue>({
     pin: "",
@@ -108,7 +101,7 @@ export const Step2WithdrawalSummary = () => {
 
   // Submit blocker — the gate's fields must be present whenever it's shown.
   const gateSatisfied =
-    !targetTwoFactorEnabled ||
+    !gateEnabled ||
     (isOnBehalf
       ? authValue.otp.length === 6
       : authValue.pin.length === 4 && authValue.otp.length === 6);
@@ -126,22 +119,17 @@ export const Step2WithdrawalSummary = () => {
     !haveReceiptContext
   ) {
     return (
-      <div className="flex flex-col gap-4 max-w-[720px]">
-        <p className="text-sm text-[#667085]">
-          Your session has expired. Please start the withdrawal again.
+      <StepCard>
+        <p className="text-sm text-gray-500">
+          This withdrawal is no longer in progress. Start again to pick a
+          receipt.
         </p>
         <div>
-          <Button
-            variant="primary"
-            onClick={() => goToStep(1)}
-            classNames={{
-              root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
-            }}
-          >
+          <Button variant="primary" onClick={() => goToStep(1)}>
             Start over
           </Button>
         </div>
-      </div>
+      </StepCard>
     );
   }
 
@@ -160,6 +148,11 @@ export const Step2WithdrawalSummary = () => {
   // Prefer the prefill unit — it's the receipt's canonical unit. Fall back
   // to the selected receipt row when the prefill predates the new field.
   const unitLabel = formatUnit(details.unit ?? selectedReceipt?.unit);
+  const quantityLabel = `${formatQty(form.quantity)}${unitLabel ? ` ${unitLabel}` : ""}`;
+  const authMode = isOnBehalf ? "wm-on-behalf" : "client-self";
+  // The code approved this withdrawal and is spent with it.
+  const forgetCode = () =>
+    forgetSentCode(authMode, "WITHDRAWAL", onBehalfClientId, form.receiptId);
   const lines = toFeeLines(calculation.breakdown);
   const total = calculation.totalFee;
   const policy = calculation.breakdown?.policy ?? prefill?.policy ?? null;
@@ -175,9 +168,9 @@ export const Step2WithdrawalSummary = () => {
         <head>
           <title>Withdrawal summary — ${details.receiptNumber}</title>
           <style>
-            body { font-family: system-ui, sans-serif; padding: 24px; color: #101828; }
+            body { font-family: system-ui, sans-serif; padding: 24px; color: #151a17; }
             h1, h2, h3 { margin: 0 0 8px 0; }
-            .muted { color: #667085; font-size: 12px; }
+            .muted { color: #6b756f; font-size: 12px; }
             .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; }
             .total { font-weight: 600; font-size: 16px; padding-top: 12px; }
             .section { margin-top: 16px; }
@@ -199,21 +192,18 @@ export const Step2WithdrawalSummary = () => {
     quantity: Number(form.quantity),
     reason: form.reason.trim(),
     plannedDate: form.plannedDate!,
-    // Only include the gating fields when 2FA is on — sending empty
+    // Only include the gating fields when the gate shows — sending empty
     // strings would trip the backend's format validators.
-    ...(targetTwoFactorEnabled
+    ...(gateEnabled
       ? isOnBehalf
         ? { otp: authValue.otp }
         : { pin: authValue.pin, otp: authValue.otp }
       : {}),
   });
 
+  // Flow codes first: they carry their own recovery UI. Only PIN/OTP codes
+  // go to the gate (FE-2).
   const handleErrorAfterCreate = (err: unknown) => {
-    const sec = extractSecurityError(err);
-    if (sec?.code) {
-      setAuthError(sec);
-      return;
-    }
     const wErr = extractWithdrawalError(err);
     if (wErr?.code === WITHDRAWAL_ERR.PENDING_WITHDRAWAL_EXISTS && wErr.existing) {
       // Open the resume modal. The user can either pick up the existing
@@ -231,10 +221,30 @@ export const Step2WithdrawalSummary = () => {
       const unit = wErr.unit ?? selectedReceipt?.unit ?? "";
       notifyError(
         new Error(
-          `Only ${available}${unit ? ` ${unit}` : ""} are available against this receipt right now — another caller has the rest reserved. Go back to step 1 and refile against the current balance.`
+          `Only ${formatQtyUnit(available, unit)} is available against this receipt right now — another caller has the rest reserved. Go back to step 1 and refile against the current balance.`
         ),
         "Not enough available"
       );
+      return;
+    }
+    if (errorCode(err) === API_ERR.RECEIPT_NOT_ACTIVE) {
+      // Withdrawn, listed or pledged since it was picked; the lists refresh.
+      notifyError(
+        new Error(
+          "It was withdrawn, listed or pledged in the meantime, so nothing was filed. Go back and pick another receipt."
+        ),
+        "Receipt no longer active"
+      );
+      return;
+    }
+    const sec = extractSecurityError(err);
+    if (sec) {
+      // Shown inline only. With the gate hidden there is nowhere inline to
+      // show it, so it becomes the toast.
+      if (gateEnabled) {
+        setAuthError(sec);
+        setAuthValue((v) => clearStaleAuth(v, sec.code));
+      } else notifyError(err, "Could not create withdrawal");
       return;
     }
     // Anything else is already handled by the hook's onError toast.
@@ -254,6 +264,7 @@ export const Step2WithdrawalSummary = () => {
 
     try {
       const record = await create.mutateAsync(buildPayload());
+      forgetCode();
       setWithdrawal(record);
       next();
     } catch (err) {
@@ -268,6 +279,7 @@ export const Step2WithdrawalSummary = () => {
     // breakdown), but step 3 only needs `id` to call /:id/confirm-payment.
     const synthetic: WithdrawalRecord = {
       id: existing.id,
+      reference: existing.reference ?? undefined,
       status: "PENDING_PAYMENT",
       quantity: typeof existing.quantity === "number" ? existing.quantity : 0,
       totalFee: typeof existing.fee === "number" ? existing.fee : undefined,
@@ -286,6 +298,7 @@ export const Step2WithdrawalSummary = () => {
       // unblocked, so this should succeed and land us at step 3 as
       // originally intended.
       const record = await create.mutateAsync(buildPayload());
+      forgetCode();
       setWithdrawal(record);
       next();
     } catch (err) {
@@ -301,152 +314,95 @@ export const Step2WithdrawalSummary = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-[860px]">
-      <div className="flex items-center justify-between">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold tracking-tight text-[#101828]">
-            Withdrawal summary
-          </h2>
-          <p className="text-sm text-[#667085]">
-            Confirm your details before proceeding to payment.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-6">
+      <StepHeading
+        title="Review your withdrawal"
+        description="Check the details and estimated fees before you continue to payment."
+        actions={
           <Button
-            variant="outline"
+            variant="default"
             onClick={handlePrint}
-            leftSection={<Printer size={16} color="#344054" />}
-            classNames={{
-              root: "!rounded-lg !border-[#D0D5DD] !px-4 !h-10 hover:!bg-gray-50 transition-colors",
-            }}
+            leftSection={<Printer size={16} color={gray[600]} />}
           >
             Print summary
           </Button>
-        </div>
-      </div>
+        }
+      />
 
-      <div ref={printRef} className="flex flex-col gap-4">
-        {/* Receipt summary card */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-          className="relative overflow-hidden bg-white border border-gray-100 rounded-2xl p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-        >
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
-          />
-
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF]">
-                <ReceiptItem size={18} color="#3850d9" variant="Bold" />
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
-                  Receipt ID
-                </span>
-                <span className="text-base font-bold text-[#101828] tracking-tight">
-                  {details.receiptNumber}
-                </span>
-              </div>
-            </div>
+      <div ref={printRef} className="flex flex-col gap-6">
+        <StepCard>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs text-gray-500">Receipt</span>
+            <span className="text-base font-semibold text-gray-900 tabular-nums">
+              {details.receiptNumber}
+            </span>
           </div>
 
-          <div className="flex flex-col gap-3">
-            <SectionLabel>Commodity information</SectionLabel>
-            <div className="grid grid-cols-3 gap-4">
+          <Group title="Commodity">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <Detail label="Type" value={details.commodity} />
               <Detail
                 label="Quantity"
                 value={
                   <span className="tabular-nums">
-                    {form.quantity}
+                    {formatQty(form.quantity)}
                     {unitLabel ? ` ${unitLabel}` : ""}
                   </span>
                 }
               />
-              <Detail label="Quality" value={details.grade ?? "—"} />
-            </div>
-          </div>
+              <Detail label="Grade" value={details.grade ?? "—"} />
+            </dl>
+          </Group>
 
-          <div className="flex flex-col gap-3">
-            <SectionLabel>Storage information</SectionLabel>
-            <div className="grid grid-cols-3 gap-4">
+          <Group title="Storage">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <Detail
-                label="Warehouse location"
+                label="Warehouse"
                 value={details.warehouseLocation ?? "—"}
               />
               <Detail
-                label="Date deposited"
+                label="Deposited"
                 value={formatDate(details.dateOfDeposit)}
               />
-              <Detail
-                label="Expiry date"
-                value={formatDate(details.expiryDate)}
-              />
-            </div>
-          </div>
+              <Detail label="Expires" value={formatDate(details.expiryDate)} />
+            </dl>
+          </Group>
 
-          <div className="flex flex-col gap-3">
-            <SectionLabel>Planned withdrawal</SectionLabel>
-            <div className="grid grid-cols-2 gap-4">
-              <Detail
-                label="Planned date"
-                value={formatDate(form.plannedDate)}
-              />
-            </div>
-          </div>
+          <Group title="Withdrawal">
+            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Detail label="Planned date" value={formatDate(form.plannedDate)} />
+              <div className="sm:col-span-2">
+                <Detail label="Reason" value={form.reason} />
+              </div>
+            </dl>
+          </Group>
+        </StepCard>
 
-          <div className="flex flex-col gap-2">
-            <SectionLabel>Reason for withdrawal</SectionLabel>
-            <p className="text-sm text-[#475467] leading-relaxed">
-              {form.reason}
-            </p>
-          </div>
-        </motion.div>
-
-        {/* Fee breakdown — gradient totals row */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: 0.4,
-            ease: [0.22, 1, 0.36, 1],
-            delay: 0.08,
-          }}
-          className="bg-white border border-gray-100 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
-        >
-          <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gradient-to-r from-white via-[#FAFAFC] to-[#F4F3FF]/40">
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xs">
+          <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-                Description
-              </span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-[#FFFAEB] text-[#B54708] ring-1 ring-inset ring-[#FEDF89]">
-                Estimated
-              </span>
+              <h3 className="text-base font-semibold text-gray-900">Fees</h3>
+              <StatusBadge
+                tone="neutral"
+                label={`Through ${formatDate(form.plannedDate)}`}
+              />
             </div>
-            <span className="text-[10px] font-bold text-[#475467] uppercase tracking-wider">
-              Amount (NGN)
-            </span>
+            <span className="text-xs text-gray-500">Amount (NGN)</span>
           </div>
 
-          <div className="flex flex-col px-5 py-3">
+          <div className="flex flex-col px-5 py-1">
             {lines.length === 0 ? (
-              <p className="text-sm text-[#667085] py-3 row">
-                No breakdown was returned — the total below reflects the full fee.
+              <p className="row py-3 text-sm text-gray-500">
+                No breakdown was returned. The total below is the full fee.
               </p>
             ) : (
               lines.map((line, idx) => (
                 <div
                   key={`${line.label}-${idx}`}
-                  className="flex items-center justify-between py-3 border-b border-dashed border-gray-200 last:border-0 row"
+                  className="row flex items-center justify-between gap-4 border-b border-gray-100 py-3 last:border-0"
                 >
-                  <span className="text-sm text-[#475467] font-medium">
-                    {line.label}
-                  </span>
-                  <span className="text-sm font-semibold text-[#101828] tabular-nums">
+                  <span className="text-sm text-gray-600">{line.label}</span>
+                  <span className="text-sm font-medium text-gray-900 tabular-nums">
                     {formatCurrency(line.amount)}
                   </span>
                 </div>
@@ -454,105 +410,97 @@ export const Step2WithdrawalSummary = () => {
             )}
           </div>
 
-          {/* Fee provenance — what policy drove these numbers and over what period. */}
+          {/* Fee provenance: which policy drove these numbers, over what period. */}
           {(policySummary || periodSummary) && (
-            <div className="px-5 pb-4 -mt-1 flex flex-col gap-1">
+            <div className="flex flex-col gap-1 px-5 pb-4">
               {policySummary && (
-                <p className="text-[11px] text-[#475467] leading-relaxed">
-                  <span className="font-semibold text-[#344054]">Policy:</span>{" "}
+                <p className="muted text-xs text-gray-500">
+                  <span className="font-medium text-gray-700">Policy:</span>{" "}
                   {policySummary}.
                 </p>
               )}
               {periodSummary && (
-                <p className="text-[11px] text-[#475467] leading-relaxed">
-                  <span className="font-semibold text-[#344054]">Period:</span>{" "}
+                <p className="muted text-xs text-gray-500">
+                  <span className="font-medium text-gray-700">Period:</span>{" "}
                   {periodSummary}.
                 </p>
               )}
             </div>
           )}
 
-          <div className="relative overflow-hidden p-5 text-white total"
-            style={{
-              backgroundImage:
-                "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-            }}
-          >
-            <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-            <div className="relative flex items-center justify-between">
-              <span className="text-sm font-bold uppercase tracking-wider text-white/90">
-                Estimated total
+          <div className="total flex flex-col gap-1 border-t border-gray-200 bg-gray-50 px-5 py-4">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-sm font-semibold text-gray-900">
+                Total to pay
               </span>
-              <span className="text-2xl font-bold tabular-nums bg-gradient-to-r from-white to-emerald-200 bg-clip-text text-transparent">
-                {formatCurrency(total)}
+              <span className="text-xl font-semibold text-gray-900 tabular-nums">
+                ₦{formatCurrency(total)}
               </span>
             </div>
-            <p className="relative mt-1 text-[11px] text-white/65">
-              Final amount is recomputed at dispatch and may differ as storage
-              accrues.
+            <p className="muted text-xs text-gray-500">
+              Fixed once payment is confirmed. It covers storage through the
+              planned date.
             </p>
           </div>
-        </motion.div>
+        </div>
       </div>
 
       <TransactionAuthGate
-        enabled={targetTwoFactorEnabled}
-        mode={isOnBehalf ? "wm-on-behalf" : "client-self"}
+        enabled={gateEnabled}
+        mode={authMode}
         purpose="WITHDRAWAL"
         onBehalfClientId={onBehalfClientId}
+        resourceId={form.receiptId}
+        terms={
+          isOnBehalf
+            ? { quantity: Number(form.quantity), label: quantityLabel }
+            : null
+        }
         value={authValue}
         onChange={handleAuthChange}
         serverError={authError}
       />
 
-      {/* Warning notice */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#FFF8E6] via-white to-[#FFFAEB] border border-[#FDB022]/40 rounded-2xl p-4 flex items-start gap-3">
-        <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full bg-[#FDB022]/15 blur-3xl" />
-        <span className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FEDF89] flex-shrink-0 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <InfoCircle size={16} color="#B54708" variant="Bold" />
-        </span>
-        <div className="relative flex flex-col gap-1">
-          <h4 className="text-sm font-bold tracking-tight text-[#B54708]">
-            Storage fees keep accruing
-          </h4>
-          <p className="text-xs text-[#93370D] leading-relaxed">
-            Fees continue to accrue if withdrawal is not completed within 48
-            hours of approval.
-          </p>
-        </div>
-      </div>
+      <Notice tone="warning" title={`Collect by ${formatDate(form.plannedDate)}`}>
+        The fee covers storage through the planned date. If the goods are
+        collected later, a late fee applies: the extra storage
+        {typeof policy?.latePenaltyPct === "number" && policy.latePenaltyPct > 0
+          ? `, plus a ${policy.latePenaltyPct}% late penalty`
+          : ""}
+        .
+      </Notice>
 
-      <div className="flex items-center justify-between">
-        <Button
-          variant="outline"
-          onClick={back}
-          disabled={create.isPending}
-          classNames={{ root: "!rounded-lg !border-[#D0D5DD] !px-6" }}
-        >
-          Back
-        </Button>
-        <Button
-          variant="primary"
-          loading={create.isPending}
-          onClick={handleContinue}
-          disabled={!gateSatisfied || create.isPending}
-          classNames={{
-            root: "!rounded-lg !bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !px-6 !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
-          }}
-        >
-          {/* Wording reflects whether the row already exists (back-then-
-              forward) vs. the first create. Avoids "Submit" implying a
-              fresh POST when really we're just moving past the wizard
-              checkpoint. */}
-          {withdrawal?.id
-            ? isOnBehalf
-              ? "Resume — collect payment"
-              : "Resume payment"
-            : isOnBehalf
-            ? "Continue to collect payment"
-            : "Continue to payment"}
-        </Button>
-      </div>
+      <StepFooter
+        back={
+          <Button
+            variant="default"
+            size="md"
+            onClick={back}
+            disabled={create.isPending}
+          >
+            Back
+          </Button>
+        }
+        primary={
+          <Button
+            variant="primary"
+            size="md"
+            loading={create.isPending}
+            onClick={handleContinue}
+            disabled={!gateSatisfied}
+          >
+            {/* Wording reflects whether the row already exists (back-then-
+                forward) vs. the first create. */}
+            {withdrawal?.id
+              ? isOnBehalf
+                ? "Resume: collect payment"
+                : "Resume payment"
+              : isOnBehalf
+                ? "Continue to collect payment"
+                : "Continue to payment"}
+          </Button>
+        }
+      />
 
       <PendingWithdrawalResumeModal
         existing={pendingExisting}

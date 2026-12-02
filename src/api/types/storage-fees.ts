@@ -58,8 +58,29 @@ export interface CreateStorageFeePolicyPayload {
   currency: Currency;
 }
 
-export type UpdateStorageFeePolicyPayload =
-  Partial<CreateStorageFeePolicyPayload>;
+/**
+ * On edit, `null` resets a field: warehouse or commodity back to "all",
+ * grace period or late penalty back to none (0). A missing key leaves the
+ * field as it is.
+ */
+export type UpdateStorageFeePolicyPayload = Partial<
+  Omit<
+    CreateStorageFeePolicyPayload,
+    "warehouseId" | "commodityId" | "gracePeriodDays" | "latePenaltyPct"
+  >
+> & {
+  warehouseId?: string | null;
+  commodityId?: string | null;
+  gracePeriodDays?: number | null;
+  latePenaltyPct?: number | null;
+};
+
+/** Limits from the BE storage-fee DTOs. */
+export const FEE_POLICY_LIMITS = {
+  maxRate: 1_000_000_000,
+  maxGracePeriodDays: 3650,
+  maxLatePenaltyPct: 100,
+} as const;
 
 export const STORAGE_FEE_TYPE_LABELS: Record<StorageFeeType, string> = {
   PER_MT_PER_MONTH: "Per metric ton, per month",

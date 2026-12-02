@@ -23,6 +23,9 @@ export interface UserMe {
    * when the user is a client, so the WM's view of them stays in sync.
    */
   profilePhotoUrl?: string | null;
+  /** A client's own code (e.g. "CLT-2026-0001"), for the ID card and the
+   *  profile; null for staff. */
+  clientCode?: string | null;
 }
 
 export interface UpdateUserPayload {

@@ -1,25 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CopyButton, Modal, Skeleton, TextInput } from "@mantine/core";
-import { Add, Copy, People } from "iconsax-reactjs";
+import { Modal, Skeleton, TextInput } from "@mantine/core";
+import { Add } from "iconsax-reactjs";
 
-import {
-  FinancierOrgAdminItem,
-  FinancierUserCredentials,
-} from "@/src/api/types/collateral";
+import { SentLink } from "@/src/api/types/auth";
+import { FinancierOrgAdminItem } from "@/src/api/types/collateral";
 import {
   useCreateFinancierUser,
   useFinancierUsers,
 } from "@/src/hooks/admin-financiers/use-admin-financiers";
+import { useSendPasswordReset } from "@/src/hooks/admin-global/use-admin-users";
+import { EmptyState } from "../shared/empty-state";
 import { PersonAvatar } from "../shared/person-avatar";
-import {
-  ActionButton,
-  CredentialsCard,
-  PILL,
-  StatusPill,
-  fieldClasses,
-} from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { gray } from "../ui/tokens";
+import { CredentialsPanel } from "./parts";
+import { useAuth } from "../../contexts/auth-context";
+import { UserRole } from "../../types/auth";
 
 type FinancierTeamModalProps = {
   financier: FinancierOrgAdminItem | null;
@@ -28,21 +27,31 @@ type FinancierTeamModalProps = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** TA view of a financier's team: list users + invite a colleague. New-user
- *  credentials are shown exactly once. */
+/** A financier's team: list users and, for the global admin, invite a
+ *  colleague. A new user's sign-in email shows, with where the link to set
+ *  their password went. */
 export const FinancierTeamModal = ({
   financier,
   onClose,
 }: FinancierTeamModalProps) => {
   const usersQuery = useFinancierUsers(financier?.id);
   const createUser = useCreateFinancierUser();
+  const sendReset = useSendPasswordReset();
+  // Only the global admin adds people to a bank's team; the backend
+  // refuses anyone else (FE-14).
+  const { user } = useAuth();
+  const canAddPeople = user?.role === UserRole.GLOBAL_ADMIN;
 
   const [inviting, setInviting] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
-  const [credentials, setCredentials] =
-    useState<FinancierUserCredentials | null>(null);
+  // The colleague just invited; `link` is the invite, or one sent again.
+  const [invited, setInvited] = useState<{
+    userId: string;
+    email: string;
+    link: SentLink | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!financier) {
@@ -50,7 +59,7 @@ export const FinancierTeamModal = ({
       setFirstName("");
       setLastName("");
       setEmail("");
-      setCredentials(null);
+      setInvited(null);
     }
   }, [financier]);
 
@@ -70,7 +79,11 @@ export const FinancierTeamModal = ({
       },
       {
         onSuccess: (res) => {
-          setCredentials(res.credentials);
+          setInvited({
+            userId: res.user.id,
+            email: res.credentials.email,
+            link: res.invite,
+          });
           setInviting(false);
           setFirstName("");
           setLastName("");
@@ -80,6 +93,8 @@ export const FinancierTeamModal = ({
     );
   };
 
+  const users = usersQuery.data ?? [];
+
   return (
     <Modal
       opened={Boolean(financier)}
@@ -87,133 +102,116 @@ export const FinancierTeamModal = ({
       centered
       radius="lg"
       size="md"
-      overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-      transitionProps={{ transition: "pop", duration: 220 }}
       title={
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#F4F3FF] border border-[#E0DDFF]">
-            <People size={17} color="#5925DC" variant="Bold" />
+        <span className="flex flex-col gap-0.5">
+          <span className="text-base font-semibold text-gray-900">
+            {financier?.name ?? ""}
           </span>
-          <div className="flex flex-col leading-tight">
-            <span className="text-base font-semibold tracking-tight text-[#101828]">
-              {financier?.name ?? ""}
-            </span>
-            <span className="text-xs text-[#667085]">Team members</span>
-          </div>
-        </div>
+          <span className="text-sm font-normal text-gray-500">
+            Team members
+          </span>
+        </span>
       }
-      classNames={{
-        header: "!border-b !border-gray-100 !pb-3",
-        body: "!pt-4 max-h-[70vh] overflow-y-auto",
-      }}
+      classNames={{ body: "max-h-[70vh] overflow-y-auto" }}
     >
       <div className="flex flex-col gap-4">
-        {credentials && (
-          <CredentialsCard
-            email={credentials.email}
-            temporaryPassword={credentials.temporaryPassword}
-            copyControl={
-              <CopyButton
-                value={`${credentials.email}\n${credentials.temporaryPassword}`}
-              >
-                {({ copied, copy }) => (
-                  <ActionButton variant="subtle" size="sm" onClick={copy}>
-                    <Copy size={14} color="#344054" />
-                    {copied ? "Copied!" : "Copy credentials"}
-                  </ActionButton>
-                )}
-              </CopyButton>
+        {invited && (
+          <CredentialsPanel
+            email={invited.email}
+            link={invited.link}
+            onResend={() =>
+              sendReset.mutate(invited.userId, {
+                onSuccess: (sent) =>
+                  setInvited((c) => (c ? { ...c, link: sent } : c)),
+              })
             }
+            resending={sendReset.isPending}
           />
         )}
 
         {usersQuery.isLoading ? (
-          <div className="flex flex-col gap-2">
+          <div className="divide-y divide-gray-100 rounded-lg border border-gray-200">
             {Array.from({ length: 3 }).map((_, i) => (
-              <div
-                key={i}
-                className="flex items-center gap-3 rounded-xl border border-gray-100 px-3.5 py-3"
-              >
-                <Skeleton height={34} width={34} circle />
-                <div className="flex flex-col gap-1.5 flex-1">
-                  <Skeleton height={11} width="45%" radius="xl" />
-                  <Skeleton height={9} width="65%" radius="xl" />
+              <div key={i} className="flex items-center gap-3 px-4 py-3">
+                <Skeleton height={32} width={32} circle />
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <Skeleton height={11} width="45%" radius="sm" />
+                  <Skeleton height={9} width="65%" radius="sm" />
                 </div>
               </div>
             ))}
           </div>
         ) : usersQuery.isError ? (
-          <div className="rounded-xl border border-gray-100 bg-[#F9FAFB] p-4 text-center">
-            <p className="text-sm text-[#667085]">
-              Couldn&apos;t load the team list.
-            </p>
-            <ActionButton
-              variant="subtle"
-              size="sm"
-              className="mt-2"
-              onClick={() => usersQuery.refetch()}
-            >
-              Try again
-            </ActionButton>
+          <div className="rounded-lg border border-gray-200">
+            <EmptyState
+              compact
+              tone="error"
+              title="Couldn't load the team"
+              action={
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => usersQuery.refetch()}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          </div>
+        ) : users.length === 0 ? (
+          <div className="rounded-lg border border-gray-200">
+            <EmptyState compact title="No users yet" />
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
-            {(usersQuery.data ?? []).map((u) => (
-              <div
-                key={u.id}
-                className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3 hover:border-[#E0DDFF] transition-colors"
-              >
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+            {users.map((u) => (
+              <li key={u.id} className="flex items-center gap-3 px-4 py-3">
                 <PersonAvatar
                   src={u.profilePhotoUrl}
                   name={`${u.firstName} ${u.lastName}`}
-                  size={34}
+                  size={32}
                 />
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-semibold text-[#101828] truncate">
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-medium text-gray-900">
                     {u.firstName} {u.lastName}
                   </span>
-                  <span className="text-xs text-[#667085] truncate">
-                    {u.contactEmail ?? u.email}
-                  </span>
+                  {/* Tenant admins get names and status only (D-7). */}
+                  {(u.contactEmail || u.email) && (
+                    <span className="truncate text-xs text-gray-500">
+                      {u.contactEmail ?? u.email}
+                    </span>
+                  )}
                 </div>
                 <span className="ml-auto shrink-0">
-                  <StatusPill
-                    style={
-                      (u.status ?? "").toUpperCase() === "ACTIVE"
-                        ? PILL.green("Active")
-                        : PILL.gray(u.status || "—")
-                    }
-                  />
+                  <StatusBadge status={u.status} />
                 </span>
-              </div>
+              </li>
             ))}
-            {(usersQuery.data ?? []).length === 0 && (
-              <p className="text-sm text-[#667085] text-center py-2">
-                No users yet.
-              </p>
-            )}
-          </div>
+          </ul>
         )}
 
-        {inviting ? (
-          <div className="rounded-2xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] p-4 flex flex-col gap-3">
-            <span className="text-sm font-semibold text-[#101828]">
+        {!canAddPeople ? (
+          <p className="text-sm text-gray-500">
+            SecureStore adds people to a financier&apos;s team. To add someone,
+            contact SecureStore support.
+          </p>
+        ) : inviting ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
+            <span className="text-sm font-semibold text-gray-900">
               Invite a colleague
             </span>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <TextInput
                 label="First name"
                 withAsterisk
                 value={firstName}
                 onChange={(e) => setFirstName(e.currentTarget.value)}
-                classNames={fieldClasses}
               />
               <TextInput
                 label="Last name"
                 withAsterisk
                 value={lastName}
                 onChange={(e) => setLastName(e.currentTarget.value)}
-                classNames={fieldClasses}
               />
             </div>
             <TextInput
@@ -228,36 +226,38 @@ export const FinancierTeamModal = ({
                   ? "Enter a valid email address"
                   : undefined
               }
-              classNames={fieldClasses}
             />
-            <div className="flex items-center justify-end gap-3">
-              <ActionButton
-                variant="subtle"
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="default"
                 size="sm"
                 onClick={() => setInviting(false)}
                 disabled={createUser.isPending}
               >
                 Cancel
-              </ActionButton>
-              <ActionButton
+              </Button>
+              <Button
                 variant="primary"
                 size="sm"
                 onClick={submitInvite}
-                disabled={!canInvite || createUser.isPending}
+                disabled={!canInvite}
+                loading={createUser.isPending}
               >
-                {createUser.isPending ? "Inviting…" : "Send Invite"}
-              </ActionButton>
+                Send invite
+              </Button>
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setInviting(true)}
-            className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#D0D5DD] px-3 py-3 text-sm font-medium text-[#667085] hover:border-[#7a4cff] hover:text-[#5925DC] hover:bg-[#F4F3FF]/40 transition-colors cursor-pointer"
-          >
-            <Add size={16} color="currentColor" />
-            Invite a colleague
-          </button>
+          <div>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setInviting(true)}
+              leftSection={<Add size={16} color={gray[600]} />}
+            >
+              Invite a colleague
+            </Button>
+          </div>
         )}
       </div>
     </Modal>

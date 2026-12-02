@@ -6,11 +6,20 @@ import { TextInput } from "../../../ui/mantine/TextInput";
 import { Select } from "../../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../../types/client-registration";
 import { WmOrgCompanyCategory } from "../../../../api/types/wm";
-import { SectionHeading, FormDateInput } from "../ui";
+import {
+  ACCOUNT_NUMBER_DIGITS,
+  FieldErrors,
+  FormDateInput,
+  SectionHeading,
+} from "../ui";
+import { clampToDigits } from "../identifier-field";
+import { gray } from "../../../ui/tokens";
 
 interface Props {
   formData: ClientRegistrationFormData;
   onFormDataChange: (data: ClientRegistrationFormData) => void;
+  /** Inline errors from Continue, keyed by field. */
+  errors?: FieldErrors;
 }
 
 const CATEGORY_OPTIONS: { value: WmOrgCompanyCategory; label: string }[] = [
@@ -24,6 +33,7 @@ const CATEGORY_OPTIONS: { value: WmOrgCompanyCategory; label: string }[] = [
 export const OrgStep1CompanyInfo = ({
   formData,
   onFormDataChange,
+  errors,
 }: Props) => {
   const handleChange = (
     field: keyof ClientRegistrationFormData,
@@ -42,122 +52,96 @@ export const OrgStep1CompanyInfo = ({
           subtitle="Legal & registration details from CAC"
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white p-5">
           {/* Company name spans full width */}
-          <div className="flex flex-col gap-2 md:col-span-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Registered company name
-            </label>
-            <TextInput
-              placeholder="e.g. Dealcraft Partners Ltd"
-              value={formData.companyName || ""}
-              onChange={(e) => handleChange("companyName", e.target.value)}
-            />
-          </div>
+          <TextInput
+            className="sm:col-span-2"
+            label="Registered company name"
+            withAsterisk
+            placeholder="e.g. Dealcraft Partners Ltd"
+            value={formData.companyName || ""}
+            onChange={(e) => handleChange("companyName", e.target.value)}
+            error={errors?.companyName}
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              RC Number
-            </label>
-            <TextInput
-              placeholder="e.g. RC123456"
-              value={formData.rcNumber || ""}
-              onChange={(e) => handleChange("rcNumber", e.target.value)}
-            />
-          </div>
+          <TextInput
+            label="RC number"
+            withAsterisk
+            placeholder="e.g. RC123456"
+            value={formData.rcNumber || ""}
+            onChange={(e) => handleChange("rcNumber", e.target.value)}
+            error={errors?.rcNumber}
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Company category
-            </label>
-            <Select
-              data={CATEGORY_OPTIONS}
-              placeholder="Pick category"
-              value={formData.companyCategory ?? ""}
-              onChange={(v) =>
-                handleChange(
-                  "companyCategory",
-                  (v as WmOrgCompanyCategory) || undefined
-                )
-              }
-              styles={{ dropdown: { color: "#000" } }}
-            />
-          </div>
+          <Select
+            label="Company category"
+            withAsterisk
+            data={CATEGORY_OPTIONS}
+            placeholder="Pick category"
+            value={formData.companyCategory ?? ""}
+            onChange={(v) =>
+              handleChange(
+                "companyCategory",
+                (v as WmOrgCompanyCategory) || undefined
+              )
+            }
+            error={errors?.companyCategory}
+          />
 
           {/* Conditional "other" detail */}
           {isOther && (
-            <div className="flex flex-col gap-2 md:col-span-2">
-              <label className="text-sm font-medium text-[#344054]">
-                If Other, provide detail
-              </label>
-              <TextInput
-                placeholder="Describe the company type"
-                value={formData.companyCategoryOther || ""}
-                onChange={(e) =>
-                  handleChange("companyCategoryOther", e.target.value)
-                }
-              />
-            </div>
+            <TextInput
+              className="sm:col-span-2"
+              label="If Other, provide detail"
+              withAsterisk
+              placeholder="Describe the company type"
+              value={formData.companyCategoryOther || ""}
+              onChange={(e) =>
+                handleChange("companyCategoryOther", e.target.value)
+              }
+              error={errors?.companyCategoryOther}
+            />
           )}
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Date of incorporation
-            </label>
-            <FormDateInput
-              leftSection={<Calendar size={16} color="#667085" />}
-              value={formData.dateOfIncorporation ?? null}
-              onChange={(v) =>
-                handleChange("dateOfIncorporation", v ?? undefined)
-              }
-            />
-          </div>
+          <FormDateInput
+            label="Date of incorporation"
+            leftSection={<Calendar size={16} color={gray[500]} />}
+            value={formData.dateOfIncorporation ?? null}
+            onChange={(v) =>
+              handleChange("dateOfIncorporation", v ?? undefined)
+            }
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              TIN
-            </label>
-            <TextInput
-              placeholder="e.g. TIN789012"
-              value={formData.tin || ""}
-              onChange={(e) => handleChange("tin", e.target.value)}
-            />
-          </div>
+          <TextInput
+            label="TIN"
+            placeholder="e.g. TIN789012"
+            value={formData.tin || ""}
+            onChange={(e) => handleChange("tin", e.target.value)}
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Nature of business
-            </label>
-            <TextInput
-              placeholder="e.g. Agricultural trading"
-              value={formData.natureOfBusiness || ""}
-              onChange={(e) =>
-                handleChange("natureOfBusiness", e.target.value)
-              }
-            />
-          </div>
+          <TextInput
+            label="Nature of business"
+            placeholder="e.g. Agricultural trading"
+            value={formData.natureOfBusiness || ""}
+            onChange={(e) =>
+              handleChange("natureOfBusiness", e.target.value)
+            }
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Sector / industry
-            </label>
-            <TextInput
-              placeholder="e.g. Agriculture"
-              value={formData.sectorIndustry || ""}
-              onChange={(e) => handleChange("sectorIndustry", e.target.value)}
-            />
-          </div>
+          <TextInput
+            label="Sector / industry"
+            placeholder="e.g. Agriculture"
+            value={formData.sectorIndustry || ""}
+            onChange={(e) => handleChange("sectorIndustry", e.target.value)}
+          />
 
-          <div className="flex flex-col gap-2 md:col-span-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Business address
-            </label>
-            <TextInput
-              placeholder="Street, city, state"
-              value={formData.businessAddress || ""}
-              onChange={(e) => handleChange("businessAddress", e.target.value)}
-            />
-          </div>
+          <TextInput
+            className="sm:col-span-2"
+            label="Business address"
+            placeholder="Street, city, state"
+            value={formData.businessAddress || ""}
+            onChange={(e) => handleChange("businessAddress", e.target.value)}
+          />
         </div>
       </div>
 
@@ -167,42 +151,40 @@ export const OrgStep1CompanyInfo = ({
           icon={Bank}
           title="Bank details"
           subtitle="Company payout account — this is where payments will be made"
-          grad="from-[#0E7490] to-[#0891B2]"
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Bank name
-            </label>
-            <TextInput
-              placeholder="e.g. Guaranty Trust Bank"
-              value={formData.bankName || ""}
-              onChange={(e) => handleChange("bankName", e.target.value)}
-            />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white p-5">
+          <TextInput
+            label="Bank name"
+            placeholder="e.g. Guaranty Trust Bank"
+            value={formData.bankName || ""}
+            onChange={(e) => handleChange("bankName", e.target.value)}
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Account number
-            </label>
-            <TextInput
-              placeholder="0123456789"
-              value={formData.accountNumber || ""}
-              onChange={(e) => handleChange("accountNumber", e.target.value)}
-            />
-          </div>
+          {/* A 10-digit NUBAN: digits only, capped in the handler so a
+              pasted "012 345 6789" keeps all its digits. */}
+          <TextInput
+            label="Account number"
+            placeholder="0123456789"
+            inputMode="numeric"
+            autoComplete="off"
+            value={formData.accountNumber || ""}
+            onChange={(e) =>
+              handleChange(
+                "accountNumber",
+                clampToDigits(e.target.value, ACCOUNT_NUMBER_DIGITS)
+              )
+            }
+            error={errors?.accountNumber}
+          />
 
-          <div className="flex flex-col gap-2 md:col-span-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Account name
-            </label>
-            <TextInput
-              placeholder="Should match the registered company name"
-              value={formData.accountName || ""}
-              onChange={(e) => handleChange("accountName", e.target.value)}
-            />
-          </div>
+          <TextInput
+            className="sm:col-span-2"
+            label="Account name"
+            placeholder="Should match the registered company name"
+            value={formData.accountName || ""}
+            onChange={(e) => handleChange("accountName", e.target.value)}
+          />
         </div>
       </div>
     </div>

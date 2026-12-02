@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { commodityRoutes } from "../../api";
 import { useAuth } from "../../contexts/auth-context";
 import { CommodityReceiptsParams } from "../../api/types/commodities";
@@ -42,5 +42,6 @@ export const useCommodityReceipts = (
       return { items, pagination };
     },
     enabled: isAuthenticated && !!id,
+    placeholderData: keepPreviousData,
   });
 };

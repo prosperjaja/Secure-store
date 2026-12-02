@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { financierRoutes } from "../../api";
 import {
@@ -13,8 +18,14 @@ import { Paginated } from "../../api/types/common";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
 
-export const financierWarehousesKey = (status?: WarehouseLinkStatus) =>
-  ["financier", "warehouses", status ?? "all"] as const;
+export type FinancierWarehousesParams = {
+  status?: WarehouseLinkStatus;
+  page?: number;
+  limit?: number;
+};
+
+export const financierWarehousesKey = (params?: FinancierWarehousesParams) =>
+  ["financier", "warehouses", "list", params ?? {}] as const;
 
 export const availableWarehousesKey = [
   "financier",
@@ -22,18 +33,17 @@ export const availableWarehousesKey = [
   "available",
 ] as const;
 
-export const useFinancierWarehouses = (status?: WarehouseLinkStatus) => {
+export const useFinancierWarehouses = (params?: FinancierWarehousesParams) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<Paginated<WarehouseLink>>({
-    queryKey: financierWarehousesKey(status),
+    queryKey: financierWarehousesKey(params),
     queryFn: async () => {
-      const { data } = await financierRoutes.warehouses(
-        status ? { status } : undefined,
-      );
+      const { data } = await financierRoutes.warehouses(params);
       return data.responseData;
     },
     enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
   });
 };
 

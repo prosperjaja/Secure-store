@@ -1,24 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Modal, Textarea } from "@mantine/core";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CloseButton, Modal, Textarea } from "@mantine/core";
 import {
-  CloseCircle,
   Edit2,
+  InfoCircle,
   Lock1,
-  Receipt1,
-  Refresh,
   TickCircle,
   Warning2,
 } from "iconsax-reactjs";
+import clsx from "clsx";
 
 import {
-  ADMIN_APPROVAL_STATUS_LABELS,
-  ADMIN_RECEIPT_STATUS_LABELS,
   AdminReceipt,
   AdminReceiptActiveRequest,
-  AdminReceiptApprovalStatus,
-  AdminReceiptStatus,
   AdminReceiptStorageFeePolicy,
   receiptClientName,
   receiptCommodityName,
@@ -30,110 +25,46 @@ import {
 import { useAdminReceipt } from "../../../hooks/admin-receipts/use-admin-receipt";
 import { useApproveReceipt } from "../../../hooks/admin-receipts/use-approve-receipt";
 import { useEditAdminDeposit } from "../../../hooks/admin-receipts/use-edit-admin-deposit";
+import { useAdminWarehouses } from "../../../hooks/admin-warehouses/use-admin-warehouses";
+import { useGradingCommodities } from "../../../hooks/grading/use-grading-commodities";
 import { useRejectReceipt } from "../../../hooks/admin-receipts/use-reject-receipt";
 import { useApproveLoan } from "../../../hooks/loans/use-approve-loan";
 import { useRejectLoan } from "../../../hooks/loans/use-reject-loan";
 import { useApproveWithdrawal } from "../../../hooks/withdrawals/use-approve-withdrawal";
 import { useRejectWithdrawal } from "../../../hooks/withdrawals/use-reject-withdrawal";
+import { useWithdrawalDetail } from "../../../hooks/withdrawals/use-withdrawal-detail";
+import { closeIfStale } from "../../../lib/conflicts";
+import { messageForCode, titleForCode } from "../../../lib/error-copy";
+import { errorCode } from "../../../lib/notifications";
+import { API_ERR } from "../../../api/types/common";
 import { evaluateDepositEdit } from "../../../lib/edit-permissions";
+import {
+  formatDate,
+  formatEndDay,
+  formatQty,
+  formatQtyUnit,
+} from "../../../lib/format";
 import { EditDepositModal } from "../../shared/edit-deposit-modal";
 import { PersonAvatar } from "../../shared/person-avatar";
+import { Button } from "../../ui/mantine/button";
+import { StatusBadge } from "../../ui/status-badge";
+import { brand, gray, semantic } from "../../ui/tokens";
 
 type Props = {
   opened: boolean;
   /** Receipt to view. Required to know which id to fetch. */
   receipt: AdminReceipt | null;
   onClose: () => void;
-};
-
-const STATUS_TONES: Record<
-  string,
-  { color: string; dot: string; bg: string; ring: string }
-> = {
-  ACTIVE: {
-    color: "text-[#067647]",
-    dot: "bg-[#12B76A]",
-    bg: "bg-[#ECFDF3]",
-    ring: "ring-[#ABEFC6]",
-  },
-  PLEDGED: {
-    color: "text-[#175CD3]",
-    dot: "bg-[#175CD3]",
-    bg: "bg-[#EFF8FF]",
-    ring: "ring-[#B2DDFF]",
-  },
-  LIEN: {
-    color: "text-[#B54708]",
-    dot: "bg-[#F79009]",
-    bg: "bg-[#FFFAEB]",
-    ring: "ring-[#FEDF89]",
-  },
-  WITHDRAWN: {
-    color: "text-[#475467]",
-    dot: "bg-[#98A2B3]",
-    bg: "bg-[#F2F4F7]",
-    ring: "ring-[#E4E7EC]",
-  },
-  PARTIALLY_WITHDRAWN: {
-    color: "text-[#5925DC]",
-    dot: "bg-[#5925DC]",
-    bg: "bg-[#F4F3FF]",
-    ring: "ring-[#E9D7FE]",
-  },
-  TRADED: {
-    color: "text-[#5925DC]",
-    dot: "bg-[#7a4cff]",
-    bg: "bg-[#F4F3FF]",
-    ring: "ring-[#E9D7FE]",
-  },
-  CANCELLED: {
-    color: "text-[#475467]",
-    dot: "bg-[#98A2B3]",
-    bg: "bg-[#F2F4F7]",
-    ring: "ring-[#E4E7EC]",
-  },
-  EXPIRED: {
-    color: "text-[#B42318]",
-    dot: "bg-[#F04438]",
-    bg: "bg-[#FEF3F2]",
-    ring: "ring-[#FECDCA]",
-  },
-};
-
-const APPROVAL_TONES: Record<
-  string,
-  { bg: string; text: string; ring: string }
-> = {
-  PENDING: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#FEDF89]",
-  },
-  APPROVED: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-  },
-  REJECTED: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#FECDCA]",
-  },
-};
-
-const formatDate = (d?: string | null) => {
-  if (!d) return "—";
-  const date = new Date(d);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  /** The next request waiting, named beside the confirm button so the
+   *  admin knows what opens after this one. */
+  nextUp?: string | null;
+  /** After an approve or reject: the page opens the next request. Without
+   *  it, deciding closes the modal. */
+  onDecided?: () => void;
 };
 
 const formatWeight = (r: AdminReceipt): string => {
-  if (typeof r.weightMt === "number") return `${r.weightMt} MT`;
+  if (typeof r.weightMt === "number") return formatQtyUnit(r.weightMt, "MT");
   // Backend ships `quantity` as a string (e.g. "300"); older fixtures sent it
   // as a number. Accept both, parse defensively, and pretty-print the unit
   // from the nested commodity ref when the legacy `quantityUnit` is absent.
@@ -142,22 +73,15 @@ const formatWeight = (r: AdminReceipt): string => {
     typeof rawQty === "number"
       ? rawQty
       : typeof rawQty === "string" && rawQty.trim() !== ""
-      ? Number(rawQty)
-      : NaN;
+        ? Number(rawQty)
+        : NaN;
   if (!Number.isFinite(num)) return "—";
   const unit =
     r.quantityUnit ??
     (r.commodity as { unitOfMeasure?: string | null } | undefined)
       ?.unitOfMeasure ??
     "";
-  const prettyUnit = unit
-    ? unit === "METRIC_TON"
-      ? "MT"
-      : unit === "KILOGRAM"
-      ? "kg"
-      : unit.toLowerCase().replace(/_/g, " ")
-    : "";
-  return `${num.toLocaleString()}${prettyUnit ? ` ${prettyUnit}` : ""}`;
+  return formatQtyUnit(num, unit);
 };
 
 const currencySymbol = (code?: string | null): string => {
@@ -178,42 +102,15 @@ const formatMoney = (r: AdminReceipt): string => {
   return `${currencySymbol(r.currency)}${r.storageFee.toLocaleString()}`;
 };
 
-const formatPolicyRate = (
-  p?: AdminReceiptStorageFeePolicy | null
-): string => {
+const formatPolicyRate = (p?: AdminReceiptStorageFeePolicy | null): string => {
   if (!p || typeof p.rate !== "number") return "—";
   const unit = p.feeType
-    ? STORAGE_FEE_TYPE_LABELS[p.feeType] ?? p.feeType.toLowerCase().replace(/_/g, " ")
+    ? (STORAGE_FEE_TYPE_LABELS[p.feeType] ??
+      p.feeType.toLowerCase().replace(/_/g, " "))
     : "";
   return `${currencySymbol(p.currency)}${p.rate.toLocaleString()}${
     unit ? ` ${unit}` : ""
   }`;
-};
-
-const SCOPE_TONES: Record<
-  string,
-  { bg: string; text: string; ring: string }
-> = {
-  "warehouse+commodity": {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-  },
-  warehouse: {
-    bg: "bg-[#EFF8FF]",
-    text: "text-[#175CD3]",
-    ring: "ring-[#B2DDFF]",
-  },
-  commodity: {
-    bg: "bg-[#F4F3FF]",
-    text: "text-[#5925DC]",
-    ring: "ring-[#E9D7FE]",
-  },
-  "tenant-default": {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#FEDF89]",
-  },
 };
 
 type ActionMode = "view" | "approving" | "rejecting";
@@ -233,74 +130,30 @@ const PAYMENT_CONFIRMED_STATUSES = new Set([
   "APPROVED",
 ]);
 
-const WITHDRAWAL_STATUS_TONES: Record<
-  string,
-  { bg: string; text: string; ring: string; dot: string }
-> = {
-  REQUESTED: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#FEDF89]",
-    dot: "bg-[#F79009]",
-  },
-  PENDING_PAYMENT: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#FEDF89]",
-    dot: "bg-[#F79009]",
-  },
-  PAID_PENDING_APPROVAL: {
-    bg: "bg-[#EFF8FF]",
-    text: "text-[#175CD3]",
-    ring: "ring-[#B2DDFF]",
-    dot: "bg-[#175CD3]",
-  },
-  APPROVED: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-    dot: "bg-[#12B76A]",
-  },
-  COMPLETED: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-    dot: "bg-[#12B76A]",
-  },
-  REJECTED: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#FECDCA]",
-    dot: "bg-[#F04438]",
-  },
-};
-
-const formatRequestStatus = (s?: string | null): string => {
-  if (!s) return "—";
-  return s
-    .split("_")
-    .map((p) => p.charAt(0) + p.slice(1).toLowerCase())
-    .join(" ");
-};
-
 const formatRequestQuantity = (
-  q: AdminReceiptActiveRequest["quantity"]
+  q: AdminReceiptActiveRequest["quantity"],
 ): string => {
   if (q === null || q === undefined || q === "") return "—";
   const num = typeof q === "number" ? q : Number(q);
   if (!Number.isFinite(num)) return "—";
-  return num.toLocaleString();
+  return formatQty(num);
 };
 
 const formatRequestAmount = (
   amount?: number | null,
-  currency?: string | null
+  currency?: string | null,
 ): string => {
   if (typeof amount !== "number") return "—";
   return `${currencySymbol(currency)}${amount.toLocaleString()}`;
 };
 
-export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
+export const ReceiptDetailsModal = ({
+  opened,
+  receipt,
+  onClose,
+  nextUp,
+  onDecided,
+}: Props) => {
   const id = receipt?.id ?? null;
 
   // Fetch fresh detail so we get the latest fields (approval notes, rejection
@@ -335,7 +188,48 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
   const [rejectionReason, setRejectionReason] = useState("");
   const [touched, setTouched] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  // Maker-checker (SEC-05): this admin recorded the deposit or confirmed
+  // the withdrawal's payment, so someone else has to approve it.
+  const [selfApproval, setSelfApproval] = useState(false);
   const editDeposit = useEditAdminDeposit();
+  // The organisation's commodities and warehouses, for the edit form's
+  // pickers. Loaded with the receipt, so they're there when Edit opens.
+  const gradingCommodities = useGradingCommodities({ enabled: opened });
+  const adminWarehouses = useAdminWarehouses(
+    { limit: 100 },
+    { enabled: opened },
+  );
+  const commodityOptions = useMemo(
+    () =>
+      (gradingCommodities.data ?? []).map((c) => ({
+        value: c.id,
+        label: c.name,
+      })),
+    [gradingCommodities.data],
+  );
+  const warehouseOptions = useMemo(
+    () =>
+      (adminWarehouses.data?.items ?? []).map((w) => ({
+        value: w.id,
+        label: w.name,
+      })),
+    [adminWarehouses.data],
+  );
+  const decisionRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // Bring the approve/reject form into view — the body scrolls between a
+  // fixed header and footer, so it can otherwise open below the fold.
+  useEffect(() => {
+    if (mode === "view") return;
+    decisionRef.current?.scrollIntoView({ block: "nearest" });
+  }, [mode]);
+
+  // The self-approval notice sits at the top; the refused approve form was
+  // at the bottom.
+  useEffect(() => {
+    if (selfApproval) bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [selfApproval]);
 
   // Reset transient state when the modal opens / target changes.
   useEffect(() => {
@@ -344,16 +238,25 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
     setNotes("");
     setRejectionReason("");
     setTouched(false);
+    setSelfApproval(false);
   }, [opened, receipt?.id]);
 
   // Prefer fresh detail over the row data.
   const r = detail.data ?? receipt;
+  // A withdrawal's payment record and who confirmed it (batch 2D): the
+  // approver can see it, and why maker-checker may refuse them.
+  const withdrawalId =
+    String(r?.request?.kind ?? "").toUpperCase() === "WITHDRAWAL"
+      ? (r?.request?.id ?? null)
+      : null;
+  const withdrawal = useWithdrawalDetail(
+    withdrawalId,
+    opened && Boolean(withdrawalId)
+  ).data;
   if (!r) return null;
 
   const statusKey = String(r.status ?? "").toUpperCase();
-  const statusTone = STATUS_TONES[statusKey] ?? STATUS_TONES.WITHDRAWN;
   const approvalKey = String(r.approvalStatus ?? "").toUpperCase();
-  const approvalTone = APPROVAL_TONES[approvalKey] ?? null;
 
   // Branch the approve/reject action based on whether this receipt is a
   // fresh deposit awaiting approval, or a HELD_* row with an in-flight
@@ -407,15 +310,29 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
                 "receipt"
               : "none";
 
+  // Maker-checker, known up front from the row's `selfApprovalBlocked`
+  // (for this admin), or learned from a refused approve.
+  const selfBlocked =
+    selfApproval ||
+    (r.selfApprovalBlocked === true &&
+      (approvalContext === "receipt" || approvalContext === "withdrawal"));
+  const selfBlockedBody =
+    approvalContext === "withdrawal"
+      ? "You confirmed this withdrawal's payment, so another administrator must approve it. You can still reject it."
+      : approvalContext === "receipt"
+        ? "You recorded this deposit, so another administrator must approve it. You can still reject it."
+        : (messageForCode(API_ERR.SELF_APPROVAL_NOT_ALLOWED) ?? "");
+
   // For withdrawals the TA can only approve once the client has confirmed
   // payment (status === PAID_PENDING_APPROVAL). Reject stays available
   // throughout the lifecycle.
   const canApprove =
-    approvalContext === "receipt" ||
-    approvalContext === "loan" ||
-    (approvalContext === "withdrawal" &&
-      paymentConfirmed &&
-      requestStatus === "PAID_PENDING_APPROVAL");
+    !selfBlocked &&
+    (approvalContext === "receipt" ||
+      approvalContext === "loan" ||
+      (approvalContext === "withdrawal" &&
+        paymentConfirmed &&
+        requestStatus === "PAID_PENDING_APPROVAL"));
   const canReject =
     approvalContext === "receipt" ||
     approvalContext === "withdrawal" ||
@@ -430,17 +347,38 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
     onClose();
   };
 
+  // Someone else decided this request first (phase-1 409): the queued
+  // snapshot is stale, so close; the queue refreshes behind the modal.
+  const closeDecided = () => {
+    setMode("view");
+    onClose();
+  };
+
+  // Approve and next: the page moves on to the next request, if any.
+  const decided = () => {
+    setMode("view");
+    (onDecided ?? onClose)();
+  };
+
+  const onApproveError = (err: unknown) => {
+    // The toast says it too; retrying can't work, so it stays on screen.
+    if (errorCode(err) === API_ERR.SELF_APPROVAL_NOT_ALLOWED) {
+      setSelfApproval(true);
+      setMode("view");
+      return;
+    }
+    closeIfStale(closeDecided)(err);
+  };
+
   const handleApprove = () => {
     if (!r.id) return;
     if (approvalContext === "receipt") {
       approveReceipt.mutate(
         { id: r.id, payload: notes.trim() ? { notes: notes.trim() } : {} },
         {
-          onSuccess: () => {
-            setMode("view");
-            onClose();
-          },
-        }
+          onSuccess: decided,
+          onError: onApproveError,
+        },
       );
       return;
     }
@@ -448,19 +386,15 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
     if (approvalContext === "withdrawal") {
       if (!canApprove) return;
       approveWithdrawal.mutate(request.id, {
-        onSuccess: () => {
-          setMode("view");
-          onClose();
-        },
+        onSuccess: decided,
+        onError: onApproveError,
       });
       return;
     }
     if (approvalContext === "loan") {
       approveLoan.mutate(request.id, {
-        onSuccess: () => {
-          setMode("view");
-          onClose();
-        },
+        onSuccess: decided,
+        onError: onApproveError,
       });
     }
   };
@@ -473,11 +407,8 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
       rejectReceipt.mutate(
         { id: r.id, payload: { rejectionReason: reason } },
         {
-          onSuccess: () => {
-            setMode("view");
-            onClose();
-          },
-        }
+          onSuccess: decided,
+        },
       );
       return;
     }
@@ -486,11 +417,9 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
       rejectWithdrawal.mutate(
         { id: request.id, reason },
         {
-          onSuccess: () => {
-            setMode("view");
-            onClose();
-          },
-        }
+          onSuccess: decided,
+          onError: closeIfStale(closeDecided),
+        },
       );
       return;
     }
@@ -498,31 +427,26 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
       rejectLoan.mutate(
         { id: request.id, reason },
         {
-          onSuccess: () => {
-            setMode("view");
-            onClose();
-          },
-        }
+          onSuccess: decided,
+          onError: closeIfStale(closeDecided),
+        },
       );
     }
   };
 
-  const requestTone = request
-    ? WITHDRAWAL_STATUS_TONES[requestStatus] ?? WITHDRAWAL_STATUS_TONES.REQUESTED
-    : null;
+  const subject =
+    approvalContext === "withdrawal"
+      ? "withdrawal"
+      : approvalContext === "loan"
+        ? "loan"
+        : "receipt";
+  const approveLabel = `Approve ${subject}`;
+  const rejectLabel = `Reject ${subject}`;
 
-  const approveLabel =
-    approvalContext === "withdrawal"
-      ? "Approve withdrawal"
-      : approvalContext === "loan"
-      ? "Approve loan"
-      : "Approve receipt";
-  const rejectLabel =
-    approvalContext === "withdrawal"
-      ? "Reject withdrawal"
-      : approvalContext === "loan"
-      ? "Reject loan"
-      : "Reject receipt";
+  const canEdit = evaluateDepositEdit({
+    status: r.status,
+    role: "ADMIN",
+  }).canEdit;
 
   return (
     <Modal
@@ -536,134 +460,188 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
       closeOnClickOutside={!isPending}
       closeOnEscape={!isPending}
     >
-      <div className="flex flex-col">
-        {/* Header band */}
-        <div
-          className="relative px-6 py-5 text-white overflow-hidden rounded-t-[12px]"
-          style={{
-            backgroundImage:
-              "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-          }}
-        >
-          <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-          <div className="relative flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/15 border border-white/20 backdrop-blur">
-                <Receipt1 size={18} color="#fff" variant="Bold" />
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2 py-0.5 rounded-full text-white/95">
-                  Warehouse receipt
-                </span>
-                <h2 className="text-lg font-bold tracking-tight font-mono">
-                  {r.receiptNumber ?? r.id}
-                </h2>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {statusKey && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${statusTone.bg} ${statusTone.color} ${statusTone.ring}`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${statusTone.dot}`}
-                      />
-                      {ADMIN_RECEIPT_STATUS_LABELS[
-                        statusKey as AdminReceiptStatus
-                      ] ?? statusKey}
-                    </span>
-                  )}
-                  {approvalKey && approvalTone && (
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${approvalTone.bg} ${approvalTone.text} ${approvalTone.ring}`}
-                    >
-                      {ADMIN_APPROVAL_STATUS_LABELS[
-                        approvalKey as AdminReceiptApprovalStatus
-                      ] ?? approvalKey}
-                    </span>
-                  )}
-                </div>
+      <div className="flex max-h-[88dvh] flex-col">
+        {/* Header */}
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2 className="text-base font-semibold text-gray-900 tabular-nums break-all">
+              {r.receiptNumber ?? r.id}
+            </h2>
+            <p className="text-sm text-gray-500">
+              Warehouse receipt · {receiptCommodityName(r)} for{" "}
+              {receiptClientName(r)}
+            </p>
+            {(statusKey || approvalKey) && (
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                {statusKey && <StatusBadge status={statusKey} />}
+                {approvalKey && (
+                  <StatusBadge
+                    status={approvalKey}
+                    label={`Approval: ${approvalKey.charAt(0)}${approvalKey
+                      .slice(1)
+                      .toLowerCase()}`}
+                  />
+                )}
               </div>
-            </div>
-            <div className="flex items-center gap-1">
-              {/* Edit affordance — visible only when the role × state matrix
-                  allows it; otherwise we don't tempt the TA with an
-                  action that would 409. */}
-              {evaluateDepositEdit({ status: r.status, role: "ADMIN" })
-                .canEdit && (
-                <button
-                  type="button"
-                  onClick={() => setEditOpen(true)}
-                  disabled={isPending}
-                  aria-label="Edit deposit"
-                  title="Edit deposit"
-                  className="inline-flex items-center gap-1.5 pl-2 pr-2.5 h-8 rounded-lg text-[11px] font-semibold text-white bg-white/10 ring-1 ring-inset ring-white/20 hover:bg-white/20 cursor-pointer transition-colors disabled:opacity-60"
-                >
-                  <Edit2 size={12} color="#fff" variant="Bold" />
-                  Edit
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleClose}
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {/* Edit affordance — visible only when the role × state matrix
+                allows it; otherwise we don't tempt the TA with an
+                action that would 409. */}
+            {canEdit && (
+              <Button
+                variant="subtle"
+                size="xs"
+                onClick={() => setEditOpen(true)}
                 disabled={isPending}
-                aria-label="Close"
-                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer transition-colors disabled:opacity-60"
+                leftSection={<Edit2 size={14} color={gray[600]} />}
               >
-                <CloseCircle size={22} color="#fff" variant="Bold" />
-              </button>
-            </div>
+                Edit
+              </Button>
+            )}
+            <CloseButton
+              data-autofocus
+              onClick={handleClose}
+              disabled={isPending}
+              aria-label="Close"
+            />
           </div>
         </div>
 
         {/* Body */}
-        <div className="p-5 flex flex-col gap-4">
+        <div
+          ref={bodyRef}
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5"
+        >
           {detail.isLoading ? (
-            <div className="rounded-xl border border-[#E0DDFF] bg-[#F4F3FF] p-4 flex items-center gap-3">
-              <span className="inline-block w-5 h-5 rounded-full border-2 border-[#5925DC]/30 border-t-[#5925DC] animate-spin" />
-              <span className="text-sm font-semibold text-[#5925DC]">
-                Loading receipt details…
-              </span>
-            </div>
+            <p className="text-sm text-gray-500">Loading receipt details…</p>
           ) : detail.isError ? (
-            <div className="flex items-center gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3">
-              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
-                <Warning2 size={16} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex-1 flex flex-col">
-                <span className="text-sm font-semibold text-[#B42318]">
-                  Couldn&apos;t load full details
-                </span>
-                <span className="text-xs text-[#B42318]/80">
-                  Showing the data we already have.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => detail.refetch()}
-                disabled={detail.isFetching}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-              >
-                <Refresh
-                  size={12}
-                  color="currentColor"
-                  className={detail.isFetching ? "animate-spin" : undefined}
-                />
-                Retry
-              </button>
-            </div>
+            <Notice
+              tone="danger"
+              title="Couldn't load full details"
+              body="Showing the data we already have."
+              action={
+                <Button
+                  variant="default"
+                  size="xs"
+                  onClick={() => detail.refetch()}
+                  loading={detail.isFetching}
+                >
+                  Retry
+                </Button>
+              }
+            />
           ) : null}
+
+          {selfBlocked && mode === "view" && (
+            <Notice
+              tone="warning"
+              title={titleForCode(API_ERR.SELF_APPROVAL_NOT_ALLOWED) ?? ""}
+              body={selfBlockedBody}
+            />
+          )}
+
+          {/* In-flight request (withdrawal / loan / trade) holding this receipt — shown first, it is what the TA decides on */}
+          {request && (
+            <div className="flex flex-col gap-3">
+              <Section
+                title={
+                  approvalContext === "withdrawal"
+                    ? "Withdrawal request"
+                    : approvalContext === "loan"
+                      ? "Loan request"
+                      : approvalContext === "trade"
+                        ? "Trade request"
+                        : "In-flight request"
+                }
+                badge={
+                  request.status ? (
+                    <StatusBadge
+                      status={request.status}
+                      tone={
+                        requestStatus === "REQUESTED" ? "warning" : undefined
+                      }
+                    />
+                  ) : undefined
+                }
+              >
+                <Field label="Reference">
+                  <span className="tabular-nums">
+                    {request.reference ?? request.id}
+                  </span>
+                </Field>
+                <Field label="Quantity">
+                  {formatRequestQuantity(request.quantity)}
+                </Field>
+                <Field label="Amount">
+                  {formatRequestAmount(request.amount, request.currency)}
+                </Field>
+                <Field label="Requested">
+                  {formatDate(request.requestedAt)}
+                </Field>
+              </Section>
+
+              {/* Payment status — only meaningful for withdrawals */}
+              {approvalContext === "withdrawal" && (
+                <Notice
+                  tone={paymentConfirmed ? "success" : "warning"}
+                  title={
+                    paymentConfirmed
+                      ? "Client has confirmed payment"
+                      : "Awaiting payment confirmation"
+                  }
+                  body={
+                    !paymentConfirmed
+                      ? "Approval is locked until the client confirms storage-fee payment."
+                      : selfBlocked
+                        ? "Once another administrator approves it, the commodity is released for dispatch."
+                        : "You can approve this withdrawal to release the commodity for dispatch."
+                  }
+                />
+              )}
+              {approvalContext === "withdrawal" &&
+                paymentConfirmed &&
+                withdrawal?.paidAmount != null && (
+                  <p className="text-sm text-gray-600">
+                    Paid{" "}
+                    <span className="font-medium text-gray-900 tabular-nums">
+                      {formatRequestAmount(withdrawal.paidAmount, withdrawal.currency)}
+                    </span>
+                    {withdrawal.paidAt ? ` on ${formatDate(withdrawal.paidAt)}` : ""}
+                    {withdrawal.actors?.paymentConfirmedBy?.name
+                      ? `, confirmed by ${withdrawal.actors.paymentConfirmedBy.name}`
+                      : ""}
+                    .
+                    {withdrawal.feeLockedThrough
+                      ? ` The fee covers storage through ${formatEndDay(withdrawal.feeLockedThrough)}.`
+                      : ""}
+                  </p>
+                )}
+
+              {/* Trades don't get TA approval — surface that explicitly */}
+              {approvalContext === "trade" && (
+                <Notice
+                  tone="neutral"
+                  title="Trade in progress"
+                  body="Trades settle through the exchange and don't require tenant-admin approval."
+                />
+              )}
+            </div>
+          )}
 
           <Section title="Client">
             <Field label="Manager">
-              <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="inline-flex min-w-0 items-center gap-2">
                 <PersonAvatar
                   src={r.manager?.profilePhotoUrl}
                   name={receiptManagerName(r)}
-                  size={28}
+                  size={24}
                 />
-                <span className="flex flex-col gap-0.5 min-w-0">
+                <span className="flex min-w-0 flex-col">
                   <span className="truncate">{receiptManagerName(r)}</span>
                   {r.manager?.managerCode && (
-                    <span className="text-[10px] font-mono tracking-wider text-[#5925DC] font-semibold">
+                    <span className="text-xs text-gray-500 tabular-nums">
                       {r.manager.managerCode}
                     </span>
                   )}
@@ -691,188 +669,71 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
               {formatDate(r.dateIssued ?? r.depositDate ?? r.createdAt)}
             </Field>
             <Field label="Storage fee">
-              {r.storageFeePolicy ? formatPolicyRate(r.storageFeePolicy) : formatMoney(r)}
+              {r.storageFeePolicy
+                ? formatPolicyRate(r.storageFeePolicy)
+                : formatMoney(r)}
             </Field>
           </Section>
 
           {/* Storage fee policy — populated by the resolvePolicy fallback chain */}
           {r.storageFeePolicy && (
-            <div>
-              <h4 className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#475467] mb-2 flex items-center gap-2">
-                Storage fee policy
-                {r.storageFeePolicy.scope && (
-                  <span
-                    className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${
-                      SCOPE_TONES[r.storageFeePolicy.scope]?.bg ??
-                      "bg-[#F2F4F7]"
-                    } ${
-                      SCOPE_TONES[r.storageFeePolicy.scope]?.text ??
-                      "text-[#475467]"
-                    } ${
-                      SCOPE_TONES[r.storageFeePolicy.scope]?.ring ??
-                      "ring-[#E4E7EC]"
-                    }`}
-                  >
-                    {STORAGE_FEE_SCOPE_LABELS[r.storageFeePolicy.scope] ??
-                      r.storageFeePolicy.scope}
-                  </span>
-                )}
-              </h4>
-              <div className="bg-gradient-to-br from-[#FBFAFF] via-white to-[#F4F3FF]/40 rounded-xl p-4 border border-[#E0DDFF]/60 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <Field label="Rate">
-                  {formatPolicyRate(r.storageFeePolicy)}
-                </Field>
-                <Field label="Billing">
-                  {r.storageFeePolicy.billingFrequency
-                    ? r.storageFeePolicy.billingFrequency
-                        .charAt(0)
-                        .toUpperCase() +
-                      r.storageFeePolicy.billingFrequency.slice(1).toLowerCase()
-                    : "—"}
-                </Field>
-                <Field label="Grace period">
-                  {typeof r.storageFeePolicy.gracePeriodDays === "number"
-                    ? `${r.storageFeePolicy.gracePeriodDays} day${
-                        r.storageFeePolicy.gracePeriodDays === 1 ? "" : "s"
-                      }`
-                    : "—"}
-                </Field>
-                <Field label="Late penalty">
-                  {typeof r.storageFeePolicy.latePenaltyPct === "number"
-                    ? `${r.storageFeePolicy.latePenaltyPct}%`
-                    : "—"}
-                </Field>
-              </div>
-            </div>
-          )}
-
-          {/* In-flight request (withdrawal / loan / trade) holding this receipt */}
-          {request && (
-            <div>
-              <h4 className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#475467] mb-2 flex items-center gap-2">
-                {approvalContext === "withdrawal"
-                  ? "Withdrawal request"
-                  : approvalContext === "loan"
-                  ? "Loan request"
-                  : approvalContext === "trade"
-                  ? "Trade request"
-                  : "In-flight request"}
-                {requestTone && request.status && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${requestTone.bg} ${requestTone.text} ${requestTone.ring}`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${requestTone.dot}`}
-                    />
-                    {formatRequestStatus(request.status)}
-                  </span>
-                )}
-              </h4>
-              <div className="bg-gradient-to-br from-[#FBFAFF] via-white to-[#F4F3FF]/40 rounded-xl p-4 border border-[#E0DDFF]/60 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <Field label="Reference">
-                  <span className="font-mono text-[#5925DC]">
-                    {request.reference ?? request.id}
-                  </span>
-                </Field>
-                <Field label="Quantity">
-                  {formatRequestQuantity(request.quantity)}
-                </Field>
-                <Field label="Amount">
-                  {formatRequestAmount(request.amount, request.currency)}
-                </Field>
-                <Field label="Requested">
-                  {formatDate(request.requestedAt)}
-                </Field>
-              </div>
-
-              {/* Payment status banner — only meaningful for withdrawals */}
-              {approvalContext === "withdrawal" && (
-                <div
-                  className={`mt-3 rounded-xl px-4 py-3 flex items-start gap-3 ring-1 ring-inset ${
-                    paymentConfirmed
-                      ? "bg-[#ECFDF3] ring-[#ABEFC6]"
-                      : "bg-[#FFFAEB] ring-[#FEDF89]"
-                  }`}
-                >
-                  <span
-                    className={`inline-flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ${
-                      paymentConfirmed
-                        ? "bg-white text-[#067647]"
-                        : "bg-white text-[#B54708]"
-                    }`}
-                  >
-                    {paymentConfirmed ? (
-                      <TickCircle size={16} color="currentColor" variant="Bold" />
-                    ) : (
-                      <Warning2 size={16} color="currentColor" variant="Bold" />
-                    )}
-                  </span>
-                  <div className="flex flex-col">
-                    <span
-                      className={`text-sm font-semibold ${
-                        paymentConfirmed
-                          ? "text-[#067647]"
-                          : "text-[#B54708]"
-                      }`}
-                    >
-                      {paymentConfirmed
-                        ? "Client has confirmed payment"
-                        : "Awaiting payment confirmation"}
-                    </span>
-                    <span
-                      className={`text-xs ${
-                        paymentConfirmed
-                          ? "text-[#067647]/80"
-                          : "text-[#B54708]/80"
-                      }`}
-                    >
-                      {paymentConfirmed
-                        ? "You can approve this withdrawal to release the commodity for dispatch."
-                        : "Approval is locked until the client confirms storage-fee payment."}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Trades don't get TA approval — surface that explicitly */}
-              {approvalContext === "trade" && (
-                <div className="mt-3 rounded-xl px-4 py-3 flex items-start gap-3 ring-1 ring-inset bg-[#F4F3FF] ring-[#E9D7FE]">
-                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 bg-white text-[#5925DC]">
-                    <Warning2 size={16} color="currentColor" variant="Bold" />
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-semibold text-[#5925DC]">
-                      Trade in progress
-                    </span>
-                    <span className="text-xs text-[#5925DC]/80">
-                      Trades settle through the exchange and don&apos;t require
-                      tenant-admin approval.
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
+            <Section
+              title="Storage fee policy"
+              badge={
+                r.storageFeePolicy.scope ? (
+                  <StatusBadge
+                    tone="neutral"
+                    label={
+                      STORAGE_FEE_SCOPE_LABELS[r.storageFeePolicy.scope] ??
+                      r.storageFeePolicy.scope
+                    }
+                  />
+                ) : undefined
+              }
+            >
+              <Field label="Rate">{formatPolicyRate(r.storageFeePolicy)}</Field>
+              <Field label="Billing">
+                {r.storageFeePolicy.billingFrequency
+                  ? r.storageFeePolicy.billingFrequency
+                      .charAt(0)
+                      .toUpperCase() +
+                    r.storageFeePolicy.billingFrequency.slice(1).toLowerCase()
+                  : "—"}
+              </Field>
+              <Field label="Grace period">
+                {typeof r.storageFeePolicy.gracePeriodDays === "number"
+                  ? `${r.storageFeePolicy.gracePeriodDays} day${
+                      r.storageFeePolicy.gracePeriodDays === 1 ? "" : "s"
+                    }`
+                  : "—"}
+              </Field>
+              <Field label="Late penalty">
+                {typeof r.storageFeePolicy.latePenaltyPct === "number"
+                  ? `${r.storageFeePolicy.latePenaltyPct}%`
+                  : "—"}
+              </Field>
+            </Section>
           )}
 
           {/* Approval / rejection metadata */}
           {(r.approvalNotes || r.rejectionReason) && (
-            <div className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3 flex flex-col gap-2">
+            <div className="flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
               {r.approvalNotes && (
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#067647]">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-xs font-medium text-gray-500">
                     Approval notes
                   </span>
-                  <span className="text-sm text-[#101828]">
+                  <span className="text-sm text-gray-900">
                     {r.approvalNotes}
                   </span>
                 </div>
               )}
               {r.rejectionReason && (
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#B42318]">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-xs font-medium text-danger-700">
                     Rejection reason
                   </span>
-                  <span className="text-sm text-[#101828]">
+                  <span className="text-sm text-gray-900">
                     {r.rejectionReason}
                   </span>
                 </div>
@@ -880,31 +741,34 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
             </div>
           )}
 
+          {/* Collateral notice — explains why there's nothing to approve. */}
+          {isCollateral && mode === "view" && (
+            <Notice
+              tone="neutral"
+              icon={<Lock1 size={16} color={brand[700]} />}
+              title="This receipt is pledged as collateral"
+              body="The lien is between the client and their financier. The financier lifts it when the client requests a release. Nothing here needs your approval."
+            />
+          )}
+
           {/* Reject inputs */}
           {mode === "rejecting" && (
-            <div className="rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-4 flex flex-col gap-2">
-              <div className="flex items-start gap-2.5">
-                <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#B42318] flex-shrink-0">
-                  <Warning2 size={14} color="currentColor" variant="Bold" />
+            <div ref={decisionRef} className="flex flex-col gap-2">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-semibold text-gray-900">
+                  Reject this {subject}
                 </span>
-                <div className="flex flex-col">
-                  <span className="text-sm font-semibold text-[#B42318]">
-                    {approvalContext === "withdrawal"
-                      ? "Reject this withdrawal"
-                      : approvalContext === "loan"
-                      ? "Reject this loan"
-                      : "Reject this receipt"}
-                  </span>
-                  <span className="text-xs text-[#B42318]/80">
-                    Give the client a clear reason — they&apos;ll see it on
-                    their end.
-                  </span>
-                </div>
+                <span className="text-sm text-gray-500">
+                  Give the client a clear reason. They&apos;ll see it on their
+                  end.
+                </span>
               </div>
               <Textarea
+                aria-label="Rejection reason"
                 placeholder="e.g. Sample failed quality check on moisture content."
                 value={rejectionReason}
                 onChange={(e) => setRejectionReason(e.target.value)}
+                maxLength={500}
                 error={
                   touched && !rejectionReason.trim()
                     ? "Rejection reason is required"
@@ -913,9 +777,6 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
                 autosize
                 minRows={2}
                 maxRows={4}
-                classNames={{
-                  input: "!rounded-lg border-[#D0D5DD] bg-white",
-                }}
               />
             </div>
           )}
@@ -923,149 +784,114 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
           {/* Approve inputs — notes textarea is only relevant for receipt
               approvals; withdrawal/loan approvals are confirm-only. */}
           {mode === "approving" && (
-            <div className="rounded-xl border border-[#ABEFC6] bg-[#ECFDF3] p-4 flex flex-col gap-2">
-              <div className="flex items-start gap-2.5">
-                <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#067647] flex-shrink-0">
-                  <TickCircle size={14} color="currentColor" variant="Bold" />
+            <div ref={decisionRef} className="flex flex-col gap-2">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-semibold text-gray-900">
+                  Approve this {subject}
                 </span>
-                <div className="flex flex-col">
-                  <span className="text-sm font-semibold text-[#067647]">
-                    {approvalContext === "withdrawal"
-                      ? "Approve this withdrawal"
-                      : approvalContext === "loan"
-                      ? "Approve this loan"
-                      : "Approve this receipt"}
-                  </span>
-                  <span className="text-xs text-[#067647]/80">
-                    {approvalContext === "withdrawal"
-                      ? "Releases the commodity so the warehouse manager can dispatch."
-                      : approvalContext === "loan"
+                <span className="text-sm text-gray-500">
+                  {approvalContext === "withdrawal"
+                    ? "Releases the commodity so the warehouse manager can dispatch."
+                    : approvalContext === "loan"
                       ? "Releases the lien and unlocks the loan for disbursement."
-                      : "Optional notes — useful for the audit trail."}
-                  </span>
-                </div>
+                      : "Optional notes, useful for the audit trail."}
+                </span>
               </div>
               {approvalContext === "receipt" && (
                 <Textarea
+                  aria-label="Approval notes"
                   placeholder="Optional notes (visible to operators only)."
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   autosize
                   minRows={2}
                   maxRows={4}
-                  classNames={{
-                    input: "!rounded-lg border-[#D0D5DD] bg-white",
-                  }}
                 />
               )}
             </div>
           )}
         </div>
 
-        {/* Collateral notice — explains why there's nothing to approve. */}
-        {isCollateral && mode === "view" && (
-          <div className="mx-5 mb-4 flex items-start gap-3 rounded-xl ring-1 ring-[#E0DDFF]/70 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] p-3.5">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#E0DDFF] flex-shrink-0">
-              <Lock1 size={15} color="#5925DC" variant="Bold" />
-            </span>
-            <p className="text-xs text-[#475467] leading-relaxed">
-              <span className="font-semibold text-[#101828]">
-                This receipt is pledged as collateral.
-              </span>{" "}
-              The lien is between the client and their financier — the
-              financier lifts it when the client requests a release. Nothing
-              here needs your approval.
-            </p>
-          </div>
-        )}
-
         {/* Footer actions */}
-        <div className="border-t border-[#E5E7EB] bg-[#FAFAFC] px-5 py-4 flex items-center gap-3">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-gray-200 px-5 py-4 sm:flex-row sm:justify-end">
+          {mode !== "view" && nextUp && (
+            <span className="self-center text-xs text-gray-500 sm:mr-auto">
+              Next up: <span className="font-medium text-gray-700">{nextUp}</span>
+            </span>
+          )}
           {mode === "view" ? (
             showActionButtons ? (
               <>
                 {canReject && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="default"
                     onClick={() => setMode("rejecting")}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] rounded-lg cursor-pointer transition-colors"
                   >
                     {rejectLabel}
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
                   onClick={() => canApprove && setMode("approving")}
                   disabled={!canApprove}
                   title={
-                    !canApprove && approvalContext === "withdrawal"
-                      ? "Locked until the client confirms payment."
-                      : undefined
+                    selfBlocked
+                      ? "Another administrator must approve this."
+                      : !canApprove && approvalContext === "withdrawal"
+                        ? "Locked until the client confirms payment."
+                        : undefined
                   }
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#16A34A] rounded-lg hover:bg-[#15803D] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#16A34A]"
                 >
                   {approveLabel}
-                </button>
+                </Button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={handleClose}
-                className="w-full px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer"
-              >
+              <Button variant="default" onClick={handleClose}>
                 Close
-              </button>
+              </Button>
             )
           ) : mode === "rejecting" ? (
             <>
-              <button
-                type="button"
+              <Button
+                variant="default"
                 onClick={() => {
                   if (isPending) return;
                   setMode("view");
                   setTouched(false);
                 }}
                 disabled={isPending}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
                 onClick={handleReject}
-                disabled={isPending}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#B42318] rounded-lg hover:bg-[#912018] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                disabled={isPending && !isRejectPending}
+                loading={isRejectPending}
               >
-                {isRejectPending && (
-                  <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-                )}
-                {isRejectPending ? "Rejecting…" : "Confirm reject"}
-              </button>
+                Confirm reject
+              </Button>
             </>
           ) : (
             <>
-              <button
-                type="button"
+              <Button
+                variant="default"
                 onClick={() => {
                   if (isPending) return;
                   setMode("view");
                 }}
                 disabled={isPending}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
                 onClick={handleApprove}
-                disabled={isPending || !canApprove}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#16A34A] rounded-lg hover:bg-[#15803D] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                disabled={(isPending && !isApprovePending) || !canApprove}
+                loading={isApprovePending}
               >
-                {isApprovePending && (
-                  <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-                )}
-                {isApprovePending ? "Approving…" : "Confirm approve"}
-              </button>
+                Confirm approve
+              </Button>
             </>
           )}
         </div>
@@ -1078,12 +904,18 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
         onClose={() => setEditOpen(false)}
         receipt={r}
         role="ADMIN"
+        commodityOptions={commodityOptions}
+        warehouseOptions={warehouseOptions}
         isSubmitting={editDeposit.isPending}
+        error={editDeposit.error}
         onSubmit={(payload) => {
           if (!r.id) return;
           editDeposit.mutate(
             { receiptId: r.id, payload },
-            { onSuccess: () => setEditOpen(false) }
+            {
+              onSuccess: () => setEditOpen(false),
+              onError: closeIfStale(() => setEditOpen(false)),
+            },
           );
         }}
       />
@@ -1093,19 +925,22 @@ export const ReceiptDetailsModal = ({ opened, receipt, onClose }: Props) => {
 
 const Section = ({
   title,
+  badge,
   children,
 }: {
   title: string;
+  badge?: React.ReactNode;
   children: React.ReactNode;
 }) => (
-  <div>
-    <h4 className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#475467] mb-2">
+  <section className="flex flex-col gap-2">
+    <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
       {title}
-    </h4>
-    <div className="bg-[#F9FAFB] rounded-xl p-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {badge}
+    </h3>
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-4">
       {children}
-    </div>
-  </div>
+    </dl>
+  </section>
 );
 
 const Field = ({
@@ -1115,12 +950,73 @@ const Field = ({
   label: string;
   children: React.ReactNode;
 }) => (
-  <div className="flex flex-col leading-tight">
-    <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#667085] mb-0.5">
-      {label}
-    </span>
-    <span className="text-sm font-medium text-[#101828] break-all">
+  <div className="flex min-w-0 flex-col gap-0.5">
+    <dt className="text-xs text-gray-500">{label}</dt>
+    <dd className="break-words text-sm font-medium text-gray-900">
       {children || "—"}
-    </span>
+    </dd>
   </div>
 );
+
+const NOTICE_TONES = {
+  success: {
+    box: "border-success-200 bg-success-50",
+    title: "text-success-700",
+    color: semantic.success[700],
+  },
+  warning: {
+    box: "border-warning-200 bg-warning-50",
+    title: "text-warning-700",
+    color: semantic.warning[700],
+  },
+  danger: {
+    box: "border-danger-200 bg-danger-50",
+    title: "text-danger-700",
+    color: semantic.danger[700],
+  },
+  neutral: {
+    box: "border-gray-200 bg-gray-50",
+    title: "text-gray-900",
+    color: gray[600],
+  },
+} as const;
+
+/** Inline callout: icon, one-line title, short explanation, optional action. */
+const Notice = ({
+  tone,
+  title,
+  body,
+  icon,
+  action,
+}: {
+  tone: keyof typeof NOTICE_TONES;
+  title: string;
+  body: string;
+  icon?: React.ReactNode;
+  action?: React.ReactNode;
+}) => {
+  const t = NOTICE_TONES[tone];
+  const defaultIcon =
+    tone === "success" ? (
+      <TickCircle size={16} color={t.color} />
+    ) : tone === "neutral" ? (
+      <InfoCircle size={16} color={t.color} />
+    ) : (
+      <Warning2 size={16} color={t.color} />
+    );
+  return (
+    <div
+      className={clsx(
+        "flex items-start gap-3 rounded-lg border px-4 py-3",
+        t.box,
+      )}
+    >
+      <span className="mt-0.5 shrink-0">{icon ?? defaultIcon}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={clsx("text-sm font-medium", t.title)}>{title}</span>
+        <span className="text-sm text-gray-600">{body}</span>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+};

@@ -1,56 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { Modal, Textarea } from "@mantine/core";
-import { Buildings2, DocumentText } from "iconsax-reactjs";
+import { DocumentText } from "iconsax-reactjs";
 
-import { AdminWarehouseLink } from "@/src/api/types/collateral";
+import {
+  AdminWarehouseLink,
+  WarehouseLink,
+} from "@/src/api/types/collateral";
 import {
   useApproveWarehouseLink,
   useRejectWarehouseLink,
 } from "@/src/hooks/admin-financiers/use-admin-warehouse-links";
+import { formatDate } from "@/src/lib/format";
+import { closeIfStale } from "@/src/lib/conflicts";
 import { DocumentViewerModal } from "../shared/document-viewer-modal";
-import {
-  ActionButton,
-  PILL,
-  PillStyle,
-  StatusPill,
-  TableShell,
-  cellClass,
-  cellMuted,
-  rowClass,
-  textareaClasses,
-} from "../shared/collateral-ui";
+import { Column, DataTable, PaginationState } from "../ui/data-table";
+import { Button } from "../ui/mantine/button";
+import { brand } from "../ui/tokens";
+import { LinkStatusBadge } from "./parts";
 
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
-
-/** BE folds rejections into OFFBOARDED + decisionReason. */
-const pillFor = (link: AdminWarehouseLink): PillStyle => {
-  if (link.status === "OFFBOARDED" && link.decisionReason)
-    return PILL.red("Rejected");
-  if (link.status === "PENDING") return PILL.amber("Awaiting Review");
-  if (link.status === "ACTIVE") return PILL.green("Active");
-  return PILL.gray("Offboarded");
+/**
+ * A request as `GET /admin/warehouse-links` sends it: the warehouse also
+ * names its organisation (`tenantName`), which matters to a global admin,
+ * who sees every organisation's requests.
+ */
+export type OnboardingRequest = AdminWarehouseLink & {
+  warehouse: Pick<WarehouseLink["warehouse"], "tenantId" | "tenantName">;
 };
 
 type OnboardingRequestsTableProps = {
-  links: AdminWarehouseLink[];
+  links: OnboardingRequest[] | undefined;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
+  empty?: { title: string; description?: string; action?: ReactNode };
+  pagination?: PaginationState;
+  /**
+   * False for a global admin: the warehouse's own tenant admins approve or
+   * reject (the backend answers 403 to anyone else), so the table only
+   * shows each request and the decision note.
+   */
+  canDecide?: boolean;
+  /** Adds the warehouse's organisation, for a view across organisations. */
+  showOrganisation?: boolean;
 };
 
 export const OnboardingRequestsTable = ({
   links,
+  loading,
+  error,
+  onRetry,
+  empty,
+  pagination,
+  canDecide = true,
+  showOrganisation = false,
 }: OnboardingRequestsTableProps) => {
   const approve = useApproveWarehouseLink();
   const reject = useRejectWarehouseLink();
 
-  const [rejecting, setRejecting] = useState<AdminWarehouseLink | null>(null);
+  const [rejecting, setRejecting] = useState<OnboardingRequest | null>(null);
   const [reason, setReason] = useState("");
   const [agreementDoc, setAgreementDoc] = useState<{
     url: string;
@@ -62,124 +71,192 @@ export const OnboardingRequestsTable = ({
     setReason("");
   };
 
+  /** Rejected requests carry the tenant admin's reason. */
+  const decisionNote = (link: OnboardingRequest) => (
+    <span
+      className="ml-auto block max-w-[200px] truncate text-xs text-gray-500"
+      title={link.decisionReason ?? undefined}
+    >
+      {link.decisionReason ?? "—"}
+    </span>
+  );
+
+  const columns: Column<OnboardingRequest>[] = [
+    {
+      key: "financier",
+      header: "Financier",
+      cell: (link) => (
+        <span className="whitespace-nowrap font-medium text-gray-900">
+          {link.financier.name}
+        </span>
+      ),
+    },
+    {
+      key: "license",
+      header: "License no.",
+      hideOnMobile: true,
+      cell: (link) =>
+        link.financier.licenseNumber?.trim() ? (
+          <span className="font-mono text-xs text-gray-600">
+            {link.financier.licenseNumber}
+          </span>
+        ) : (
+          <span className="text-gray-400">—</span>
+        ),
+    },
+    {
+      key: "warehouse",
+      header: "Warehouse",
+      cell: (link) => (
+        <div className="flex min-w-0 flex-col">
+          <span className="whitespace-nowrap text-gray-900">
+            {link.warehouse.name}
+          </span>
+          {link.warehouse.location ? (
+            <span className="text-xs text-gray-500">
+              {link.warehouse.location}
+            </span>
+          ) : null}
+          {/* Phones hide the organisation column: it rides here instead. */}
+          {showOrganisation && link.warehouse.tenantName ? (
+            <span className="text-xs text-gray-500 md:hidden">
+              {link.warehouse.tenantName}
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
+    ...(showOrganisation
+      ? [
+          {
+            key: "organisation",
+            header: "Organisation",
+            hideOnMobile: true,
+            cell: (link: OnboardingRequest) =>
+              link.warehouse.tenantName ? (
+                <span className="whitespace-nowrap text-gray-900">
+                  {link.warehouse.tenantName}
+                </span>
+              ) : (
+                <span className="text-gray-400">—</span>
+              ),
+          },
+        ]
+      : []),
+    {
+      key: "agreement",
+      header: "Agreement",
+      cell: (link) =>
+        link.agreementDocUrl ? (
+          <button
+            type="button"
+            onClick={() =>
+              setAgreementDoc({
+                url: link.agreementDocUrl as string,
+                title: `${link.financier.name} × ${link.warehouse.name} agreement`,
+              })
+            }
+            className="inline-flex items-center gap-1.5 rounded text-sm font-medium text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-600"
+          >
+            <DocumentText size={14} color={brand[700]} />
+            View
+          </button>
+        ) : (
+          <span className="text-gray-400">—</span>
+        ),
+    },
+    {
+      key: "submitted",
+      header: "Submitted",
+      hideOnMobile: true,
+      cell: (link) => formatDate(link.createdAt),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (link) => <LinkStatusBadge link={link} />,
+    },
+    canDecide
+      ? {
+          key: "actions",
+          header: (
+            // `relative` keeps the absolutely-positioned sr-only label inside
+            // the table's scroll box so it can't widen the page.
+            <span className="relative">
+              <span className="sr-only">Actions</span>
+            </span>
+          ),
+          align: "right",
+          // Contains the sr-only header so it can't widen the page on mobile.
+          className: "relative",
+          cell: (link) =>
+            link.status === "PENDING" ? (
+              <div className="flex items-center justify-end gap-1">
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  disabled={reject.isPending || approve.isPending}
+                  onClick={() => setRejecting(link)}
+                >
+                  Reject
+                </Button>
+                <Button
+                  variant="default"
+                  size="xs"
+                  disabled={approve.isPending && approve.variables !== link.id}
+                  loading={approve.isPending && approve.variables === link.id}
+                  onClick={() => approve.mutate(link.id)}
+                >
+                  Approve
+                </Button>
+              </div>
+            ) : (
+              decisionNote(link)
+            ),
+        }
+      : {
+          // Read-only: the organisation's own admins decide.
+          key: "note",
+          header: "Decision note",
+          align: "right",
+          hideOnMobile: true,
+          cell: decisionNote,
+        },
+  ];
+
   return (
     <>
-      <TableShell
-        minWidth={900}
-        headers={[
-          "Financier",
-          "License No.",
-          "Warehouse",
-          "Agreement",
-          "Submitted",
-          "Status",
-          "",
-        ]}
-      >
-        {links.map((link) => (
-          <tr key={link.id} className={rowClass}>
-            <td className={`${cellClass} font-semibold`}>
-              {link.financier.name}
-            </td>
-            <td className={`${cellMuted} font-mono text-xs tracking-wider`}>
-              {link.financier.licenseNumber ?? "—"}
-            </td>
-            <td className={cellClass}>
-              <span className="inline-flex items-center gap-2">
-                <Buildings2 size={14} color="#98A2B3" />
-                <span>
-                  {link.warehouse.name}
-                  {link.warehouse.location ? (
-                    <span className="text-[#667085]">
-                      {" "}
-                      · {link.warehouse.location}
-                    </span>
-                  ) : null}
-                </span>
-              </span>
-            </td>
-            <td className="py-3.5 px-4">
-              {link.agreementDocUrl ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAgreementDoc({
-                      url: link.agreementDocUrl as string,
-                      title: `${link.financier.name} × ${link.warehouse.name} — Agreement`,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#5925DC] hover:underline cursor-pointer"
-                >
-                  <DocumentText size={14} color="#5925DC" />
-                  View
-                </button>
-              ) : (
-                <span className="text-sm text-[#98A2B3]">—</span>
-              )}
-            </td>
-            <td className={cellMuted}>{formatDate(link.createdAt)}</td>
-            <td className="py-3.5 px-4">
-              <StatusPill style={pillFor(link)} />
-            </td>
-            <td className="py-3.5 px-4">
-              {link.status === "PENDING" ? (
-                <div className="flex items-center justify-end gap-2">
-                  <ActionButton
-                    variant="primary"
-                    size="sm"
-                    disabled={approve.isPending}
-                    onClick={() => approve.mutate(link.id)}
-                  >
-                    Approve
-                  </ActionButton>
-                  <ActionButton
-                    variant="ghostDanger"
-                    size="sm"
-                    disabled={reject.isPending}
-                    onClick={() => setRejecting(link)}
-                  >
-                    Reject
-                  </ActionButton>
-                </div>
-              ) : (
-                <span
-                  className="block text-xs text-[#667085] max-w-[200px] truncate text-right"
-                  title={link.decisionReason ?? undefined}
-                >
-                  {link.decisionReason ?? "—"}
-                </span>
-              )}
-            </td>
-          </tr>
-        ))}
-      </TableShell>
+      <DataTable
+        columns={columns}
+        rows={links}
+        getRowId={(l) => l.id}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+        empty={empty}
+        minWidth={680}
+        pagination={pagination}
+      />
 
       <Modal
         opened={Boolean(rejecting)}
         onClose={reject.isPending ? () => undefined : closeReject}
         centered
         radius="lg"
-        size="sm"
-        overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-        transitionProps={{ transition: "pop", duration: 220 }}
+        size="md"
         title={
-          <span className="text-base font-semibold tracking-tight text-[#101828]">
-            Reject Onboarding
+          <span className="text-base font-semibold text-gray-900">
+            Reject onboarding request
           </span>
         }
-        classNames={{
-          header: "!border-b !border-gray-100 !pb-3",
-          body: "!pt-4",
-        }}
       >
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-[#667085]">
-            Rejecting{" "}
-            <span className="font-semibold text-[#101828]">
+          <p className="text-sm text-gray-500">
+            <span className="font-medium text-gray-900">
               {rejecting?.financier.name}
-            </span>
-            &apos;s request to onboard{" "}
-            <span className="font-semibold text-[#101828]">
+            </span>{" "}
+            asked to onboard{" "}
+            <span className="font-medium text-gray-900">
               {rejecting?.warehouse.name}
             </span>
             . They&apos;ll be notified with your reason.
@@ -187,33 +264,34 @@ export const OnboardingRequestsTable = ({
           <Textarea
             label="Reason"
             withAsterisk
-            placeholder="Why this onboarding is being declined…"
+            placeholder="Why this onboarding is being declined"
             minRows={3}
             value={reason}
             onChange={(e) => setReason(e.currentTarget.value)}
-            classNames={textareaClasses}
           />
-          <div className="flex items-center justify-end gap-3">
-            <ActionButton
-              variant="subtle"
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="default"
               onClick={closeReject}
               disabled={reject.isPending}
             >
               Cancel
-            </ActionButton>
-            <ActionButton
-              variant="dangerSolid"
-              disabled={!reason.trim() || reject.isPending}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={!reason.trim()}
+              loading={reject.isPending}
               onClick={() => {
                 if (!rejecting || !reason.trim()) return;
                 reject.mutate(
                   { id: rejecting.id, reason: reason.trim() },
-                  { onSuccess: closeReject },
+                  // Already decided (LINK_NOT_PENDING): nothing to reject.
+                  { onSuccess: closeReject, onError: closeIfStale(closeReject) },
                 );
               }}
             >
-              {reject.isPending ? "Rejecting…" : "Reject Request"}
-            </ActionButton>
+              Reject request
+            </Button>
           </div>
         </div>
       </Modal>

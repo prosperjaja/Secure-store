@@ -1,168 +1,216 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { WhiteLogo } from "./icons";
+import { useEffect } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import { motion } from "framer-motion";
+import { Drawer } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { HamburgerMenu } from "iconsax-reactjs";
 
+import { WhiteLogo } from "./icons";
 import { useAuth } from "../../contexts/auth-context";
-import { getNavigationForRole } from "../../config/navigation";
-import { UserRole } from "../../types/auth";
+import {
+  getNavigationForRole,
+  isNavActive,
+  NavItem,
+} from "../../config/navigation";
+import { UserRole, getRoleDisplayName } from "../../types/auth";
+import { useNavBadges } from "../../hooks/use-nav-badges";
+import { brand, gold, gray } from "../ui/tokens";
 
-export const Sidebar = () => {
+/** "99+" past two digits, so the pill keeps its size. */
+const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
+
+const NavLink = ({
+  item,
+  active,
+  layoutId,
+  badge = 0,
+}: {
+  item: NavItem;
+  active: boolean;
+  layoutId: string;
+  /** Work waiting behind this entry. */
+  badge?: number;
+}) => (
+  <Link
+    href={item.href as string}
+    aria-current={active ? "page" : undefined}
+    className={clsx(
+      "group relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors duration-200",
+      active ? "text-white" : "text-brand-100/75 hover:bg-white/[0.06] hover:text-white"
+    )}
+  >
+    {active && (
+      <motion.span
+        layoutId={layoutId}
+        className="absolute inset-0 rounded-xl bg-white/[0.12] ring-1 ring-inset ring-white/10"
+        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+      >
+        <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-gold-400" />
+      </motion.span>
+    )}
+    {item.icon && (
+      <item.icon
+        size={19}
+        color={active ? gold[400] : brand[200]}
+        variant={active ? "Bold" : "Linear"}
+        className="relative shrink-0 transition-transform duration-200 group-hover:scale-110"
+      />
+    )}
+    <span className="relative truncate">{item.label}</span>
+    {badge > 0 && (
+      <span className="relative ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-gold-400 px-1.5 text-[11px] font-semibold text-brand-950 tabular-nums shadow-sm">
+        <span className="sr-only">, </span>
+        {badgeText(badge)}
+        <span className="sr-only"> waiting</span>
+      </span>
+    )}
+  </Link>
+);
+
+/** Role-aware navigation list, shared by the desktop rail and mobile drawer. */
+const NavList = ({ layoutId }: { layoutId: string }) => {
   const pathname = usePathname();
   const { user } = useAuth();
-
-  // Get navigation items based on user role, default to client if no user
-  const sidebarItems = getNavigationForRole(user?.role || UserRole.CLIENT);
-
-  const isActive = (href: string) => Boolean(pathname?.includes(href));
+  const items = getNavigationForRole(user?.role ?? UserRole.CLIENT);
+  const badges = useNavBadges();
 
   return (
-    <aside
-      className="relative min-w-[230px] h-full p-4 flex flex-col overflow-auto gap-5 text-white"
-      style={{
-        backgroundImage:
-          "radial-gradient(at 20% 12%, rgba(123,76,255,0.45) 0%, transparent 50%), radial-gradient(at 78% 92%, rgba(56,80,217,0.55) 0%, transparent 55%), linear-gradient(180deg, #0E1C43 0%, #16245a 60%, #182E67 100%)",
-      }}
-    >
-      {/* Subtle texture */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)",
-          backgroundSize: "28px 28px",
-        }}
-      />
-      <div className="pointer-events-none absolute -top-24 -right-12 w-56 h-56 rounded-full bg-[#7a4cff]/25 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-[#3850d9]/25 blur-3xl" />
-
-      <header className="relative flex items-end gap-0.5">
-        <WhiteLogo width="100" height="50" />
-      </header>
-
-      <nav className="relative flex flex-col gap-2">
-        {sidebarItems.map((item, idx) => (
-          <div key={idx} className="flex flex-col gap-1">
-            {item.href && (
-              <Link
-                href={item.href ? item.href : ""}
-                className={clsx(
-                  "relative w-full px-2.5 py-2 flex items-center gap-2.5 rounded-xl transition-colors",
-                  item.href && "cursor-pointer",
-                  isActive(item.href as string)
-                    ? "bg-white shadow-[0_8px_22px_-10px_rgba(0,0,0,0.45)]"
-                    : "hover:bg-white/10"
-                )}
-              >
-                {isActive(item.href as string) && (
-                  <motion.span
-                    layoutId="sidebar-active-bar"
-                    className="absolute -left-1 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-gradient-to-b from-[#7a4cff] to-[#3850d9]"
-                    transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                  />
-                )}
-                {item.icon && (
-                  <span
-                    className={clsx(
-                      "inline-flex items-center justify-center w-7 h-7 rounded-lg transition-colors flex-shrink-0",
-                      isActive(item.href as string)
-                        ? "bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] text-[#182E67]"
-                        : "bg-white/10 text-white group-hover:bg-white/20"
-                    )}
-                  >
-                    <item.icon
-                      color={
-                        isActive(item.href as string) ? "#182E67" : "#fff"
-                      }
-                      size={16}
-                      variant={
-                        isActive(item.href as string) ? "Bold" : "Outline"
-                      }
-                    />
-                  </span>
-                )}
-
-                <span
-                  className={clsx(
-                    "text-[13px] font-semibold tracking-tight relative",
-                    isActive(item.href as string)
-                      ? "text-[#182E67]"
-                      : "text-white/85"
-                  )}
-                >
-                  {item.label}
-                </span>
-              </Link>
-            )}
-            {item.children && (
-              <div className="flex flex-col gap-1 mt-3">
-                <h4 className="text-white/55 text-[10px] font-bold uppercase tracking-[0.14em] pl-2.5 mb-1">
-                  {item.label}
-                </h4>
-                {item.children.map((child, childIdx) => (
-                  <Link
-                    href={child.href as string}
-                    key={childIdx}
-                    className={clsx(
-                      "relative w-full px-2.5 py-2 flex items-center gap-2.5 rounded-xl transition-colors",
-                      child.href && "cursor-pointer",
-                      isActive(child.href as string)
-                        ? "bg-white shadow-[0_8px_22px_-10px_rgba(0,0,0,0.45)]"
-                        : "hover:bg-white/10"
-                    )}
-                  >
-                    {isActive(child.href as string) && (
-                      <motion.span
-                        layoutId="sidebar-active-bar"
-                        className="absolute -left-1 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-gradient-to-b from-[#7a4cff] to-[#3850d9]"
-                        transition={{
-                          type: "spring",
-                          stiffness: 400,
-                          damping: 32,
-                        }}
-                      />
-                    )}
-                    {child.icon && (
-                      <span
-                        className={clsx(
-                          "inline-flex items-center justify-center w-7 h-7 rounded-lg transition-colors flex-shrink-0",
-                          isActive(child.href as string)
-                            ? "bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] text-[#182E67]"
-                            : "bg-white/10 text-white"
-                        )}
-                      >
-                        <child.icon
-                          color={
-                            isActive(child.href as string) ? "#182E67" : "#fff"
-                          }
-                          size={16}
-                          variant={
-                            isActive(child.href as string) ? "Bold" : "Outline"
-                          }
-                        />
-                      </span>
-                    )}
-                    <span
-                      className={clsx(
-                        "text-[13px] font-semibold tracking-tight relative",
-                        isActive(child.href as string)
-                          ? "text-[#182E67]"
-                          : "text-white/85"
-                      )}
-                    >
-                      {child.label}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
+    <nav aria-label="Main" className="relative flex flex-col gap-1">
+      {items.map((item) =>
+        item.children ? (
+          <div key={item.label} className="mt-5 flex flex-col gap-1">
+            <h4 className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-200/50">
+              {item.label}
+            </h4>
+            {item.children.map((child) => (
+              <NavLink
+                key={child.href}
+                item={child}
+                layoutId={layoutId}
+                active={isNavActive(pathname, child.href as string)}
+                badge={badges[child.href as string]}
+              />
+            ))}
           </div>
-        ))}
-      </nav>
-    </aside>
+        ) : item.href ? (
+          <NavLink
+            key={item.href}
+            item={item}
+            layoutId={layoutId}
+            active={isNavActive(pathname, item.href)}
+            badge={badges[item.href]}
+          />
+        ) : null
+      )}
+    </nav>
+  );
+};
+
+const RoleFooter = () => {
+  const { user } = useAuth();
+  if (!user) return null;
+  return (
+    <div className="relative mt-auto rounded-xl bg-white/[0.06] px-3 py-3 ring-1 ring-inset ring-white/10">
+      <p className="text-[11px] uppercase tracking-[0.12em] text-brand-200/60">
+        Signed in as
+      </p>
+      <p className="mt-0.5 flex items-center gap-2 text-sm font-medium text-white">
+        <span className="relative flex h-2 w-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold-400 opacity-60 motion-reduce:hidden" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-gold-400" />
+        </span>
+        {getRoleDisplayName(user.role)}
+      </p>
+      {/* A warehouse-desk session is tied to one warehouse (AUTH-03). */}
+      {user.warehouse?.name && (
+        <p className="mt-1.5 truncate text-xs text-brand-100/80">
+          At the {user.warehouse.name} desk
+        </p>
+      )}
+    </div>
+  );
+};
+
+/** Deep-pine surface with a soft glow and fine dot texture. */
+const SidebarSurface = ({ children }: { children: React.ReactNode }) => (
+  <div className="relative flex h-full flex-col gap-6 overflow-hidden bg-gradient-to-b from-brand-950 via-brand-900 to-brand-950 px-3 py-5 text-white">
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,white_1px,transparent_0)] [background-size:18px_18px]"
+    />
+    <div
+      aria-hidden
+      className="animate-drift pointer-events-none absolute -left-20 top-1/3 h-64 w-64 rounded-full bg-brand-500/25 blur-3xl"
+    />
+    <div
+      aria-hidden
+      className="pointer-events-none absolute -bottom-24 -right-16 h-56 w-56 rounded-full bg-gold-500/15 blur-3xl"
+    />
+    <div className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
+      {children}
+    </div>
+  </div>
+);
+
+const Brand = () => (
+  <Link
+    href="/dashboard"
+    aria-label="SecureStore dashboard"
+    className="flex items-center px-2"
+  >
+    <WhiteLogo width="104" height="52" />
+  </Link>
+);
+
+/** Desktop navigation rail (lg and up). */
+export const Sidebar = () => (
+  <aside className="hidden h-full w-[256px] shrink-0 lg:block">
+    <SidebarSurface>
+      <Brand />
+      <NavList layoutId="nav-active-desktop" />
+      <RoleFooter />
+    </SidebarSurface>
+  </aside>
+);
+
+/** Hamburger + slide-over navigation for screens below lg. */
+export const MobileNav = () => {
+  const [opened, { open, close }] = useDisclosure(false);
+  const pathname = usePathname();
+
+  // Navigating from the drawer should dismiss it.
+  useEffect(() => {
+    close();
+  }, [pathname, close]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={open}
+        aria-label="Open navigation"
+        className="-ml-1 inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-gray-100 lg:hidden"
+      >
+        <HamburgerMenu size={20} color={gray[600]} />
+      </button>
+      <Drawer
+        opened={opened}
+        onClose={close}
+        size={280}
+        padding={0}
+        withCloseButton={false}
+        classNames={{ body: "h-full", content: "!bg-brand-950" }}
+      >
+        <SidebarSurface>
+          <Brand />
+          <NavList layoutId="nav-active-mobile" />
+          <RoleFooter />
+        </SidebarSurface>
+      </Drawer>
+    </>
   );
 };

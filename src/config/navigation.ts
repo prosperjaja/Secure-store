@@ -34,12 +34,12 @@ export const clientNavigation: NavItem[] = [
     icon: Category2,
   },
   {
-    label: "Receipt Management",
+    label: "Receipt management",
     href: "/receipt-management",
     icon: Receipt1,
   },
   {
-    label: "Commodity Management",
+    label: "Commodity management",
     href: "/commodity-management",
     icon: Buildings2,
   },
@@ -49,12 +49,12 @@ export const clientNavigation: NavItem[] = [
     icon: Wallet,
   },
   {
-    label: "Request Withdrawal",
+    label: "Request withdrawal",
     href: "/request-withdrawal",
     icon: WalletRemove,
   },
   {
-    label: "Trade Commodity",
+    label: "Trade commodity",
     href: "/trade-commodity",
     icon: ShoppingCart,
   },
@@ -63,7 +63,7 @@ export const clientNavigation: NavItem[] = [
     href: null,
     children: [
       {
-        label: "Transaction Reports",
+        label: "Transaction reports",
         href: "/transaction-reports",
         icon: MoneyTime,
       },
@@ -97,13 +97,13 @@ export const warehouseManagerNavigation: NavItem[] = [
     icon: People,
   },
   {
-    label: "Commodity Management",
+    label: "Commodity management",
     href: "/commodity-management",
     icon: Buildings2,
   },
 
   {
-    label: "Withdrawal Requests",
+    label: "Withdrawal requests",
     href: "/withdrawal-management",
     icon: WalletRemove,
   },
@@ -113,7 +113,7 @@ export const warehouseManagerNavigation: NavItem[] = [
     href: null,
     children: [
       {
-        label: "Transaction Reports",
+        label: "Transaction reports",
         href: "/transaction-reports",
         icon: MoneyTime,
       },
@@ -147,12 +147,12 @@ export const tenantAdminNavigation: NavItem[] = [
     icon: People,
   },
   {
-    label: "Warehouse Management",
+    label: "Warehouse management",
     href: "/warehouse-management",
     icon: Buildings2,
   },
   {
-    label: "Receipt Management",
+    label: "Receipt management",
     href: "/receipt-management",
     icon: Receipt1,
   },
@@ -167,7 +167,7 @@ export const tenantAdminNavigation: NavItem[] = [
     href: null,
     children: [
       {
-        label: "Transaction Reports",
+        label: "Transaction reports",
         href: "/transaction-reports",
         icon: MoneyTime,
       },
@@ -201,25 +201,14 @@ export const financierNavigation: NavItem[] = [
     icon: Buildings2,
   },
   {
-    label: "Pledge Requests",
+    label: "Pledge requests",
     href: "/pledge-requests",
     icon: Wallet,
   },
   {
-    label: "Lien Portfolio",
+    label: "Lien portfolio",
     href: "/lien-operations",
     icon: Money,
-  },
-  {
-    label: "Reports",
-    href: null,
-    children: [
-      {
-        label: "Transaction Reports",
-        href: "/transaction-reports",
-        icon: MoneyTime,
-      },
-    ],
   },
   {
     label: "Account",
@@ -259,7 +248,7 @@ export const globalAdminNavigation: NavItem[] = [
     icon: Building,
   },
   {
-    label: "Lien Enforcement",
+    label: "Lien enforcement",
     href: "/lien-enforcement",
     icon: Shield,
   },
@@ -268,7 +257,7 @@ export const globalAdminNavigation: NavItem[] = [
     href: null,
     children: [
       {
-        label: "System Activity",
+        label: "System activity",
         href: "/system-activities",
         icon: Activity,
       },
@@ -294,4 +283,22 @@ export function getNavigationForRole(role: UserRole): NavItem[] {
   };
 
   return navigationMap[role] || clientNavigation;
+}
+
+/** Flattened, linkable nav entries for a role (section headers dropped). */
+export function flatNavigation(role: UserRole): NavItem[] {
+  return getNavigationForRole(role).flatMap((item) =>
+    item.children ? item.children : item.href ? [item] : []
+  );
+}
+
+/** Whether `pathname` is `href` or one of its sub-pages. */
+export const isNavActive = (pathname: string, href: string) =>
+  pathname === href || pathname.startsWith(`${href}/`);
+
+/** The nav entry that owns `pathname` for this role, if any. */
+export function findNavItem(pathname: string, role: UserRole) {
+  return flatNavigation(role).find(
+    (item) => item.href && isNavActive(pathname, item.href)
+  );
 }

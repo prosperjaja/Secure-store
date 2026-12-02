@@ -134,7 +134,8 @@ export const useDisable2FA = () => {
       invalidateMe(queryClient);
       notifySuccess("Two-factor authentication turned off.", "2FA disabled");
     },
-    onError: (error) => notifyError(error, "Couldn't disable 2FA"),
+    // No onError toast: the disable modal shows OTP errors inline and
+    // toasts the rest itself (one message, not two).
   });
 };
 

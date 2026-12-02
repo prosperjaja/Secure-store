@@ -10,6 +10,7 @@ import {
 } from "../../api/types/managers";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
+import { DESK_PASSWORD_NOTE, invalidManagerIds } from "../../lib/roster";
 
 import { managerDetailKey } from "./use-manager";
 
@@ -73,15 +74,28 @@ export const useAssignManagerWarehouses = (managerId?: string | null) => {
       );
       return data;
     },
-    onSuccess: (data) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: managerWarehousesKey(managerId),
       });
       queryClient.invalidateQueries({ queryKey: managerDetailKey(managerId) });
       queryClient.invalidateQueries({ queryKey: ["admin", "managers"] });
-      notifySuccess(data, "Warehouses assigned");
+      // Each warehouse's roster and desk password state.
+      queryClient.invalidateQueries({ queryKey: ["admin", "warehouse"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "warehouses"] });
+      notifySuccess(
+        "Each warehouse's desk will be asked for a new password at its next sign-in.",
+        "Warehouses assigned"
+      );
     },
-    onError: (error) => notifyError(error, "Could not assign warehouses"),
+    onError: (error) =>
+      // The only manager checked here is this one.
+      invalidManagerIds(error)
+        ? notifyError(
+            "Only active managers can be assigned to warehouses. Activate this manager first.",
+            "Could not assign warehouses"
+          )
+        : notifyError(error, "Could not assign warehouses"),
   });
 };
 
@@ -96,13 +110,15 @@ export const useUnassignManagerWarehouse = (managerId?: string | null) => {
       );
       return data;
     },
-    onSuccess: (data) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: managerWarehousesKey(managerId),
       });
       queryClient.invalidateQueries({ queryKey: managerDetailKey(managerId) });
       queryClient.invalidateQueries({ queryKey: ["admin", "managers"] });
-      notifySuccess(data, "Warehouse unassigned");
+      queryClient.invalidateQueries({ queryKey: ["admin", "warehouse"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "warehouses"] });
+      notifySuccess(DESK_PASSWORD_NOTE, "Warehouse unassigned");
     },
     onError: (error) => notifyError(error, "Could not unassign warehouse"),
   });

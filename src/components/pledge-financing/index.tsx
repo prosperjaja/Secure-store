@@ -1,195 +1,267 @@
 "use client";
 
-import { useState } from "react";
-import { Add, Wallet } from "iconsax-reactjs";
+import { useEffect, useState } from "react";
+import { Add } from "iconsax-reactjs";
 
 import { Pledge, PledgeStatus } from "@/src/api/types/collateral";
-import { useMyPledges } from "@/src/hooks/collateral/use-my-pledges";
-import { useDrawerContext } from "../providers/drawer-provider";
-import { formatUnit } from "../request-withdrawal/fee-utils";
 import {
-  ActionButton,
-  ListState,
-  PILL,
-  PageHeader,
-  PillStyle,
-  PillTabs,
-  StatusPill,
-  TableShell,
-  cellClass,
-  cellMuted,
-  rowClass,
-} from "../shared/collateral-ui";
+  useMyPledge,
+  useMyPledges,
+} from "@/src/hooks/collateral/use-my-pledges";
+import { useUrlParam } from "@/src/hooks/use-url-param";
+import { useDrawerContext } from "../providers/drawer-provider";
+import { PillTabs } from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { Column, DataTable } from "../ui/data-table";
+import { FilterMenu } from "../ui/filters";
+import { Page, PageHeader, Toolbar } from "../ui/page";
+import { StatusBadge } from "../ui/status-badge";
+import { formatDate, formatQtyUnit } from "../../lib/format";
 import { NewPledgeForm } from "./new-pledge-form";
-import { PledgeDetailModal } from "./pledge-detail-modal";
+import { PledgeDetailDrawer } from "./pledge-detail-modal";
+import { ReleaseRequests } from "./release-requests";
+import { PLEDGE_STATUS_LABEL, formatNaira } from "./shared";
+import { useUrlAction } from "@/src/hooks/use-url-action";
+import { Term } from "../shared/term";
 
-const STATUS_PILLS: Record<PledgeStatus, PillStyle> = {
-  PENDING: PILL.amber("Awaiting Financier"),
-  ACCEPTED: PILL.green("Accepted — Liened"),
-  REJECTED: PILL.red("Rejected"),
-  EXPIRED: PILL.gray("Expired"),
-  CANCELLED: PILL.gray("Cancelled"),
-};
+type View = "pledges" | "releases";
 
-const STATUS_TABS: { key: PledgeStatus | "ALL"; label: string }[] = [
-  { key: "ALL", label: "All" },
-  { key: "PENDING", label: "Pending" },
-  { key: "ACCEPTED", label: "Accepted" },
-  { key: "REJECTED", label: "Rejected" },
+const STATUS_OPTIONS: { value: PledgeStatus | ""; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "PENDING", label: "Awaiting financier" },
+  { value: "ACCEPTED", label: "Accepted" },
+  { value: "REJECTED", label: "Rejected" },
+  { value: "EXPIRED", label: "Expired" },
+  { value: "CANCELLED", label: "Cancelled" },
 ];
 
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
-
-const formatNaira = (value?: string | null) => {
-  const n = Number(value);
-  if (!value || Number.isNaN(n)) return "—";
-  return `₦${n.toLocaleString()}`;
-};
-
 /**
- * Client "Financing" hub — replaces the legacy Take-a-Loan wizard. Pledge
- * receipts to financiers serving your warehouses and track every pledge's
- * status. The loan itself is agreed off-platform; this manages the
- * collateral side.
+ * Client "Financing" hub. Pledge receipts to financiers serving your
+ * warehouses, track every pledge, and follow the release requests you've
+ * sent. The loan itself is agreed off-platform; this manages the collateral
+ * side.
  */
 export const PledgeFinancing = () => {
   const { openDrawer, closeDrawer } = useDrawerContext();
-  const [status, setStatus] = useState<PledgeStatus | "ALL">("ALL");
-  const [detailFor, setDetailFor] = useState<Pledge | null>(null);
+  const [status, setStatus] = useState<PledgeStatus | "">("");
+  const [page, setPage] = useState(1);
+
+  // The view and the open pledge live in the URL, so notifications and
+  // shared links land on them (`?tab=releases`, `?pledge=<id>`).
+  const [tabParam, setTabParam] = useUrlParam("tab");
+  const view: View = tabParam === "releases" ? "releases" : "pledges";
+  const setView = (next: View) =>
+    setTabParam(next === "releases" ? next : null, { replace: true });
+  const [pledgeParam, setPledgeParam, closePledge] = useUrlParam("pledge");
+  /** The row clicked, so it stays open whatever the list shows next. */
+  const [clicked, setClicked] = useState<Pledge | null>(null);
 
   const pledgesQuery = useMyPledges(
-    status === "ALL" ? undefined : { status },
+    status || page > 1 ? { status: status || undefined, page } : undefined
   );
 
-  const pledges = pledgesQuery.data?.items ?? [];
+  const listed = pledgeParam
+    ? pledgesQuery.data?.items.find((p) => p.id === pledgeParam)
+    : undefined;
+  // A link to a pledge that isn't on the page showing is fetched by id.
+  const linkedPledge = useMyPledge(
+    pledgeParam && clicked?.id !== pledgeParam && !listed ? pledgeParam : null,
+  );
+  const detailFor = pledgeParam
+    ? clicked?.id === pledgeParam
+      ? clicked
+      : (listed ?? linkedPledge.data ?? null)
+    : null;
+  const openDetail = (pledge: Pledge) => {
+    setClicked(pledge);
+    setPledgeParam(pledge.id);
+  };
+
+  // A link to a pledge that can't be loaded (gone, or not theirs) just
+  // leaves the list showing.
+  useEffect(() => {
+    if (pledgeParam && linkedPledge.isError) {
+      setPledgeParam(null, { replace: true });
+    }
+  }, [pledgeParam, linkedPledge.isError, setPledgeParam]);
 
   const openNewPledge = () =>
     openDrawer({
+      title: "New pledge",
       component: <NewPledgeForm onClose={closeDrawer} />,
-      size: "45%",
+      size: "md",
     });
+  useUrlAction("new-pledge", openNewPledge);
+
+  const columns: Column<Pledge>[] = [
+    {
+      key: "financier",
+      header: "Financier",
+      cell: (p) => (
+        <span className="font-medium text-gray-900">{p.financier.name}</span>
+      ),
+    },
+    {
+      key: "receipt",
+      header: "Receipt",
+      cell: (p) => (
+        <div className="flex flex-col">
+          <span className="text-gray-900 tabular-nums">
+            {p.receipt.receiptNumber}
+          </span>
+          <span className="text-xs text-gray-500">
+            {p.receipt.commodity}
+            {p.receipt.grade ? ` · ${p.receipt.grade}` : ""}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "quantity",
+      header: "Quantity",
+      align: "right",
+      cell: (p) => (
+        <span className="font-medium text-gray-900">
+          {formatQtyUnit(p.quantity, p.receipt.unit)}
+        </span>
+      ),
+    },
+    {
+      key: "valuation",
+      header: "Valuation",
+      align: "right",
+      hideOnMobile: true,
+      cell: (p) => formatNaira(p.valuationAtPledge),
+    },
+    {
+      key: "submitted",
+      header: "Submitted",
+      hideOnMobile: true,
+      cell: (p) => formatDate(p.createdAt),
+    },
+    {
+      key: "expires",
+      header: "Expires",
+      hideOnMobile: true,
+      cell: (p) => (p.status === "PENDING" ? formatDate(p.expiresAt) : "—"),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (p) => (
+        <StatusBadge status={p.status} label={PLEDGE_STATUS_LABEL[p.status]} />
+      ),
+    },
+  ];
 
   return (
-    <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
+    <Page>
       <PageHeader
         eyebrow="Collateral financing"
         title="Financing"
-        subtitle="Pledge your warehouse receipts to a financier as loan collateral, and track every pledge from submission to lien."
-        icon={<Wallet size={20} color="#fff" variant="Bold" />}
+        description={
+          <>
+            <Term name="pledge">Pledge</Term> warehouse{" "}
+            <Term name="receipt">receipts</Term> to a financier as loan
+            collateral, and track each pledge and{" "}
+            <Term name="release">release request</Term>.
+          </>
+        }
         actions={
-          <ActionButton
+          <Button
             variant="primary"
+            size="md"
             onClick={openNewPledge}
-            className="!bg-white !bg-none !text-[#3850d9] !shadow-[0_6px_20px_-6px_rgba(0,0,0,0.25)] hover:!bg-white/95"
+            leftSection={<Add size={16} color="#fff" />}
           >
-            <Add size={16} color="#3850d9" />
-            New Pledge
-          </ActionButton>
+            New pledge
+          </Button>
         }
       />
 
-      <PillTabs
-        layoutId="my-pledges-status"
-        tabs={STATUS_TABS}
-        active={status}
-        onChange={setStatus}
+      <PillTabs<View>
+        layoutId="financing-view"
+        active={view}
+        onChange={setView}
+        tabs={[
+          { key: "pledges", label: "Pledges" },
+          { key: "releases", label: "Release requests" },
+        ]}
       />
 
-      <ListState
-        loading={pledgesQuery.isLoading}
-        error={pledgesQuery.isError}
-        empty={pledges.length === 0}
-        emptyTitle="No pledges yet"
-        emptyMessage="Pledge a receipt to a financier to unlock financing against your stored commodities."
-        emptyIcon={<Wallet size={22} color="#4A3AFF" variant="Bold" />}
-        emptyAction={
-          <ActionButton variant="primary" size="sm" onClick={openNewPledge}>
-            <Add size={14} color="#fff" />
-            New Pledge
-          </ActionButton>
-        }
-        onRetry={() => pledgesQuery.refetch()}
-      />
+      {view === "pledges" ? (
+        <section className="flex flex-col gap-3">
+          <Toolbar
+            actions={
+              <FilterMenu
+                label="Status"
+                options={STATUS_OPTIONS}
+                value={status}
+                onChange={(v) => {
+                  setStatus(v as PledgeStatus | "");
+                  setPage(1);
+                }}
+              />
+            }
+          >
+            <p className="text-sm text-gray-500">
+              If a financier accepts, a lien holds the pledged volume until they
+              release it.
+            </p>
+          </Toolbar>
 
-      {!pledgesQuery.isLoading && !pledgesQuery.isError && pledges.length > 0 ? (
-        <TableShell
-          minWidth={960}
-          headers={[
-            "Financier",
-            "Receipt",
-            "Commodity",
-            "Quantity",
-            "Valuation",
-            "Submitted",
-            "Expires",
-            "Status",
-            "",
-          ]}
-        >
-          {pledges.map((pledge: Pledge) => (
-            <tr
-              key={pledge.id}
-              className={`${rowClass} cursor-pointer`}
-              onClick={() => setDetailFor(pledge)}
-            >
-              <td className={`${cellClass} font-semibold`}>
-                {pledge.financier.name}
-              </td>
-              <td className={`${cellClass} font-mono text-xs tracking-wide`}>
-                {pledge.receipt.receiptNumber}
-              </td>
-              <td className={cellClass}>
-                {pledge.receipt.commodity}
-                {pledge.receipt.grade ? (
-                  <span className="text-[#667085]">
-                    {" "}
-                    · {pledge.receipt.grade}
-                  </span>
-                ) : null}
-              </td>
-              <td className={`${cellClass} tabular-nums`}>
-                {pledge.quantity} {formatUnit(pledge.receipt.unit)}
-              </td>
-              <td className={`${cellClass} tabular-nums font-semibold`}>
-                {formatNaira(pledge.valuationAtPledge)}
-              </td>
-              <td className={cellMuted}>{formatDate(pledge.createdAt)}</td>
-              <td className={cellMuted}>{formatDate(pledge.expiresAt)}</td>
-              <td className="py-3.5 px-4">
-                <StatusPill
-                  style={STATUS_PILLS[pledge.status] ?? STATUS_PILLS.PENDING}
-                />
-              </td>
-              <td className="py-3.5 px-4">
-                <div className="flex items-center justify-end">
-                  <ActionButton
-                    variant="ghost"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDetailFor(pledge);
-                    }}
-                  >
-                    View
-                  </ActionButton>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </TableShell>
-      ) : null}
+          <DataTable
+            columns={columns}
+            rows={pledgesQuery.data?.items}
+            getRowId={(p) => p.id}
+            loading={pledgesQuery.isLoading}
+            error={pledgesQuery.isError}
+            onRetry={() => pledgesQuery.refetch()}
+            onRowClick={openDetail}
+            minWidth={600}
+            empty={
+              status
+                ? {
+                    title: "No pledges with this status",
+                    description: "Try another status.",
+                  }
+                : {
+                    title: "No pledges yet",
+                    description:
+                      "Pledge a receipt to a financier to unlock financing against your stored commodities.",
+                    action: (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={openNewPledge}
+                        leftSection={<Add size={14} color="#fff" />}
+                      >
+                        New pledge
+                      </Button>
+                    ),
+                  }
+            }
+            pagination={{
+              page,
+              totalPages: pledgesQuery.data?.totalPages ?? 1,
+              total: pledgesQuery.data?.total,
+              onChange: setPage,
+            }}
+          />
+        </section>
+      ) : (
+        <section className="flex flex-col gap-3">
+          <ReleaseRequests />
+        </section>
+      )}
 
-      <PledgeDetailModal
+      <PledgeDetailDrawer
         pledge={detailFor}
-        onClose={() => setDetailFor(null)}
+        onClose={() => {
+          closePledge();
+          setClicked(null);
+        }}
       />
-    </div>
+    </Page>
   );
 };

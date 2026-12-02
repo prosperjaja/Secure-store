@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { NumberInput, Skeleton, Switch } from "@mantine/core";
-import { Timer1 } from "iconsax-reactjs";
 
 import {
   useFinancierSettings,
   useUpdateFinancierSettings,
 } from "../../../hooks/financier/use-financier-settings";
-import { ActionButton, fieldClasses } from "../../shared/collateral-ui";
+import { fieldClasses } from "../../shared/collateral-ui";
+import { Button } from "../../ui/mantine/button";
+import { PausedWhileSuspended } from "../../providers/org-suspended-gate";
+import { useOrgSuspended } from "../../../contexts/org-suspended-context";
 
 const PLATFORM_DEFAULT_DAYS = 7;
 
@@ -20,6 +22,8 @@ const PLATFORM_DEFAULT_DAYS = 7;
 export const PledgeSettings = () => {
   const settings = useFinancierSettings();
   const update = useUpdateFinancierSettings();
+  // A suspended bank can read its settings but not change them (2C, D-3).
+  const { suspended } = useOrgSuspended();
 
   const [useDefault, setUseDefault] = useState(true);
   const [days, setDays] = useState<number>(PLATFORM_DEFAULT_DAYS);
@@ -40,8 +44,8 @@ export const PledgeSettings = () => {
 
   if (settings.isLoading) {
     return (
-      <div className="flex flex-col gap-3 max-w-xl">
-        <Skeleton height={22} width={220} radius="xl" />
+      <div className="flex max-w-xl flex-col gap-3">
+        <Skeleton height={20} width={220} radius="xl" />
         <Skeleton height={13} width={340} radius="xl" />
         <Skeleton height={110} radius="lg" />
       </div>
@@ -49,43 +53,39 @@ export const PledgeSettings = () => {
   }
 
   return (
-    <div className="flex flex-col gap-5 max-w-xl">
-      <div className="flex items-start gap-3">
-        <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F4F3FF] border border-[#E0DDFF] flex-shrink-0">
-          <Timer1 size={18} color="#5925DC" variant="Bold" />
-        </span>
-        <div>
-          <h3 className="text-base font-semibold text-[#101828]">
-            Pledge expiry window
-          </h3>
-          <p className="text-sm text-[#667085] mt-0.5 leading-relaxed">
-            How long an incoming pledge waits for your decision before it
-            auto-expires and the volume returns to the client. Applies to
-            pledges created after you save.
-          </p>
-        </div>
+    <div className="flex max-w-xl flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-semibold text-gray-900">
+          Pledge expiry window
+        </h3>
+        <p className="text-sm text-gray-500">
+          How long an incoming pledge waits for your decision before it
+          auto-expires and the volume returns to the client. Applies to
+          pledges created after you save.
+        </p>
       </div>
 
       {settings.isError ? (
-        <div className="rounded-xl border border-gray-100 bg-[#F9FAFB] p-4 text-sm text-[#667085]">
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-500">
           Couldn&apos;t load your current setting.{" "}
           <button
+            type="button"
             onClick={() => settings.refetch()}
-            className="text-[#5925DC] font-semibold hover:underline cursor-pointer"
+            className="font-medium text-brand-700 hover:underline"
           >
             Try again
           </button>
         </div>
       ) : (
         <>
-          <div className="rounded-2xl ring-1 ring-gray-100 bg-[radial-gradient(120%_120%_at_100%_0%,#FBFAFF_0%,#FFFFFF_60%)] p-4 flex flex-col gap-4">
+          <div className="flex flex-col gap-4 rounded-lg bg-gray-50 p-4">
             <Switch
               label={`Use the platform default (${PLATFORM_DEFAULT_DAYS} days)`}
               checked={useDefault}
               onChange={(e) => setUseDefault(e.currentTarget.checked)}
-              color="violet"
+              color="brand"
               classNames={{
-                label: "!text-sm !font-medium !text-[#344054]",
+                label: "!text-sm !font-medium !text-gray-700",
               }}
             />
             {!useDefault && (
@@ -105,13 +105,16 @@ export const PledgeSettings = () => {
           </div>
 
           <div>
-            <ActionButton
-              variant="primary"
-              onClick={save}
-              disabled={!dirty || update.isPending}
-            >
-              {update.isPending ? "Saving…" : "Save changes"}
-            </ActionButton>
+            <PausedWhileSuspended paused={suspended}>
+              <Button
+                variant="primary"
+                onClick={save}
+                disabled={!dirty || suspended}
+                loading={update.isPending}
+              >
+                Save changes
+              </Button>
+            </PausedWhileSuspended>
           </div>
         </>
       )}

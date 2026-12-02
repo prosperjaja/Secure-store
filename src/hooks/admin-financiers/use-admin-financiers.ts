@@ -1,12 +1,18 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { adminFinancierRoutes } from "../../api";
 import {
   CreateFinancierOrgPayload,
   CreateFinancierUserPayload,
   FinancierOrgAdminItem,
+  FinancierOrgStatus,
   FinancierUserAdminItem,
   UpdateFinancierOrgPayload,
 } from "../../api/types/collateral";
@@ -14,21 +20,28 @@ import { Paginated } from "../../api/types/common";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
 
-export const adminFinanciersKey = (status?: "ACTIVE" | "SUSPENDED") =>
-  ["admin", "financiers", status ?? "all"] as const;
+export type AdminFinanciersParams = {
+  status?: FinancierOrgStatus;
+  search?: string;
+  page?: number;
+  limit?: number;
+};
 
-export const useAdminFinanciers = (status?: "ACTIVE" | "SUSPENDED") => {
+export const adminFinanciersKey = (params?: AdminFinanciersParams) =>
+  ["admin", "financiers", "list", params ?? {}] as const;
+
+/** Banks, a page at a time; `search` runs on the server. */
+export const useAdminFinanciers = (params?: AdminFinanciersParams) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<Paginated<FinancierOrgAdminItem>>({
-    queryKey: adminFinanciersKey(status),
+    queryKey: adminFinanciersKey(params),
     queryFn: async () => {
-      const { data } = await adminFinancierRoutes.list(
-        status ? { status } : undefined,
-      );
+      const { data } = await adminFinancierRoutes.list(params);
       return data.responseData;
     },
     enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
   });
 };
 

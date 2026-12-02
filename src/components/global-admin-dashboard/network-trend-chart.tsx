@@ -23,7 +23,9 @@ import {
   SERIES,
   TooltipCard,
 } from "../shared/analytics-ui";
-import { ActionButton, PillTabs } from "../shared/collateral-ui";
+import { PillTabs } from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { gray } from "../ui/tokens";
 
 type Range = "7" | "30" | "90";
 
@@ -71,18 +73,18 @@ export const NetworkTrendChart = () => {
             !d.receiptsIssued && !d.pledgesCreated && !d.liensPlaced,
         ) ? (
         <ChartEmpty
-          icon={<Chart2 size={19} color="#5925DC" variant="Bold" />}
+          icon={<Chart2 size={18} color={gray[500]} />}
           title="No activity in this window"
           description={`Nothing was issued, pledged or liened in the last ${range} days. Try a wider range.`}
           action={
             range !== "90" ? (
-              <ActionButton
-                variant="subtle"
+              <Button
+                variant="default"
                 size="sm"
                 onClick={() => setRange("90")}
               >
                 View last 90 days
-              </ActionButton>
+              </Button>
             ) : undefined
           }
         />
@@ -129,7 +131,7 @@ export const NetworkTrendChart = () => {
                 allowDecimals={false}
               />
               <Tooltip
-                cursor={{ stroke: "#D0D5DD", strokeWidth: 1 }}
+                cursor={{ stroke: gray[300], strokeWidth: 1 }}
                 content={({ active, payload, label }) => {
                   if (!active || !payload?.length) return null;
                   return (

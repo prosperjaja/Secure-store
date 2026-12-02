@@ -9,6 +9,8 @@
  * object. We model both shapes here.
  */
 
+import type { SentLink, SentPasswordLink } from "./auth";
+
 export type ManagerStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "DEACTIVATED";
 
 export type ManagerGender = "MALE" | "FEMALE" | "OTHER";
@@ -157,40 +159,57 @@ export interface CreateManagerPayload {
   warehouseIds?: string[];
 }
 
+/** No `warehouseIds`: the backend doesn't take them on edit (P2-43).
+ *  Warehouses change through assign-warehouses and unassign. A `""` photo
+ *  URL clears the photo. */
 export type UpdateManagerPayload = {
   personalInfo?: Partial<ManagerPersonalInfoInput>;
   accountSetup?: Partial<ManagerAccountSetup>;
-  warehouseIds?: string[];
 };
 
 /**
- * One-time credentials returned by create + reset-password endpoints.
- * Fields are loose because backend may format them differently — we render
- * whichever is present.
+ * Sign-in details from the create and reset-password endpoints: the login
+ * email and where to sign in. No password: the manager sets their own from
+ * an emailed link (SEC-09). Fields are loose because backend may format
+ * them differently — we render whichever is present.
  */
 export interface ManagerCredentials {
+  /** Not part of the BE `credentials` block: copied in from `manager`. */
   managerId?: string;
   loginEmail?: string;
   email?: string;
+  /** Not part of the BE `credentials` block: copied in from `manager`. */
   managerCode?: string;
-  temporaryPassword?: string;
-  password?: string;
-  expiresAt?: string;
+  /** `${FRONTEND_URL}/sign-in`. */
+  loginUrl?: string;
+  /**
+   * Not part of the BE `credentials` block either: where the link to set a
+   * password went, from `invite` (create; null when the email couldn't be
+   * sent) or `passwordLink` (reset).
+   */
+  invite?: SentLink | SentPasswordLink | null;
   [key: string]: unknown;
 }
 
 export interface CreateManagerResponse {
   manager?: Manager;
   credentials?: ManagerCredentials;
+  /** Where the link to set a password went; null when the email couldn't
+   *  be sent (send another with POST /admin/managers/:id/reset-password). */
+  invite?: SentLink | null;
   /** Some backends may flatten credentials onto the response. */
   loginEmail?: string;
   email?: string;
   managerCode?: string;
-  temporaryPassword?: string;
   [key: string]: unknown;
 }
 
-export type ResetPasswordResponse = CreateManagerResponse;
+/** POST /admin/managers/:id/reset-password: a link, not a password. The
+ *  password doesn't change until the manager sets one from the link. */
+export interface ResetPasswordResponse {
+  credentials?: ManagerCredentials;
+  passwordLink: SentPasswordLink;
+}
 
 export interface AssignWarehousesPayload {
   warehouseIds: string[];

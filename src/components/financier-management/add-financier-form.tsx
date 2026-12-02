@@ -1,29 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { CopyButton, TextInput, Textarea } from "@mantine/core";
-import { Bank, Copy, People, TickCircle } from "iconsax-reactjs";
+import { TextInput, Textarea } from "@mantine/core";
 
+import { SentLink } from "@/src/api/types/auth";
 import {
+  CreateFinancierOrgResponse,
   FinancierOrgAdminItem,
-  FinancierUserCredentials,
 } from "@/src/api/types/collateral";
 import {
   useCreateFinancier,
   useUpdateFinancier,
 } from "@/src/hooks/admin-financiers/use-admin-financiers";
-import {
-  ActionButton,
-  CredentialsCard,
-  DrawerShell,
-  SectionCard,
-  fieldClasses,
-  textareaClasses,
-} from "../shared/collateral-ui";
+import { useSendPasswordReset } from "@/src/hooks/admin-global/use-admin-users";
 import {
   DocumentUploadField,
   UploadedDoc,
 } from "../shared/document-upload-field";
+import { Button } from "../ui/mantine/button";
+import { CredentialsPanel, FormDrawer, FormSection } from "./parts";
 
 type AddFinancierFormProps = {
   onClose: () => void;
@@ -34,9 +29,10 @@ type AddFinancierFormProps = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * Drawer content: TA creates the financier org + its first user in one step
- * (decision Q5). The BE returns the first user's temporary password exactly
- * once, so on success this switches to a one-time credentials view.
+ * Drawer content: the global admin creates the financier org + its first user in one step
+ * (decision Q5). The first user sets their own password from an emailed
+ * link, so on success this switches to a hand-off view: their sign-in
+ * email, and whether the link went.
  */
 export const AddFinancierForm = ({
   onClose,
@@ -64,8 +60,14 @@ export const AddFinancierForm = ({
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
-  const [credentials, setCredentials] =
-    useState<FinancierUserCredentials | null>(null);
+  const [created, setCreated] = useState<CreateFinancierOrgResponse | null>(
+    null,
+  );
+  // Where the link to set a password went: the invite, or one sent again.
+  const [link, setLink] = useState<SentLink | null>(null);
+  const sendReset = useSendPasswordReset();
+  // The first user, for "Send link again".
+  const firstUserId = created?.credentials.userId;
 
   /*
    * Basic KYC only: banks are already heavily regulated and bristle at being
@@ -84,16 +86,21 @@ export const AddFinancierForm = ({
     if (!canSubmit || pending) return;
 
     if (isEdit && financier) {
+      // A field the admin emptied goes as "" so the backend clears it (for
+      // the licence document, "" means no document); one that was never
+      // set stays out of the payload.
+      const edited = (value: string, stored?: string | null) =>
+        value.trim() || (stored ? "" : undefined);
       updateFinancier.mutate(
         {
           id: financier.id,
           payload: {
             name: name.trim(),
-            licenseNumber: licenseNumber.trim() || undefined,
-            licenseDocUrl: licenseDoc?.url ?? undefined,
+            licenseNumber: edited(licenseNumber, financier.licenseNumber),
+            licenseDocUrl: edited(licenseDoc?.url ?? "", financier.licenseDocUrl),
             contactEmail: contactEmail.trim() || undefined,
-            phoneNumber: phoneNumber.trim() || undefined,
-            address: address.trim() || undefined,
+            phoneNumber: edited(phoneNumber, financier.phoneNumber),
+            address: edited(address, financier.address),
           },
         },
         { onSuccess: onClose },
@@ -115,122 +122,100 @@ export const AddFinancierForm = ({
           email: email.trim(),
         },
       },
-      { onSuccess: (res) => setCredentials(res.credentials) },
+      {
+        onSuccess: (res) => {
+          setCreated(res);
+          setLink(res.invite);
+        },
+      },
     );
   };
 
-  if (credentials) {
+  if (created) {
     return (
-      <DrawerShell
-        eyebrow="Financier created"
-        title={name.trim() || "Financier"}
-        subtitle="The institution is live and its first user can sign in with the credentials below."
-        icon={<TickCircle size={20} color="#fff" variant="Bold" />}
+      <FormDrawer
+        title={`${name.trim() || "Financier"} created`}
+        description="The institution is live. Its first user sets their own password from a link we email them, then signs in with the email below."
         onClose={onClose}
         footer={
-          <ActionButton variant="primary" onClick={onClose}>
+          <Button variant="primary" onClick={onClose}>
             Done
-          </ActionButton>
+          </Button>
         }
       >
-        <CredentialsCard
-          email={credentials.email}
-          temporaryPassword={credentials.temporaryPassword}
-          copyControl={
-            <CopyButton
-              value={`${credentials.email}\n${credentials.temporaryPassword}`}
-            >
-              {({ copied, copy }) => (
-                <ActionButton variant="subtle" size="sm" onClick={copy}>
-                  <Copy size={14} color="#344054" />
-                  {copied ? "Copied!" : "Copy credentials"}
-                </ActionButton>
-              )}
-            </CopyButton>
+        <CredentialsPanel
+          email={created.credentials.email}
+          link={link}
+          onResend={
+            firstUserId
+              ? () =>
+                  sendReset.mutate(firstUserId, {
+                    onSuccess: (sent) => setLink(sent),
+                  })
+              : undefined
           }
+          resending={sendReset.isPending}
         />
-        <p className="text-xs text-[#98A2B3]">
-          The user should rotate this password after their first sign-in
-          (Settings → Password).
-        </p>
-      </DrawerShell>
+      </FormDrawer>
     );
   }
 
   return (
-    <DrawerShell
-      eyebrow={isEdit ? "Edit financier" : "New financier"}
-      title={isEdit ? financier!.name : "Add a financial institution"}
-      subtitle={
+    <FormDrawer
+      title={isEdit ? `Edit ${financier!.name}` : "Add a financial institution"}
+      description={
         isEdit
-          ? "Update the institution's details — use this to complete KYC, such as attaching a licence document captured after onboarding."
-          : "Create the institution and its first user in one step — you'll get their one-time login credentials to share."
+          ? "Update the institution's details, for example to attach a licence document captured after onboarding."
+          : "Create the institution and its first user in one step. We email them a link to set their password."
       }
-      icon={<Bank size={20} color="#fff" variant="Bold" />}
       onClose={onClose}
       closeDisabled={pending}
       footer={
         <>
-          <ActionButton variant="subtle" onClick={onClose} disabled={pending}>
+          <Button variant="default" onClick={onClose} disabled={pending}>
             Cancel
-          </ActionButton>
-          <ActionButton
+          </Button>
+          <Button
             variant="primary"
             onClick={submit}
-            disabled={!canSubmit || pending}
+            disabled={!canSubmit}
+            loading={pending}
           >
-            {pending
-              ? isEdit
-                ? "Saving…"
-                : "Creating…"
-              : isEdit
-                ? "Save changes"
-                : "Create Financier"}
-          </ActionButton>
+            {isEdit ? "Save changes" : "Create financier"}
+          </Button>
         </>
       }
     >
-      <SectionCard
-        icon={<Bank size={16} color="currentColor" variant="Bold" />}
-        iconColor="#175CD3"
-        iconBg="bg-[#EFF8FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#EFF8FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#B2DDFF]/40"
+      <FormSection
         title="Institution"
-        subtitle="Basic details only — regulated institutions are verified off-platform."
+        description="Basic details only. Regulated institutions are verified off-platform."
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextInput
             label="Institution name"
             withAsterisk
             placeholder="e.g. Access Bank"
             value={name}
             onChange={(e) => setName(e.currentTarget.value)}
-            classNames={fieldClasses}
           />
           <TextInput
             label="License number"
             placeholder="e.g. CBN-AB-2026-014"
             value={licenseNumber}
             onChange={(e) => setLicenseNumber(e.currentTarget.value)}
-            classNames={{
-              ...fieldClasses,
-              input: `${fieldClasses.input} font-mono tracking-wider`,
-            }}
+            classNames={{ input: "font-mono" }}
           />
           <TextInput
             label="Contact email"
             placeholder="collateral@bank.com"
             value={contactEmail}
             onChange={(e) => setContactEmail(e.currentTarget.value)}
-            classNames={fieldClasses}
           />
           <TextInput
             label="Phone number"
             placeholder="+234…"
             value={phoneNumber}
             onChange={(e) => setPhoneNumber(e.currentTarget.value)}
-            classNames={fieldClasses}
           />
         </div>
 
@@ -240,7 +225,6 @@ export const AddFinancierForm = ({
           minRows={2}
           value={address}
           onChange={(e) => setAddress(e.currentTarget.value)}
-          classNames={textareaClasses}
         />
 
         <DocumentUploadField
@@ -251,53 +235,47 @@ export const AddFinancierForm = ({
           onChange={setLicenseDoc}
           disabled={pending}
         />
-      </SectionCard>
+      </FormSection>
 
       {/* Users are invited from the team modal once the org exists. */}
       {isEdit ? null : (
-      <SectionCard
-        icon={<People size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#E0DDFF]/60"
-        title="First user"
-        subtitle="They'll manage pledges and can be joined by colleagues later."
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <TextInput
-            label="First name"
-            withAsterisk
-            placeholder="e.g. Ade"
-            value={firstName}
-            onChange={(e) => setFirstName(e.currentTarget.value)}
-            classNames={fieldClasses}
-          />
-          <TextInput
-            label="Last name"
-            withAsterisk
-            placeholder="e.g. Bello"
-            value={lastName}
-            onChange={(e) => setLastName(e.currentTarget.value)}
-            classNames={fieldClasses}
-          />
+        <div className="border-t border-gray-100 pt-6">
+          <FormSection
+            title="First user"
+            description="They'll manage pledges and can invite colleagues later."
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <TextInput
+                label="First name"
+                withAsterisk
+                placeholder="e.g. Ade"
+                value={firstName}
+                onChange={(e) => setFirstName(e.currentTarget.value)}
+              />
+              <TextInput
+                label="Last name"
+                withAsterisk
+                placeholder="e.g. Bello"
+                value={lastName}
+                onChange={(e) => setLastName(e.currentTarget.value)}
+              />
+            </div>
+            <TextInput
+              label="Work email"
+              withAsterisk
+              type="email"
+              placeholder="name@bank.com"
+              value={email}
+              onChange={(e) => setEmail(e.currentTarget.value)}
+              error={
+                email.trim() && !EMAIL_RE.test(email.trim())
+                  ? "Enter a valid email address"
+                  : undefined
+              }
+            />
+          </FormSection>
         </div>
-        <TextInput
-          label="Work email"
-          withAsterisk
-          type="email"
-          placeholder="name@bank.com"
-          value={email}
-          onChange={(e) => setEmail(e.currentTarget.value)}
-          error={
-            email.trim() && !EMAIL_RE.test(email.trim())
-              ? "Enter a valid email address"
-              : undefined
-          }
-          classNames={fieldClasses}
-        />
-      </SectionCard>
       )}
-    </DrawerShell>
+    </FormDrawer>
   );
 };

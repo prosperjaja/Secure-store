@@ -4,13 +4,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { notificationRoutes } from "../../api";
 import { notifyError } from "../../lib/notifications";
-import { NOTIFICATIONS_KEY, NotificationsResult } from "./use-notifications";
+import {
+  NOTIFICATIONS_KEY,
+  patchNotificationCaches,
+} from "./use-notifications";
 
 /**
- * Optimistic mark-read. The notifications cache is split across param-keyed
- * slices (bell-poll vs full-feed vs page-2 …) — we walk every slice under
- * the `notifications` prefix and patch each `{ items, meta }` snapshot so
- * the bell badge and any open drawer feel instant.
+ * Optimistic mark-read. The notifications cache is split across slices
+ * (the bell's poll, the drawer's paged feed) — every one under the
+ * `notifications` prefix is patched, so the bell badge and an open drawer
+ * update at once.
  */
 export const useMarkNotificationRead = () => {
   const queryClient = useQueryClient();
@@ -23,25 +26,19 @@ export const useMarkNotificationRead = () => {
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_KEY });
 
-      const snapshots = queryClient.getQueriesData<NotificationsResult>({
-        queryKey: NOTIFICATIONS_KEY,
-      });
-
-      snapshots.forEach(([key, value]) => {
-        if (!value) return;
-        const wasUnread = value.items.some((n) => n.id === id && !n.isRead);
-        const next: NotificationsResult = {
-          items: value.items.map((n) =>
+      const snapshots = patchNotificationCaches(queryClient, (page) => {
+        const wasUnread = page.items.some((n) => n.id === id && !n.isRead);
+        return {
+          items: page.items.map((n) =>
             n.id === id ? { ...n, isRead: true } : n
           ),
           meta: {
-            ...value.meta,
+            ...page.meta,
             unreadCount: wasUnread
-              ? Math.max(0, (value.meta?.unreadCount ?? 0) - 1)
-              : value.meta?.unreadCount ?? 0,
+              ? Math.max(0, (page.meta?.unreadCount ?? 0) - 1)
+              : page.meta?.unreadCount ?? 0,
           },
         };
-        queryClient.setQueryData(key, next);
       });
 
       return { snapshots };

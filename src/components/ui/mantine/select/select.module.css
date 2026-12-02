@@ -1,61 +1,156 @@
+/*
+ * Calm input field. Shared by TextInput, PasswordInput, Select and Textarea
+ * (each module carries a copy; CSS modules can't import one another's
+ * classes). Mantine's own styles live in a cascade layer, so these
+ * unlayered rules win without !important.
+ *
+ *   default   — 40px, rounded-lg, gray-300 hairline, brand focus ring
+ *   secondary — same look, 44px tall (auth screens)
+ */
 .root {
   display: flex;
   flex-direction: column;
   gap: 6px;
   position: relative;
 }
-.dropdown {
-  box-shadow: 0px 0px 0px 1px rgba(9, 9, 11, 0.05),
-    0px 4px 8px 0px rgba(0, 0, 0, 0.08), 0px 8px 16px 0px rgba(0, 0, 0, 0.08);
-  border-radius: 8px;
-  background: white;
+
+.label {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--color-gray-700);
 }
 
-.input {
-  &[data-variant="default"] {
-    border: none;
-    box-shadow: 0px 0px 0px 1px
-        var(--color-border-input-normal, rgba(214, 214, 214, 0.7)) inset,
-      0px 1px 2px 0px rgba(18, 18, 23, 0.05);
-    height: 40px;
-    border-radius: 8px;
-    font-size: 13px;
-    padding-left: 8px;
-    .label {
-      font-size: 13px;
-      color: #000;
-      font-family: Inter;
-      line-height: 150%;
-    }
+.required {
+  color: var(--color-danger-600);
+}
 
-    &:hover {
-      box-shadow: 0px 0px 0px 1px
-          var(--color-border-input-hover, rgba(163, 163, 163, 0.7)) inset,
-        0px 1px 2px 0px rgba(18, 18, 23, 0.05),
-        0px 0px 0px 3px rgba(20, 20, 20, 0.05);
-    }
+.description {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-gray-500);
+}
 
-    &[data-expanded="true"] {
-      box-shadow: 0px 0px 0px 1px var(--color-border-input-selected, #0c3aad)
-          inset,
-        0px 1px 2px 0px rgba(18, 18, 23, 0.05),
-        0px 0px 0px 3px var(--color-violet-100, #ece9fe);
-    }
+.error {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-danger-600);
+}
 
-    &[aria-invalid="true"] {
-      box-shadow: 0px 0px 0px 1px var(--color-border-input-error, #f04438) inset,
-        0px 1px 2px 0px rgba(18, 18, 23, 0.05),
-        0px 0px 0px 3px var(--color-border-input-error-spread, #fee4e2);
-    }
+/* Size + colour variables consumed by Mantine's input rules. An explicit
+   `size` prop still wins (Mantine sets it inline on the wrapper). */
+.wrapper:not([data-variant="unstyled"]) {
+  --input-height-xs: 32px;
+  --input-height-sm: 40px;
+  --input-height-md: 40px;
+  --input-height-lg: 44px;
+  --input-height-xl: 48px;
+  --input-bd: var(--color-gray-300);
+  --input-bg: #fff;
+  --input-bd-focus: var(--color-brand-400);
+  --input-color: var(--color-gray-900);
+  --input-placeholder-color: var(--color-gray-400);
+  --input-disabled-bg: var(--color-gray-50);
+  --input-disabled-color: var(--color-gray-500);
+  --input-radius: 8px;
+}
+
+.wrapper[data-variant="secondary"] {
+  --input-height-sm: 44px;
+  --input-height-md: 44px;
+}
+
+.input:not([data-variant="unstyled"]) {
+  border-radius: var(--input-radius);
+  border: 1px solid var(--input-bd);
+  background: var(--input-bg);
+  color: var(--input-color);
+  font-size: 14px;
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+
+  &::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  &:hover:not(:focus):not(:focus-within):not([data-error]):not(:disabled):not([data-disabled]) {
+    border-color: var(--color-gray-400);
+  }
+
+  &:focus,
+  &:focus-within {
+    outline: none;
+    border-color: var(--color-brand-400);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand-600) 12%, transparent);
+  }
+
+  &[data-error] {
+    border-color: var(--color-danger-500);
+    color: var(--color-gray-900);
 
     &::placeholder {
-      color: #6c6c6f;
-      font-size: 14px;
+      color: var(--color-gray-400);
     }
 
-    &:disabled {
-      background: var(--color-background-bg-page, #fafafa);
-      color: var(--color-foreground-fg-soft, #d6d6d6);
+    &:focus,
+    &:focus-within {
+      border-color: var(--color-danger-500);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger-600) 12%, transparent);
     }
   }
+
+  &:disabled,
+  &[data-disabled] {
+    cursor: not-allowed;
+    opacity: 1;
+    box-shadow: none;
+    background: var(--color-gray-50);
+    color: var(--color-gray-500);
+  }
+}
+
+.section {
+  color: var(--color-gray-500);
+}
+
+.wrapper[data-error] .section {
+  color: var(--color-danger-600);
+}
+
+/* Dropdown */
+.dropdown {
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--color-gray-200);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+.option {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: var(--color-gray-800);
+
+  &:hover,
+  &[data-combobox-selected] {
+    background: var(--color-gray-100);
+    color: var(--color-gray-900);
+  }
+
+  &[data-checked] {
+    color: var(--color-brand-800);
+    font-weight: 500;
+  }
+
+  &[data-combobox-disabled] {
+    color: var(--color-gray-400);
+  }
+}
+
+.empty {
+  font-size: 13px;
+  color: var(--color-gray-500);
 }

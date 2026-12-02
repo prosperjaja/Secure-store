@@ -1,13 +1,99 @@
-/* Blue */
+/*
+ * SecureStore design tokens — colour.
+ *
+ * Calm-fintech palette: a deep pine brand (agriculture meets finance),
+ * a faintly green-tinted neutral for surfaces and text, and conventional
+ * semantic ramps for status. `gray` deliberately overrides Tailwind's
+ * default so every `*-gray-*` utility in the app picks up the new neutral.
+ *
+ * Mirrored for JS consumers (charts, icon colour props, Mantine) in
+ * src/components/ui/tokens.ts — keep the two in sync.
+ */
 @theme {
-  --color-blue-50: #e7edfb;
-  --color-blue-100: #dbe4f9;
-  --color-blue-200: #b5c7f3;
-  --color-blue-300: #0f49d8;
-  --color-blue-400: #0e42c2;
-  --color-blue-500: #0c3aad;
-  --color-blue-600: #0b37a2;
-  --color-blue-700: #092c82;
-  --color-blue-800: #072161;
-  --color-blue-900: #051a4c;
+  --color-brand-25: #f6fbf9;
+  --color-brand-50: #eff8f5;
+  --color-brand-100: #d7efe7;
+  --color-brand-200: #b0decf;
+  --color-brand-300: #7fc5af;
+  --color-brand-400: #4da68c;
+  --color-brand-500: #2a8a70;
+  --color-brand-600: #17705a;
+  --color-brand-700: #125b4a;
+  --color-brand-800: #10493c;
+  --color-brand-900: #0d3b31;
+  --color-brand-950: #06241e;
+
+  --color-gray-25: #fcfcfb;
+  --color-gray-50: #f7f8f7;
+  --color-gray-100: #eff1f0;
+  --color-gray-200: #e3e6e4;
+  --color-gray-300: #cdd2cf;
+  --color-gray-400: #9ca59f;
+  --color-gray-500: #6b756f;
+  --color-gray-600: #4f5853;
+  --color-gray-700: #39413c;
+  --color-gray-800: #232a26;
+  --color-gray-900: #151a17;
+  --color-gray-950: #0b0f0d;
+
+  /* Harvest gold — sparing accent for highlights and chart contrast. */
+  --color-gold-50: #fbf6ea;
+  --color-gold-100: #f5e8c7;
+  --color-gold-200: #edd49a;
+  --color-gold-400: #d9a84a;
+  --color-gold-500: #c48f2c;
+  --color-gold-600: #a2731e;
+  --color-gold-700: #7f5a18;
+
+  /* Financed — pledges and liens held by a financier. Distinct from
+     brand/success so encumbered stock never reads as plain "active". */
+  --color-financed-50: #f4f0fb;
+  --color-financed-500: #8150c8;
+  --color-financed-700: #6b3fb0;
+
+  --color-success-50: #ecfdf3;
+  --color-success-100: #d1fadf;
+  --color-success-200: #abefc6;
+  --color-success-400: #47cd89;
+  --color-success-500: #12b76a;
+  --color-success-600: #079455;
+  --color-success-700: #067647;
+  --color-success-800: #085d3a;
+
+  --color-warning-50: #fffaeb;
+  --color-warning-100: #fef0c7;
+  --color-warning-200: #fedf89;
+  --color-warning-400: #fdb022;
+  --color-warning-500: #f79009;
+  --color-warning-600: #dc6803;
+  --color-warning-700: #b54708;
+  --color-warning-800: #93370d;
+  --color-warning-900: #7a2e0e;
+
+  --color-danger-50: #fef3f2;
+  --color-danger-100: #fee4e2;
+  --color-danger-200: #fecdca;
+  --color-danger-300: #fda29b;
+  --color-danger-400: #f97066;
+  --color-danger-500: #f04438;
+  --color-danger-600: #d92d20;
+  --color-danger-700: #b42318;
+  --color-danger-800: #912018;
+  --color-danger-900: #7a271a;
+
+  --color-info-50: #eff8ff;
+  --color-info-100: #d1e9ff;
+  --color-info-200: #b2ddff;
+  --color-info-300: #84caff;
+  --color-info-400: #53b1fd;
+  --color-info-500: #2e90fa;
+  --color-info-600: #1570ef;
+  --color-info-700: #175cd3;
+  --color-info-800: #1849a9;
+
+  /* Elevation — neutral, low-contrast shadows tinted with gray-900. */
+  --shadow-xs: 0 1px 2px rgba(21, 26, 23, 0.05);
+  --shadow-sm: 0 1px 3px rgba(21, 26, 23, 0.08), 0 1px 2px rgba(21, 26, 23, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(21, 26, 23, 0.08), 0 2px 4px -2px rgba(21, 26, 23, 0.04);
+  --shadow-lg: 0 16px 32px -12px rgba(21, 26, 23, 0.16), 0 4px 8px -4px rgba(21, 26, 23, 0.05);
 }

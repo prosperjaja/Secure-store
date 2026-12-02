@@ -1,8 +1,49 @@
 "use client";
 
 import clsx from "clsx";
-import { motion } from "framer-motion";
 import { MeActivityTrendRange } from "../../api/types/me";
+
+/** Small segmented control for chart ranges and periods. */
+export function Segmented<V extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { label: string; value: V }[];
+  value: V;
+  onChange: (value: V) => void;
+  /** Accessible name for the group. */
+  label: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex w-fit items-center gap-0.5 rounded-lg bg-gray-100 p-0.5"
+    >
+      {options.map((option) => {
+        const active = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(option.value)}
+            className={clsx(
+              "rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/30",
+              active
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-500 hover:text-gray-700"
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const filterOptions: { label: string; value: MeActivityTrendRange }[] = [
   { label: "7D", value: "7d" },
@@ -16,32 +57,11 @@ interface ChartFilterProps {
   onChange: (value: MeActivityTrendRange) => void;
 }
 
-export const ChartFilter = ({ value, onChange }: ChartFilterProps) => {
-  return (
-    <div className="rounded-xl p-1 bg-slate-100/80 border border-slate-200/60 flex items-center gap-0.5 w-fit">
-      {filterOptions.map((option) => {
-        const active = value === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onChange(option.value)}
-            className={clsx(
-              "relative !text-xs font-semibold rounded-lg px-2.5 py-1 cursor-pointer transition-colors duration-200",
-              active ? "text-white" : "text-[#475467] hover:text-[#0E1C43]"
-            )}
-          >
-            {active && (
-              <motion.span
-                layoutId="chart-filter-active-pill"
-                className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
-                transition={{ type: "spring", stiffness: 400, damping: 32 }}
-              />
-            )}
-            <span className="relative z-10">{option.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
+export const ChartFilter = ({ value, onChange }: ChartFilterProps) => (
+  <Segmented
+    label="Time range"
+    options={filterOptions}
+    value={value}
+    onChange={onChange}
+  />
+);

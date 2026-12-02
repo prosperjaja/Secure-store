@@ -6,6 +6,8 @@ import { CloseCircle, Gallery, GalleryAdd, Warning2 } from "iconsax-reactjs";
 
 import { useUploadFile, validateForKind } from "../../../hooks/storage/use-upload-file";
 import { STORAGE_KIND_LIMITS, StorageKind } from "../../../api/types/storage";
+import { AuthedImage } from "../../shared/authed-image";
+import { gray, semantic } from "../../ui/tokens";
 
 type Props = {
   /**
@@ -85,24 +87,25 @@ export const ProfilePhotoDropzone = ({
   };
 
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-[12px] font-semibold text-[#344054] mb-1">
+    <div className="flex flex-col gap-1.5">
+      <label className="text-sm font-medium text-gray-700">
         {label}
       </label>
 
       {hasImage ? (
-        <div className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+        <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-3">
+          {/* Stored photos need the session token, so no plain <img>. */}
+          <AuthedImage
             src={value}
             alt="Profile preview"
-            className="w-14 h-14 rounded-xl object-cover ring-2 ring-white shadow-[0_2px_8px_-2px_rgba(16,24,40,0.18)] flex-shrink-0"
+            className="h-12 w-12 shrink-0 rounded-lg object-cover"
+            fallback={<Gallery size={18} color={gray[400]} />}
           />
           <div className="flex-1 min-w-0 flex flex-col leading-tight">
-            <span className="text-sm font-semibold text-[#101828] truncate">
+            <span className="truncate text-sm font-medium text-gray-900">
               {meta?.name ?? "Current photo"}
             </span>
-            <span className="text-[11px] text-[#667085]">
+            <span className="text-xs text-gray-500">
               {meta ? formatBytes(meta.size) : "Saved photo"}
             </span>
           </div>
@@ -119,7 +122,7 @@ export const ProfilePhotoDropzone = ({
             >
               <button
                 type="button"
-                className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#EAE7FF] cursor-pointer transition-colors"
+                className="inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100"
               >
                 Replace
               </button>
@@ -128,9 +131,9 @@ export const ProfilePhotoDropzone = ({
               type="button"
               onClick={handleClear}
               aria-label="Remove photo"
-              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer transition-colors"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-danger-50"
             >
-              <CloseCircle size={14} color="currentColor" variant="Bold" />
+              <CloseCircle size={16} color={semantic.danger[700]} />
             </button>
           </div>
         </div>
@@ -142,31 +145,31 @@ export const ProfilePhotoDropzone = ({
           maxSize={limits.maxBytes}
           multiple={false}
           loading={busy}
-          className="!rounded-xl !border-dashed !border-[#D0D5DD] hover:!bg-[#FBFAFF] !p-5 transition-colors"
+          className="!rounded-lg !border-dashed !border-gray-300 hover:!bg-gray-50 !p-5 transition-colors"
         >
           <div className="flex items-center justify-center gap-3 text-center">
             <Dropzone.Accept>
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#ECFDF3] text-[#067647]">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-success-50 text-success-700">
                 <GalleryAdd size={20} color="currentColor" variant="Bold" />
               </span>
             </Dropzone.Accept>
             <Dropzone.Reject>
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#FEF3F2] text-[#B42318]">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-danger-50 text-danger-700">
                 <Warning2 size={20} color="currentColor" variant="Bold" />
               </span>
             </Dropzone.Reject>
             <Dropzone.Idle>
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F4F3FF] text-[#5925DC]">
-                <Gallery size={20} color="currentColor" variant="Bold" />
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-gray-100 text-gray-600">
+                <Gallery size={20} color="currentColor" />
               </span>
             </Dropzone.Idle>
             <div className="flex flex-col items-start leading-tight">
-              <span className="text-sm font-semibold text-[#101828]">
+              <span className="text-sm font-medium text-gray-900">
                 Drop a photo or{" "}
-                <span className="text-[#5925DC]">browse files</span>
+                <span className="text-brand-700">browse</span>
               </span>
-              <span className="text-[11px] text-[#667085]">
-                JPG, PNG, or WebP · up to {maxSizeMb}MB
+              <span className="text-xs text-gray-500">
+                JPG, PNG or WebP · up to {maxSizeMb}MB
               </span>
             </div>
           </div>
@@ -174,8 +177,8 @@ export const ProfilePhotoDropzone = ({
       )}
 
       {error && (
-        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#B42318]">
-          <Warning2 size={12} color="#B42318" variant="Bold" />
+        <div className="flex items-center gap-1.5 text-sm text-danger-700">
+          <Warning2 size={14} color={semantic.danger[700]} />
           {error}
         </div>
       )}

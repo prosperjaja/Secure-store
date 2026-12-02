@@ -1,6 +1,8 @@
 import { api } from "../../lib/axios-config";
 import { sanitizeParams } from "../../lib/sanitize-params";
 import {
+  AddTenantAdminPayload,
+  AddTenantAdminResponse,
   AdminUserRecord,
   CreateTenantPayload,
   CreateTenantResponse,
@@ -8,6 +10,7 @@ import {
   NetworkTrendPoint,
   NetworkWarehouseItem,
   NetworkWarehouseListParams,
+  PasswordResetSent,
   SystemActivityItem,
   SystemActivityParams,
   TenantAdminItem,
@@ -16,6 +19,7 @@ import {
   TenantListParams,
   TenantManagerItem,
   TenantWarehouseItem,
+  UpdateContactEmailPayload,
 } from "../types/admin-global";
 import { ApiResponse, Paginated } from "../types/common";
 
@@ -30,7 +34,8 @@ export const adminGlobalRoutes = {
       params: sanitizeParams(params),
     }),
 
-  /** Creates the org + its first Tenant Admin; returns one-time credentials. */
+  /** Creates the org + its first Tenant Admin, who gets an emailed link to
+   *  set their password; returns their sign-in email and where it went. */
   createTenant: (data: CreateTenantPayload) =>
     api.post<ApiResponse<CreateTenantResponse>>("/admin/tenants", data),
 
@@ -55,6 +60,18 @@ export const adminGlobalRoutes = {
       `/admin/tenants/${id}/warehouses`,
     ),
 
+  /**
+   * Recovery: another tenant admin for an organisation whose only admin
+   * left or whose first admin's email was wrong. The link to set their
+   * password goes to `email`; returns their sign-in email and where the
+   * link went. Audited.
+   */
+  addTenantAdmin: (id: string, data: AddTenantAdminPayload) =>
+    api.post<ApiResponse<AddTenantAdminResponse>>(
+      `/admin/tenants/${id}/admins`,
+      data,
+    ),
+
   /* ── People (person-level suspension) ── */
 
   /**
@@ -70,6 +87,25 @@ export const adminGlobalRoutes = {
 
   enableUser: (userId: string) =>
     api.post<ApiResponse<AdminUserRecord>>(`/admin/users/${userId}/enable`),
+
+  /**
+   * Email the user a link to set their password, at their contact email:
+   * the standard reset link, or a new invite if they've never signed in. A
+   * disabled account is refused with 400 `USER_INACTIVE`: enable it first.
+   * Audited.
+   */
+  sendPasswordReset: (userId: string) =>
+    api.post<ApiResponse<PasswordResetSent>>(
+      `/admin/users/${userId}/password-reset`,
+    ),
+
+  /** Correct where reset links, codes and notices go. The sign-in email
+   *  doesn't change. Audited. */
+  updateContactEmail: (userId: string, data: UpdateContactEmailPayload) =>
+    api.patch<ApiResponse<AdminUserRecord>>(
+      `/admin/users/${userId}/contact-email`,
+      data,
+    ),
 
   /* ── Platform overview ── */
   overview: () => api.get<ApiResponse<GlobalOverview>>("/admin/overview"),

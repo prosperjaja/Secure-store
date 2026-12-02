@@ -3,6 +3,7 @@ import {
   PasswordInputProps,
 } from "@mantine/core";
 import { Eye, EyeSlash } from "iconsax-reactjs";
+import { gray } from "../../tokens";
 
 export const PasswordInput = (props: PasswordInputProps) => {
   return (
@@ -10,9 +11,9 @@ export const PasswordInput = (props: PasswordInputProps) => {
       {...props}
       visibilityToggleIcon={({ reveal }) =>
         reveal ? (
-          <EyeSlash size={14} className="text-gray-500" color="#0B1532" />
+          <EyeSlash size={16} color={gray[500]} />
         ) : (
-          <Eye size={14} className="text-gray-500" color="#0B1532" />
+          <Eye size={16} color={gray[500]} />
         )
       }
     />

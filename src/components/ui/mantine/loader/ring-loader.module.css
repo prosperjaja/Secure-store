@@ -1,0 +1,22 @@
+.ring {
+  display: inline-block;
+  width: var(--loader-size, 18px);
+  height: var(--loader-size, 18px);
+  border-radius: 9999px;
+  border: 2px solid
+    color-mix(in srgb, var(--loader-color, currentColor) 22%, transparent);
+  border-top-color: var(--loader-color, currentColor);
+  animation: ring-spin 0.7s linear infinite;
+}
+
+@keyframes ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation-duration: 1.6s;
+  }
+}

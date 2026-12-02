@@ -27,7 +27,10 @@ export interface ApiUser {
   /** Multi-role form (planned backend update). */
   roles?: ApiUserRole[];
   tenantId?: string;
+  /** Set only for a warehouse-desk session (null for a personal sign-in),
+   *  with the warehouse it's signed in at (batch 2D, AUTH-03). */
   warehouseId?: string;
+  warehouse?: { id: string; name: string; code?: string | null } | null;
   isActive?: boolean;
   avatarUrl?: string;
   lastLoginAt?: string;
@@ -41,6 +44,8 @@ export interface ApiUser {
   twoFactorEnabledAt?: string | null;
   /** Boolean projection of PIN-hash presence — the hash itself never ships. */
   transactionPinSet?: boolean;
+  /** Not from the API: the session's idle limit, kept with the user. */
+  idleTimeoutSeconds?: number;
   /** ISO timestamp the PIN was last set/rotated — null when no PIN. */
   transactionPinUpdatedAt?: string | null;
 
@@ -58,19 +63,17 @@ export interface LoginPayload {
   password: string;
 }
 
+/** The server-side session a sign-in starts (batch 3B). */
+export interface SessionInfo {
+  expiresAt: string;
+  /** Idle limit; the server ends the session after it too. */
+  idleTimeoutSeconds: number;
+}
+
 export interface LoginResponseData {
   access_token: string;
-  refresh_token?: string;
   user: ApiUser;
-}
-
-export interface RefreshTokenPayload {
-  refresh_token: string;
-}
-
-export interface RefreshTokenResponseData {
-  access_token: string;
-  refresh_token?: string;
+  session?: SessionInfo;
 }
 
 export interface ForgotPasswordPayload {
@@ -80,6 +83,22 @@ export interface ForgotPasswordPayload {
 export interface ResetPasswordPayload {
   token: string;
   newPassword: string;
+}
+
+/**
+ * Where a link to set a password went (SEC-09). An account someone else
+ * creates gets one by email instead of a temporary password: nobody but its
+ * owner ever sees a password. `sentTo` comes masked (`n***@example.com`).
+ */
+export interface SentLink {
+  sentTo: string;
+  expiresAt: string;
+}
+
+/** A link sent on request: `INVITE` while the account has never been
+ *  signed in to, else `RESET`. */
+export interface SentPasswordLink extends SentLink {
+  purpose: "INVITE" | "RESET";
 }
 
 export type MeResponse = ApiUser;
@@ -99,7 +118,7 @@ export type MeResponse = ApiUser;
  *      → returns the same shape as the mustChangePassword=false response,
  *        ready for step 3.
  *
- *   3) POST /auth/warehouse-login/select-manager    { selectToken, managerId }
+ *   3) POST /auth/warehouse-login/select-manager    { selectToken, managerId, pin }
  *      → returns { access_token, user }. The JWT's `sub` is the picked
  *        manager's userId, so every CurrentUser-based read keeps attributing
  *        work to the specific human.
@@ -163,6 +182,9 @@ export interface WarehouseChangePasswordResponse {
 export interface WarehouseSelectManagerPayload {
   selectToken: string;
   managerId: string;
+  /** The picked manager's own transaction PIN (set in Settings). Without
+   *  the right one there's no session (batch 2B, decision D-12). */
+  pin: string;
 }
 
 /**
@@ -173,6 +195,6 @@ export interface WarehouseSelectManagerPayload {
  */
 export interface WarehouseSelectManagerResponse {
   access_token: string;
-  refresh_token?: string;
   user: ApiUser;
+  session?: SessionInfo;
 }

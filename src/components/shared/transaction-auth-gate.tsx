@@ -5,16 +5,18 @@ import { PinInput } from "@mantine/core";
 import { ShieldTick, Sms, Warning2 } from "iconsax-reactjs";
 
 import {
+  RequestOtpPayload,
   RequestOtpResponse,
   SEC_ERR,
-  SecErrCode,
   SecurityErrorBody,
   TransactionOtpPurpose,
 } from "../../api/types/security";
+import { ErrorBody, messageForCode } from "../../lib/error-copy";
 import {
   useRequestClientOtp,
   useRequestOtp,
 } from "../../hooks/security/use-security";
+import { gray, semantic } from "../ui/tokens";
 
 const pinStyles = {
   input: {
@@ -22,10 +24,10 @@ const pinStyles = {
     height: "36px",
     fontSize: "15px",
     fontWeight: 600,
-    color: "#101828",
-    border: "1px solid #E4E7EC",
+    color: gray[900],
+    border: `1px solid ${gray[300]}`,
     borderRadius: "8px",
-    boxShadow: "0 1px 2px rgba(16,24,40,0.04)",
+    boxShadow: "var(--shadow-xs)",
     transition: "border-color 120ms ease, box-shadow 120ms ease",
   },
 };
@@ -37,6 +39,95 @@ export type TransactionAuthValue = {
 
 export type TransactionAuthMode = "client-self" | "wm-on-behalf";
 
+/**
+ * What the depositor's code approves when a manager acts for them: the
+ * quantity of a withdrawal or the price of a listing. The email names them
+ * and the code works for those terms only, so they go with the request.
+ */
+export type TransactionTerms = {
+  quantity?: number;
+  pricePerUnit?: number;
+  /** How the terms read, e.g. "2 MT" or "₦450,000 per MT". */
+  label: string;
+};
+
+/** The same terms, as the backend compares them. */
+const termsKey = (terms?: TransactionTerms | null) =>
+  terms
+    ? [
+        terms.quantity !== undefined ? `q=${Number(terms.quantity)}` : "",
+        terms.pricePerUnit !== undefined
+          ? `p=${Number(terms.pricePerUnit).toFixed(2)}`
+          : "",
+      ].join("|")
+    : "";
+
+/** Which term the depositor's code approves, per purpose. */
+const TERMS_FIELD: Partial<
+  Record<TransactionOtpPurpose, "quantity" | "pricePerUnit">
+> = {
+  WITHDRAWAL: "quantity",
+  TRADE: "pricePerUnit",
+};
+
+const TERMS_NOUN: Partial<Record<TransactionOtpPurpose, string>> = {
+  WITHDRAWAL: "quantity",
+  TRADE: "price",
+};
+
+type SentCode = {
+  info: RequestOtpResponse;
+  expiresAt: number;
+  terms: string;
+  label: string | null;
+};
+
+/**
+ * The last code requested per client, purpose and receipt. The wizard's
+ * review step unmounts on Back, so without this a manager who changed the
+ * quantity after sending a code wouldn't know the code no longer works.
+ */
+const sentCodes = new Map<string, SentCode>();
+
+const scopeOf = (
+  mode: TransactionAuthMode,
+  purpose: TransactionOtpPurpose,
+  clientId?: string,
+  resourceId?: string | null,
+) => [mode, clientId ?? "self", purpose, resourceId ?? ""].join("|");
+
+/** Forget a code once the action it approved went through: it's spent. */
+export const forgetSentCode = (
+  mode: TransactionAuthMode,
+  purpose: TransactionOtpPurpose,
+  clientId?: string,
+  resourceId?: string | null,
+) => {
+  sentCodes.delete(scopeOf(mode, purpose, clientId, resourceId));
+};
+
+/**
+ * After a refused submit, blank only what must be typed again: a wrong or
+ * locked PIN, and a code that's wrong, expired or used up. Any other
+ * refusal (not enough quantity, a pending withdrawal…) leaves the code
+ * usable, so the user can fix the request and submit again (batch 2B §6).
+ */
+export const clearStaleAuth = (
+  value: TransactionAuthValue,
+  code?: string | null
+): TransactionAuthValue => ({
+  pin:
+    code === SEC_ERR.PIN_INCORRECT || code === SEC_ERR.PIN_LOCKED
+      ? ""
+      : value.pin,
+  otp:
+    code === SEC_ERR.OTP_INVALID ||
+    code === SEC_ERR.OTP_EXPIRED ||
+    code === SEC_ERR.OTP_EXHAUSTED
+      ? ""
+      : value.otp,
+});
+
 interface Props {
   /** Renders nothing when false — the txn doesn't need any gating. */
   enabled: boolean;
@@ -44,6 +135,16 @@ interface Props {
   purpose: TransactionOtpPurpose;
   /** Required for WM mode — the target client whose channel receives the OTP. */
   onBehalfClientId?: string;
+  /**
+   * The receipt the action is on. The code is requested for it and then
+   * works for that receipt only, once. Required in WM mode.
+   */
+  resourceId?: string | null;
+  /**
+   * WM mode: the quantity (withdrawal) or price per unit (listing) the
+   * client's code approves. Required there; the create must send the same.
+   */
+  terms?: TransactionTerms | null;
   value: TransactionAuthValue;
   onChange: (next: TransactionAuthValue) => void;
   /** Server-side error from the most recent submit. Parsed into inline copy. */
@@ -67,96 +168,149 @@ export const TransactionAuthGate = ({
   mode,
   purpose,
   onBehalfClientId,
+  resourceId,
+  terms,
   value,
   onChange,
   serverError,
 }: Props) => {
   const requestSelfOtp = useRequestOtp();
   const requestClientOtp = useRequestClientOtp(onBehalfClientId);
-
-  const [otpInfo, setOtpInfo] = useState<RequestOtpResponse | null>(null);
-  const [remainingSec, setRemainingSec] = useState(0);
   const isWm = mode === "wm-on-behalf";
 
-  // Reset transient state when the gate is mounted/disabled or the purpose
-  // changes (e.g. user backs out of a flow and starts another).
-  useEffect(() => {
-    if (!enabled) {
-      setOtpInfo(null);
-      setRemainingSec(0);
-    }
-  }, [enabled, purpose]);
+  const scope = scopeOf(mode, purpose, onBehalfClientId, resourceId);
+  const currentTerms = isWm ? termsKey(terms) : "";
+  const liveSent = (key: string) => {
+    const s = sentCodes.get(key);
+    return s && s.expiresAt > Date.now() ? s : null;
+  };
+  // The last code for this client, purpose and receipt, while it's live:
+  // coming back to this step keeps it.
+  const [sent, setSent] = useState<SentCode | null>(() => liveSent(scope));
+  const [shownScope, setShownScope] = useState(scope);
+  if (shownScope !== scope) {
+    setShownScope(scope);
+    setSent(liveSent(scope));
+  }
 
-  // Live countdown for the masked-channel strip. Only ticks while we have
-  // a positive `expiresInSeconds` from the server.
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (remainingSec <= 0) return;
-    const t = window.setInterval(() => {
-      setRemainingSec((s) => (s > 0 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [remainingSec]);
+    if (!sent) return;
+    let id = 0;
+    const tick = () => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= sent.expiresAt) window.clearInterval(id);
+    };
+    id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [sent]);
+
+  const remainingSec = sent
+    ? Math.max(0, Math.ceil((sent.expiresAt - now) / 1000))
+    : 0;
+  // A code sent before the quantity or price changed won't work.
+  const staleTerms = sent !== null && sent.terms !== currentTerms;
+  const noun = TERMS_NOUN[purpose] ?? "terms";
+
+  // On behalf, the code request names the terms (the backend refuses it
+  // without them).
+  const needed = isWm ? TERMS_FIELD[purpose] : undefined;
+  const termValue = needed ? terms?.[needed] : undefined;
+  const termsMissing =
+    needed !== undefined &&
+    !(typeof termValue === "number" && Number.isFinite(termValue) && termValue > 0);
 
   const isSending = isWm
     ? requestClientOtp.isPending
     : requestSelfOtp.isPending;
 
   const handleSendCode = async () => {
-    const res = isWm
-      ? await requestClientOtp.mutateAsync({ purpose })
-      : await requestSelfOtp.mutateAsync({ purpose });
-    setOtpInfo(res);
-    setRemainingSec(res.expiresInSeconds ?? 0);
+    if (termsMissing) return;
+    const payload: RequestOtpPayload = {
+      purpose,
+      ...(resourceId ? { resourceId } : {}),
+      ...(isWm && terms?.quantity !== undefined
+        ? { quantity: terms.quantity }
+        : {}),
+      ...(isWm && terms?.pricePerUnit !== undefined
+        ? { pricePerUnit: terms.pricePerUnit }
+        : {}),
+    };
+    let res: RequestOtpResponse;
+    try {
+      res = isWm
+        ? await requestClientOtp.mutateAsync(payload)
+        : await requestSelfOtp.mutateAsync(payload);
+    } catch {
+      return; // the hook shows the toast
+    }
+    const record: SentCode = {
+      info: res,
+      expiresAt: Date.now() + (res.expiresInSeconds ?? 0) * 1000,
+      terms: currentTerms,
+      label: terms?.label ?? null,
+    };
+    sentCodes.set(scope, record);
+    setSent(record);
+    setNow(Date.now());
     // Wipe any previously-typed OTP — it's against the burnt code.
     onChange({ ...value, otp: "" });
   };
 
   const inlineMessage = useMemo(
-    () => mapErrorToCopy(serverError),
-    [serverError],
+    () => mapErrorToCopy(serverError, isWm, noun),
+    [serverError, isWm, noun],
   );
 
   if (!enabled) return null;
 
   const codeAlive = remainingSec > 0;
+  const showSent = sent !== null && !staleTerms;
 
   return (
-    <section className="relative overflow-hidden bg-gradient-to-br from-[#FBFAFF] via-white to-[#F4F3FF]/40 border border-[#E0DDFF]/70 rounded-2xl p-4 flex flex-col gap-4">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-[#7a4cff]/15 blur-3xl"
-      />
-
+    <section className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
       {/* Heading */}
-      <div className="relative flex items-start gap-3">
-        <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white border border-[#E0DDFF] text-[#5925DC] shadow-[0_1px_2px_rgba(89,37,220,0.12)]">
-          <ShieldTick size={18} color="currentColor" variant="Bold" />
+      <div className="flex items-start gap-3">
+        <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700">
+          <ShieldTick size={16} color="currentColor" variant="Bold" />
         </span>
         <div className="flex flex-col gap-0.5">
-          <h3 className="text-sm font-bold tracking-tight text-[#101828]">
-            Confirm with two-factor authentication
-          </h3>
-          <p className="text-xs text-[#475467] max-w-md leading-relaxed">
+          <h3 className="text-sm font-semibold text-gray-900">
             {isWm
-              ? "We'll send a one-time code to the client. Ask them to read it out, then enter it below."
+              ? "The client confirms this"
+              : "Confirm with two-factor authentication"}
+          </h3>
+          <p className="max-w-md text-sm text-gray-500">
+            {isWm
+              ? terms?.label
+                ? `We'll send the client a one-time code, whether or not they use two-factor authentication. The email names this receipt and ${terms.label}, and the code works for those only. Ask them to read it out, then enter it below.`
+                : "We'll send the client a one-time code, whether or not they use two-factor authentication. It works for this receipt only. Ask them to read it out, then enter it below."
               : "Enter your transaction PIN and the one-time code we send to your registered channel."}
           </p>
         </div>
       </div>
 
-      <div className="relative grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* PIN — client-self only */}
         {!isWm && (
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-semibold text-[#344054]">
+            <span className="text-sm font-medium text-gray-700">
               Transaction PIN
             </span>
             <PinInput
               length={4}
               type="number"
               mask
+              oneTimeCode={false}
+              ariaLabel="Transaction PIN"
               value={value.pin}
-              onChange={(pin) => onChange({ ...value, pin })}
+              // Mantine echoes a reset from code (e.g. clearStaleAuth) as a
+              // change; only real typing is passed on, so callers that
+              // clear their error on change keep it showing.
+              onChange={(pin) => {
+                if (pin !== value.pin) onChange({ ...value, pin });
+              }}
               size="sm"
               gap={6}
               styles={pinStyles}
@@ -167,56 +321,84 @@ export const TransactionAuthGate = ({
         {/* OTP block */}
         <div className={`flex flex-col gap-2 ${isWm ? "md:col-span-2" : ""}`}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#344054]">
+            <span className="text-sm font-medium text-gray-700">
               One-time code
             </span>
             <button
               type="button"
               onClick={handleSendCode}
-              disabled={isSending}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3850d9] hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              disabled={isSending || termsMissing}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Sms size={12} color="currentColor" variant="Bold" />
-              {otpInfo
+              {showSent
                 ? isSending
                   ? "Resending…"
                   : "Resend code"
                 : isSending
                   ? "Sending…"
-                  : isWm
-                    ? "Send code to client"
-                    : "Send code"}
+                  : staleTerms
+                    ? "Send a new code"
+                    : isWm
+                      ? "Send code to client"
+                      : "Send code"}
             </button>
           </div>
           <PinInput
             length={6}
             type="number"
+            oneTimeCode
+            ariaLabel="One-time code"
             value={value.otp}
-            onChange={(otp) => onChange({ ...value, otp })}
+            onChange={(otp) => {
+              if (otp !== value.otp) onChange({ ...value, otp });
+            }}
             size="sm"
             gap={6}
             styles={pinStyles}
           />
-          {otpInfo && (
+          {showSent && (
             <OtpStatusStrip
-              deliveredTo={otpInfo.deliveredTo}
+              deliveredTo={sent.info.deliveredTo}
+              smsTo={sent.info.smsTo ?? null}
               codeAlive={codeAlive}
               remainingSec={remainingSec}
               isWm={isWm}
             />
           )}
+          {termsMissing && (
+            <span className="text-xs text-gray-500">
+              Set the {noun} first. The code approves it.
+            </span>
+          )}
         </div>
       </div>
 
-      {inlineMessage && (
-        <div className="relative flex items-start gap-2.5 rounded-lg border border-[#FECDCA] bg-[#FEF3F2] px-3 py-2.5">
+      {staleTerms && sent && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2.5">
           <Warning2
-            size={14}
-            color="#B42318"
+            size={16}
+            color={semantic.warning[700]}
             variant="Bold"
-            className="mt-0.5 shrink-0"
+            className="shrink-0"
           />
-          <span className="text-xs font-medium text-[#B42318]">
+          <span className="text-sm text-warning-700">
+            {sent.label && terms?.label
+              ? `The code already sent was for ${sent.label}, not ${terms.label}, so it won't work. Send the client a new one.`
+              : `The ${noun} changed after the code was sent, so it won't work. Send the client a new one.`}
+          </span>
+        </div>
+      )}
+
+      {inlineMessage && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2.5">
+          <Warning2
+            size={16}
+            color={semantic.danger[700]}
+            variant="Bold"
+            className="shrink-0"
+          />
+          <span className="text-sm text-danger-700">
             {inlineMessage}
           </span>
         </div>
@@ -227,11 +409,13 @@ export const TransactionAuthGate = ({
 
 const OtpStatusStrip = ({
   deliveredTo,
+  smsTo,
   codeAlive,
   remainingSec,
   isWm,
 }: {
   deliveredTo: string | null;
+  smsTo: string | null;
   codeAlive: boolean;
   remainingSec: number;
   isWm: boolean;
@@ -241,7 +425,7 @@ const OtpStatusStrip = ({
     // 2FA off. We render a stub so the user knows a code was requested but
     // there's nothing to type — they should disable 2FA gating upstream.
     return (
-      <span className="text-[11px] text-[#667085]">
+      <span className="text-xs text-gray-500">
         If a code was sent, it&apos;ll arrive shortly.
       </span>
     );
@@ -252,16 +436,24 @@ const OtpStatusStrip = ({
   const ttl = `${mm}:${ss.toString().padStart(2, "0")}`;
 
   return (
-    <div className="flex items-center gap-2 flex-wrap text-[11px]">
-      <span className="text-[#475467]">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="text-gray-500">
         {isWm ? "Sent to client at " : "Sent to "}
-        <span className="font-semibold text-[#101828]">{deliveredTo}</span>
+        <span className="font-medium text-gray-900">{deliveredTo}</span>
+        {smsTo && (
+          <>
+            {" and "}
+            <span className="font-medium text-gray-900 tabular-nums">
+              {smsTo}
+            </span>
+          </>
+        )}
       </span>
       <span
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full font-semibold ring-1 ring-inset ${
+        className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-medium tabular-nums ${
           codeAlive
-            ? "bg-[#ECFDF3] text-[#067647] ring-[#ABEFC6]"
-            : "bg-[#FEF3F2] text-[#B42318] ring-[#FECDCA]"
+            ? "bg-success-50 text-success-700"
+            : "bg-danger-50 text-danger-700"
         }`}
       >
         {codeAlive ? `expires in ${ttl}` : "expired — request a new code"}
@@ -270,39 +462,20 @@ const OtpStatusStrip = ({
   );
 };
 
-/** Map a SEC_ERR code to inline copy. Unknown codes fall back to the server's
- *  own message so the user gets *something* actionable. */
-const mapErrorToCopy = (err?: SecurityErrorBody | null): string | null => {
-  if (!err?.code) return err?.message ?? null;
-  const code = err.code as SecErrCode | string;
-  switch (code) {
-    case SEC_ERR.PIN_REQUIRED:
-      return "Enter your transaction PIN.";
-    case SEC_ERR.PIN_FORMAT_INVALID:
-      return "PIN must be 4 digits.";
-    case SEC_ERR.PIN_INCORRECT:
-      return "Incorrect PIN.";
-    case SEC_ERR.PIN_NOT_SET:
-      return "Set a transaction PIN in Settings first.";
-    case SEC_ERR.OTP_REQUIRED:
-      return "Enter the one-time code we sent.";
-    case SEC_ERR.OTP_FORMAT_INVALID:
-      return "Enter the 6-digit code.";
-    case SEC_ERR.OTP_INVALID:
-      return typeof err.attemptsRemaining === "number"
-        ? `Incorrect code — ${err.attemptsRemaining} attempt${
-            err.attemptsRemaining === 1 ? "" : "s"
-          } remaining.`
-        : "Incorrect code.";
-    case SEC_ERR.OTP_EXPIRED:
-      return "Code expired — request a new one.";
-    case SEC_ERR.OTP_EXHAUSTED:
-      return "Too many attempts — request a new code.";
-    case SEC_ERR.PASSWORD_REQUIRED:
-      return "Enter your password.";
-    case SEC_ERR.PASSWORD_INCORRECT:
-      return "Incorrect password.";
-    default:
-      return err.message ?? null;
+/** Inline copy for the most recent refusal: the shared copy for every
+ *  code (attempts left, lock time), never the server's developer text. */
+const mapErrorToCopy = (
+  err: SecurityErrorBody | null | undefined,
+  isWm: boolean,
+  noun: string,
+): string | null => {
+  if (!err) return null;
+  // On behalf, a code for other terms is refused as expired too.
+  if (isWm && err.code === SEC_ERR.OTP_EXPIRED) {
+    return `That code doesn't work any more: it expired, was already used, or was sent for a different ${noun}. Send the client a new code.`;
   }
+  return (
+    messageForCode(err.code, err as ErrorBody) ??
+    "That didn't work. Please try again."
+  );
 };

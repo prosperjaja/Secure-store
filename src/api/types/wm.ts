@@ -11,6 +11,9 @@
  * deployments — we render whatever is present rather than hard-failing.
  */
 
+import type { SentLink, SentPasswordLink } from "./auth";
+import type { WithdrawalActors } from "./withdrawals";
+
 import { ManagerListMeta } from "./managers";
 
 /* ─────────────────────────── Clients ─────────────────────────── */
@@ -26,7 +29,8 @@ export type WmClientStatus =
  * Client classification. The backend takes/returns a free-ish string; we keep
  * a known union for the UI filters but tolerate anything else.
  */
-export type WmClientType = "FARMER" | "TRADER" | "PROCESSOR" | string;
+/** The backend's `ClientType`; organisations default to COMPANY. */
+export type WmClientType = "FARMER" | "TRADER" | "COMPANY" | "OTHER" | string;
 
 /** A client row as returned by GET /manager/clients. */
 export interface WmClient {
@@ -236,6 +240,13 @@ export interface WmClientSecurity {
 }
 
 export interface WmClientDetail extends WmClient {
+  /**
+   * `nationalId`, `bank.accountNumber`, the representative's ID number and
+   * each director's BVN, NIN and ID number come masked (`*******8901`;
+   * mothers' maiden names wholly), B-12. `/kyc` has them in full, for the
+   * edit form; everything else shows them masked.
+   */
+  kycMasked?: boolean;
   /** Primary key used by the backend detail endpoint. */
   receiptStats?: WmClientReceiptStats;
   stats?: WmClientReceiptStats;
@@ -440,7 +451,7 @@ export type UpdateWmClientPayload = Partial<
 /* ─────────────────── Multi-warehouse client attach ────────────────── */
 
 /**
- * `GET /manager/clients/lookup?identifier=<X>&warehouseId=<Y>`.
+ * `POST /manager/clients/lookup { identifier, warehouseId? }`.
  *
  * The BE returns a uniform shape regardless of hit/miss/out-of-scope
  * plus a 200 ms wall-clock floor and 10-per-minute rate limit — anti-
@@ -591,35 +602,65 @@ export const extractWmClientConflict = (err: unknown): WmClientConflict | null =
 };
 
 /**
- * One-time login credentials returned by POST /manager/clients. Loose because
- * the backend may nest under `credentials` or flatten onto the root, and may
- * label the password / code field differently.
+ * Sign-in details from POST /manager/clients: the login email, the client
+ * code, and where the link to set a password went. No password: the client
+ * sets their own (SEC-09). Loose because the backend may nest under
+ * `credentials` or flatten onto the root.
  */
 export interface WmClientCredentials {
   clientId?: string;
   loginEmail?: string;
   email?: string;
   clientCode?: string;
-  temporaryPassword?: string;
-  /** Observed backend key for the one-time password. */
-  tempPassword?: string;
-  password?: string;
-  expiresAt?: string;
+  /** From the response root: null when the email couldn't be sent. */
+  invite?: SentLink | null;
   [key: string]: unknown;
 }
 
 export interface CreateWmClientResponse {
   client?: WmClient;
   credentials?: WmClientCredentials;
+  /** Where the link to set a password went; null when the email couldn't
+   *  be sent (send another with POST /manager/clients/:id/password-link). */
+  invite?: SentLink | null;
   // Some backends flatten credentials onto the response root.
   loginEmail?: string;
   email?: string;
   clientId?: string;
   clientCode?: string;
-  temporaryPassword?: string;
-  tempPassword?: string;
   [key: string]: unknown;
 }
+
+/** POST /manager/clients/:id/password-link: another link to set a
+ *  password, an invite or a reset. Audited. */
+export interface WmClientPasswordLinkResponse {
+  passwordLink: SentPasswordLink;
+}
+
+/**
+ * GET /manager/clients/:id/kyc: the identifiers the detail masks, in full,
+ * for the edit form (B-12). Same scope as the detail; every read is
+ * audited. `idNumber` and `mothersMaidenName` are the representative's.
+ */
+export interface WmClientKyc {
+  nationalId: string | null;
+  bankAccountNumber: string | null;
+  idNumber: string | null;
+  mothersMaidenName: string | null;
+  directors: {
+    id: string;
+    bvn: string | null;
+    nin: string | null;
+    idNumber: string | null;
+    mothersMaidenName: string | null;
+  }[];
+}
+
+/** Whether a value is one of the detail's masked placeholders: all but the
+ *  last 4 characters starred (`*******8901`), or every one for a mother's
+ *  maiden name. The backend ignores one sent back unchanged. */
+export const isMaskedIdentifier = (value?: string | null): boolean =>
+  typeof value === "string" && /^\*{4,}[^*]{0,4}$/.test(value);
 
 /* ─────────────────── Warehouses + commodities ────────────────── */
 
@@ -766,17 +807,35 @@ export interface WmDeposit {
   grade?: string | number | null;
   gradingScores?: Record<string, unknown> | null;
   measurementsById?: Record<string, number> | null;
+  /** `POST /manager/deposits` answers with the new receipt's summary. */
+  receiptId?: string;
+  receiptNumber?: string;
+  approvalStatus?: string | null;
+  /** The scorer's label, e.g. "Grade 2". */
+  computedGrade?: string;
+  quantity?: number;
   [key: string]: unknown;
 }
 
 /* ───────────────────────── Helpers ───────────────────────────── */
 
+/** For individuals; organisations pick from `WM_ORG_CLIENT_TYPE_OPTIONS`. */
 export const WM_CLIENT_TYPE_OPTIONS: { value: WmClientType; label: string }[] =
   [
     { value: "FARMER", label: "Farmer" },
     { value: "TRADER", label: "Trader" },
-    { value: "PROCESSOR", label: "Processor" },
+    { value: "OTHER", label: "Other" },
   ];
+
+export const WM_ORG_CLIENT_TYPE_OPTIONS: {
+  value: WmClientType;
+  label: string;
+}[] = [
+  { value: "COMPANY", label: "Company" },
+  { value: "FARMER", label: "Farming business or cooperative" },
+  { value: "TRADER", label: "Trading business" },
+  { value: "OTHER", label: "Other" },
+];
 
 export const WM_CLIENT_STATUS_LABELS: Record<string, string> = {
   ACTIVE: "Active",
@@ -793,9 +852,10 @@ export const wmClientFullName = (c: WmClient): string => {
     .trim();
 };
 
-/** Human-readable code for display (e.g. "CLT-2026-0001"). */
+/** Human-readable code for display (e.g. "CLT-2026-0001"). Never falls
+ *  back to the UUID — a missing code renders as a dash. */
 export const wmClientCode = (c: WmClient): string =>
-  (c.clientCode || c.id || c.clientId || "") as string;
+  (c.clientCode || "—") as string;
 
 /**
  * Stable UUID identifier used for routing, query keys, detail fetch and
@@ -826,14 +886,15 @@ export const wmClientOutstandingFee = (c: WmClient): string => {
 /**
  * Normalise whatever shape the create endpoint returns into a single
  * credentials object — nested under `credentials` or flattened on the root.
- * The human code / id live on the response root, so merge them in.
+ * The human code / id and the `invite` live on the response root, so merge
+ * them in.
  */
 export const extractWmClientCredentials = (
   res: CreateWmClientResponse | undefined
 ): WmClientCredentials | null => {
   if (!res) return null;
 
-  const root: Partial<WmClientCredentials> = {};
+  const root: Partial<WmClientCredentials> = { invite: res.invite ?? null };
   if (typeof res.clientCode === "string") root.clientCode = res.clientCode;
   if (typeof res.clientId === "string") root.clientId = res.clientId;
 
@@ -841,17 +902,9 @@ export const extractWmClientCredentials = (
     return { ...root, ...res.credentials };
   }
 
-  const { loginEmail, email, clientCode, temporaryPassword, tempPassword } =
-    res;
-  if (loginEmail || email || clientCode || temporaryPassword || tempPassword) {
-    return {
-      ...root,
-      loginEmail,
-      email,
-      clientCode,
-      temporaryPassword,
-      tempPassword,
-    };
+  const { loginEmail, email, clientCode } = res;
+  if (loginEmail || email || clientCode) {
+    return { ...root, loginEmail, email, clientCode };
   }
   return null;
 };
@@ -901,11 +954,14 @@ export interface WmReceiptNode {
   supersededAt?: string | null;
   quantity?: number | string | null;
   commodity?: string | null;
+  /** On the detail: the ids the deposit-edit form picks from. */
+  commodityId?: string | null;
   commodityName?: string | null;
   unit?: string | null;
   grade?: string | number | null;
   /** Backend returns a nested object on detail; a string elsewhere. */
   warehouse?: string | WmReceiptWarehouseRef | null;
+  warehouseId?: string | null;
   owner?: WmReceiptOwnerRef | null;
   clientName?: string | null;
   clientCode?: string | null;
@@ -1054,16 +1110,30 @@ export interface WmWithdrawal {
 export interface WmWithdrawalFinalFees {
   storageFee?: number;
   handlingFee?: number;
+  /** What the client paid; the fee no longer changes at dispatch. */
   totalFee?: number;
+  paidAmount?: number | null;
+  /** Owed on top when the goods left after `feeLockedThrough`. The
+   *  warehouse collects it; it doesn't hold up the dispatch. */
+  lateFee?: number | null;
+  feeLockedThrough?: string | null;
   billedAt?: string | null;
   policy?: {
     id?: string;
     feeType?: string;
     rate?: number;
     billingFrequency?: string;
+    gracePeriodDays?: number;
+    latePenaltyPct?: number;
     currency?: string;
     scope?: string;
-  };
+  } | null;
+}
+
+/** POST /manager/withdrawals/:id/dispatch */
+export interface WmDispatchResponse {
+  withdrawal?: { id: string; reference?: string; status?: string; quantity?: number };
+  finalFees?: WmWithdrawalFinalFees;
 }
 
 export interface WmWithdrawalListParams {
@@ -1090,23 +1160,96 @@ export interface WmWithdrawalStats {
   [key: string]: unknown;
 }
 
-export interface WmWithdrawalDetail extends WmWithdrawal {
-  /** The receipt(s) this withdrawal draws from. */
-  receiptLineage?: WmReceiptNode[];
-  lineage?: WmReceiptNode[];
-  receipt?: WmReceiptNode;
-  ledger?: WmLedgerEntry[];
-  ledgerTrail?: WmLedgerEntry[];
-  timeline?: WmLedgerEntry[];
+/** `client` on the withdrawal detail. */
+export interface WmWithdrawalClientRef {
+  id: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  /** The generated login alias, not the client's own mailbox. */
+  email?: string | null;
+  [key: string]: unknown;
+}
+
+/** `receipt` on the withdrawal detail: the receipt it draws from, with the
+ *  commodity and warehouse by name. It carries no quantity or unit. */
+export interface WmWithdrawalReceiptRef {
+  id: string;
+  receiptNumber?: string | null;
+  commodity?: string | null;
+  grade?: string | null;
+  warehouse?: string | null;
+  status?: string | null;
+  [key: string]: unknown;
+}
+
+/** `ledgerTrail` on the withdrawal detail: the withdrawal's own ledger
+ *  events, oldest first. Null until payment places the hold. */
+export interface WmWithdrawalLedgerTrail {
+  txnType?: string | null;
+  txnId?: string | null;
+  rootReceiptId?: string | null;
+  /** The receipt the first event acted on. */
+  actedOn?: WmReceiptNode | null;
+  /** What the events made: the held lot, the rest, and the lot once gone. */
+  created?: {
+    held?: WmReceiptNode | null;
+    remainder?: WmReceiptNode | null;
+    terminal?: WmReceiptNode | null;
+  } | null;
+  events?: WmLedgerEntry[];
+}
+
+/**
+ * GET /manager/withdrawals/{id} as the backend sends it. Unlike the list
+ * row, the receipt and client are nested, `receiptLineage` is the receipt's
+ * own detail rather than a list, and the ledger events sit inside
+ * `ledgerTrail`. The detail hook flattens it into `WmWithdrawalDetailView`.
+ */
+export interface WmWithdrawalDetail {
+  id: string;
+  reference?: string | null;
+  status?: string | null;
+  quantity?: number | string | null;
   reason?: string | null;
   plannedDate?: string | null;
-  /**
-   * Populated by the dispatch response (`POST /manager/withdrawals/:id/dispatch`)
-   * or by the legacy `/withdrawals/:id/complete` alias — both return the same
-   * recomputed fee block after billing.
-   */
-  finalFees?: WmWithdrawalFinalFees;
+  storageFee?: number;
+  handlingFee?: number;
+  totalFee?: number;
+  currency?: string;
+  /* The payment record, set when payment is confirmed (batch 2D). */
+  paidAmount?: number | null;
+  paidAt?: string | null;
+  /** The fee covers storage to here; dispatching later adds a late fee. */
+  feeLockedThrough?: string | null;
+  /** Set at dispatch when the goods left after `feeLockedThrough`. */
+  lateFee?: number | null;
+  approvedAt?: string | null;
+  dispatchedAt?: string | null;
+  rejectionReason?: string | null;
+  /** Who did what (AUD-01). */
+  actors?: WithdrawalActors;
+  client?: WmWithdrawalClientRef | null;
+  receipt?: WmWithdrawalReceiptRef | null;
+  /** The detail of the receipt it draws from (the held lot once paid), as
+   *  GET /manager/receipts/{id} returns it. Null if that read fails. */
+  receiptLineage?: WmReceiptDetail | null;
+  ledgerTrail?: WmWithdrawalLedgerTrail | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   [key: string]: unknown;
+}
+
+/** The withdrawal detail with its nested fields flattened for display. */
+export interface WmWithdrawalDetailView extends WmWithdrawalDetail {
+  receiptNumber: string | null;
+  clientName: string | null;
+  commodity: string | null;
+  /** The commodity's unit; only the receipt detail carries it. */
+  unit: string | null;
+  grade: string | null;
+  /** Root → … → the receipt the withdrawal draws from. */
+  lineage: WmReceiptNode[];
+  ledger: WmLedgerEntry[];
 }
 
 /* ─────────────────── Transaction reports (manager-wide) ───────────────────
@@ -1208,7 +1351,12 @@ export interface WmCommodityListResponse {
 
 export interface WmCommodityDetail extends WmCommodity {
   summary?: {
+    /** Everything in the warehouse, held or not (batch 2C). */
     total?: number;
+    /** Free to withdraw, pledge or trade. */
+    available?: number;
+    /** Under a pending pledge or a lien. */
+    pledged?: number;
     withdrawn?: number;
     loaned?: number;
     traded?: number;

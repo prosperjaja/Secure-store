@@ -5,7 +5,11 @@ import { Modal, PinInput, Switch } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { Warning2, ShieldTick, Lock1, Sms, TickCircle } from "iconsax-reactjs";
 
+import clsx from "clsx";
+
 import { Button } from "../ui/mantine/button";
+import { Card } from "../ui/page";
+import { gray, semantic } from "../ui/tokens";
 import { TextInput } from "../ui/mantine/TextInput";
 import { useChangePassword } from "../../hooks/users/use-change-password";
 import { useAuth } from "../../contexts/auth-context";
@@ -20,23 +24,51 @@ import {
 import { SEC_ERR } from "../../api/types/security";
 import { extractSecurityError } from "../../lib/security-error";
 import { notifyError } from "../../lib/notifications";
+import {
+  PASSWORD_RULE_MESSAGE,
+  meetsPasswordRule,
+} from "../../lib/password-rule";
 
 const pinStyles = {
   input: {
-    width: "50px",
+    width: "44px",
     height: "44px",
-    fontSize: "20px",
+    fontSize: "18px",
     fontWeight: 600,
-    border: "1px solid #D0D5DD",
+    color: gray[900],
+    border: `1px solid ${gray[300]}`,
     borderRadius: "8px",
   },
 };
+
+/** Small status chip shown in a section header. */
+const StatusChip = ({
+  tone,
+  icon,
+  children,
+}: {
+  tone: "neutral" | "success" | "info";
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) => (
+  <span
+    className={clsx(
+      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+      tone === "success" && "bg-success-50 text-success-700",
+      tone === "info" && "bg-info-50 text-info-700",
+      tone === "neutral" && "bg-gray-100 text-gray-600"
+    )}
+  >
+    {icon}
+    {children}
+  </span>
+);
 
 export const PasswordSettings = () => {
   const { user } = useAuth();
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <ChangePasswordSection />
 
       <TransactionPinSection
@@ -76,18 +108,19 @@ const scorePassword = (pw: string): StrengthScore => {
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) s++;
   if (/\d/.test(pw)) s++;
   if (/[^A-Za-z0-9]/.test(pw)) s++;
-  return Math.min(s, 4) as StrengthScore;
+  // "Strong" only once the password meets the rule.
+  return Math.min(s, meetsPasswordRule(pw) ? 4 : 2) as StrengthScore;
 };
 
 const STRENGTH_META: Record<
   StrengthScore,
   { label: string; tone: string; bar: string }
 > = {
-  0: { label: "Too short", tone: "text-[#667085]", bar: "bg-[#E4E7EC]" },
-  1: { label: "Weak", tone: "text-[#B42318]", bar: "bg-[#FDA29B]" },
-  2: { label: "Fair", tone: "text-[#B54708]", bar: "bg-[#FDB022]" },
-  3: { label: "Strong", tone: "text-[#067647]", bar: "bg-[#32D583]" },
-  4: { label: "Very strong", tone: "text-[#067647]", bar: "bg-[#12B76A]" },
+  0: { label: "Too short", tone: "text-gray-500", bar: "bg-gray-200" },
+  1: { label: "Weak", tone: "text-danger-700", bar: "bg-danger-300" },
+  2: { label: "Fair", tone: "text-warning-700", bar: "bg-warning-400" },
+  3: { label: "Strong", tone: "text-success-700", bar: "bg-success-400" },
+  4: { label: "Very strong", tone: "text-success-700", bar: "bg-success-500" },
 };
 
 const ChangePasswordSection = () => {
@@ -105,6 +138,8 @@ const ChangePasswordSection = () => {
   } | null>(null);
   const [currentPwError, setCurrentPwError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
+  // The rule shows under the new password once the field has been left.
+  const [newPwTouched, setNewPwTouched] = useState(false);
 
   const requestOtp = useRequestOtp();
   const change = useChangePassword();
@@ -113,9 +148,11 @@ const ChangePasswordSection = () => {
   // lingering after the user starts typing a new value.
   useEffect(() => {
     if (currentPwError) setCurrentPwError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPassword]);
   useEffect(() => {
     if (otpError) setOtpError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otp]);
 
   const strength = scorePassword(newPassword);
@@ -124,8 +161,7 @@ const ChangePasswordSection = () => {
   const composeError = (): string | null => {
     if (!currentPassword) return "Enter your current password";
     if (!newPassword) return "Enter a new password";
-    if (newPassword.length < 8)
-      return "New password must be at least 8 characters";
+    if (!meetsPasswordRule(newPassword)) return PASSWORD_RULE_MESSAGE;
     if (newPassword === currentPassword)
       return "New password must be different from the current one";
     if (newPassword !== confirmPassword) return "Passwords don't match";
@@ -185,6 +221,7 @@ const ChangePasswordSection = () => {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setNewPwTouched(false);
       setOtp("");
       setSentInfo(null);
       setPhase("compose");
@@ -226,76 +263,61 @@ const ChangePasswordSection = () => {
   const canRequestOtp =
     !!currentPassword &&
     !!newPassword &&
-    newPassword.length >= 8 &&
+    meetsPasswordRule(newPassword) &&
     newPassword !== currentPassword &&
     newPassword === confirmPassword;
 
   return (
-    <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
-      />
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-base font-bold tracking-tight text-[#101828]">
-            Password
-          </h2>
-          <p className="text-sm text-[#667085] max-w-xl">
-            Update your sign-in password. We&apos;ll email a one-time code to
-            confirm it&apos;s really you — required even when 2FA is off.
-          </p>
-        </div>
-        <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1 ring-inset ${
-            phase === "verify"
-              ? "bg-[#EFF8FF] text-[#175CD3] ring-[#B2DDFF]"
-              : "bg-[#F2F4F7] text-[#475467] ring-[#E4E7EC]"
-          }`}
-        >
-          {phase === "verify" ? (
-            <>
-              <Sms size={12} color="currentColor" variant="Bold" />
-              Awaiting code
-            </>
-          ) : (
-            <>
-              <Lock1 size={12} color="currentColor" variant="Bold" />
-              Step 1 of 2
-            </>
-          )}
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-4 w-full md:w-[68%]">
+    <Card
+      title="Password"
+      description="Update your sign-in password. We'll email a one-time code to confirm it's really you, even when 2FA is off."
+      actions={
+        phase === "verify" ? (
+          <StatusChip
+            tone="info"
+            icon={<Sms size={12} color="currentColor" variant="Bold" />}
+          >
+            Awaiting code
+          </StatusChip>
+        ) : (
+          <StatusChip
+            tone="neutral"
+            icon={<Lock1 size={12} color="currentColor" variant="Bold" />}
+          >
+            Step 1 of 2
+          </StatusChip>
+        )
+      }
+    >
+      <div className="flex w-full max-w-xl flex-col gap-4">
         {/* ───── Step 1 — compose new password ───── */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Current password
-          </label>
-          <TextInput
-            type="password"
-            placeholder="Enter your current password"
-            classNames={{ input: "!h-11" }}
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.currentTarget.value)}
-            disabled={phase === "verify"}
-          />
-          {currentPwError && <InlineError>{currentPwError}</InlineError>}
-        </div>
+        <TextInput
+          type="password"
+          autoComplete="current-password"
+          label="Current password"
+          placeholder="Enter your current password"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.currentTarget.value)}
+          disabled={phase === "verify"}
+          error={currentPwError ?? undefined}
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              New password
-            </label>
             <TextInput
               type="password"
+              autoComplete="new-password"
+              label="New password"
               placeholder="At least 8 characters"
-              classNames={{ input: "!h-11" }}
               value={newPassword}
               onChange={(e) => setNewPassword(e.currentTarget.value)}
+              onBlur={() => setNewPwTouched(true)}
               disabled={phase === "verify"}
+              error={
+                newPwTouched && newPassword && !meetsPasswordRule(newPassword)
+                  ? PASSWORD_RULE_MESSAGE
+                  : undefined
+              }
             />
             {/* Strength meter — 4 segments, lights up as the score rises */}
             {newPassword && (
@@ -305,33 +327,31 @@ const ChangePasswordSection = () => {
                     <span
                       key={seg}
                       className={`h-1 flex-1 rounded-full ${
-                        seg <= strength ? meta.bar : "bg-[#E4E7EC]"
+                        seg <= strength ? meta.bar : "bg-gray-200"
                       }`}
                     />
                   ))}
                 </div>
-                <span className={`text-[11px] font-semibold ${meta.tone}`}>
+                <span className={`text-xs font-medium ${meta.tone}`}>
                   {meta.label}
                 </span>
               </div>
             )}
           </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Confirm new password
-            </label>
-            <TextInput
-              type="password"
-              placeholder="Re-enter the new password"
-              classNames={{ input: "!h-11" }}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.currentTarget.value)}
-              disabled={phase === "verify"}
-            />
-            {confirmPassword && confirmPassword !== newPassword && (
-              <InlineError>Passwords don&apos;t match.</InlineError>
-            )}
-          </div>
+          <TextInput
+            type="password"
+            autoComplete="new-password"
+            label="Confirm new password"
+            placeholder="Re-enter the new password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.currentTarget.value)}
+            disabled={phase === "verify"}
+            error={
+              confirmPassword && confirmPassword !== newPassword
+                ? "Passwords don't match."
+                : undefined
+            }
+          />
         </div>
 
         {/* ───── Step 1 → 2 transition ───── */}
@@ -342,30 +362,27 @@ const ChangePasswordSection = () => {
               loading={requestOtp.isPending}
               disabled={!canRequestOtp || requestOtp.isPending}
               onClick={handleRequestOtp}
-              classNames={{
-                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
-              }}
             >
-              Continue — send code to my email
+              Send code to my email
             </Button>
           </div>
         )}
 
         {/* ───── Step 2 — verify OTP ───── */}
         {phase === "verify" && (
-          <div className="flex flex-col gap-4 rounded-xl border border-[#E0DDFF] bg-[#F7F5FF] p-4">
+          <div className="flex flex-col gap-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
             {sentInfo?.deliveredTo ? (
               <div className="flex items-start gap-2.5">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#5925DC] ring-1 ring-inset ring-[#E0DDFF] flex-shrink-0">
+                <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700">
                   <ShieldTick size={16} color="currentColor" variant="Bold" />
                 </span>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-bold uppercase tracking-[0.12em] text-[#5925DC]">
+                  <span className="text-sm font-semibold text-gray-900">
                     Code sent
                   </span>
-                  <p className="text-sm text-[#344054]">
+                  <p className="text-sm text-gray-700">
                     We&apos;ve emailed a 6-digit code to{" "}
-                    <span className="font-semibold text-[#101828]">
+                    <span className="font-semibold text-gray-900">
                       {sentInfo.deliveredTo}
                     </span>
                     . Enter it below to confirm the change.
@@ -374,22 +391,23 @@ const ChangePasswordSection = () => {
               </div>
             ) : (
               <div className="flex items-start gap-2.5">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#5925DC] ring-1 ring-inset ring-[#E0DDFF] flex-shrink-0">
+                <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700">
                   <Sms size={16} color="currentColor" variant="Bold" />
                 </span>
-                <p className="text-sm text-[#344054]">
+                <p className="text-sm text-gray-700">
                   Check the email we have on file for your one-time code.
                 </p>
               </div>
             )}
 
             <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-[#344054]">
+              <span className="text-sm font-medium text-gray-700">
                 One-time code
               </span>
               <PinInput
                 length={6}
                 type="number"
+                ariaLabel="One-time code"
                 value={otp}
                 onChange={setOtp}
                 size="lg"
@@ -404,16 +422,16 @@ const ChangePasswordSection = () => {
                   type="button"
                   onClick={handleBackToCompose}
                   disabled={change.isPending}
-                  className="text-xs font-semibold text-[#475467] hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="cursor-pointer text-sm font-medium text-gray-600 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  ← Edit passwords
+                  Edit passwords
                 </button>
-                <span className="text-[#D0D5DD]">·</span>
+                <span className="text-gray-300">·</span>
                 <button
                   type="button"
                   onClick={handleResend}
                   disabled={requestOtp.isPending || change.isPending}
-                  className="text-xs font-semibold text-[#3850d9] hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="cursor-pointer text-sm font-medium text-brand-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {requestOtp.isPending ? "Sending…" : "Resend code"}
                 </button>
@@ -425,12 +443,9 @@ const ChangePasswordSection = () => {
                 onClick={handleSubmit}
                 leftSection={
                   !change.isPending ? (
-                    <TickCircle size={16} color="#fff" variant="Bold" />
+                    <TickCircle size={16} color="currentColor" variant="Bold" />
                   ) : undefined
                 }
-                classNames={{
-                  root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
-                }}
               >
                 Confirm & update password
               </Button>
@@ -439,16 +454,21 @@ const ChangePasswordSection = () => {
         )}
 
         {/* ───── Trust footer ───── */}
-        <div className="flex items-start gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5">
-          <ShieldTick size={14} color="#475467" variant="Bold" />
-          <span className="text-[11px] text-[#475467] leading-relaxed">
+        <div className="flex items-start gap-2 text-gray-500">
+          <ShieldTick
+            size={14}
+            color={gray[500]}
+            variant="Bold"
+            className="mt-0.5 flex-shrink-0"
+          />
+          <span className="text-xs">
             Even on a shared device, a password change requires the one-time
             code we send to your inbox — no one with just your session can
             silently rotate the password.
           </span>
         </div>
       </div>
-    </div>
+    </Card>
   );
 };
 
@@ -493,10 +513,16 @@ const TransactionPinSection = ({
     if (!twoFactorOn) setClearBlocked(false);
   }, [twoFactorOn]);
 
+  // The hooks toast their own errors (a wrong password is 403
+  // PASSWORD_INCORRECT); the catch only keeps the form open.
   const handleSet = async () => {
     if (!password || pin.length !== 4 || pin !== confirmPin) return;
-    await setPinMut.mutateAsync({ password, pin });
-    setMode("idle");
+    try {
+      await setPinMut.mutateAsync({ password, pin });
+      setMode("idle");
+    } catch {
+      /* toasted by useSetTransactionPin */
+    }
   };
 
   const handleChange = async () => {
@@ -507,12 +533,21 @@ const TransactionPinSection = ({
       pin !== confirmPin
     )
       return;
-    await rotatePinMut.mutateAsync({
-      password,
-      currentPin,
-      newPin: pin,
-    });
-    setMode("idle");
+    try {
+      await rotatePinMut.mutateAsync({
+        password,
+        currentPin,
+        newPin: pin,
+      });
+      setMode("idle");
+    } catch (err) {
+      // Toasted by useRotateTransactionPin (attempts left, or the 15-minute
+      // lock). A wrong or locked current PIN has to be typed again.
+      const code = extractSecurityError(err)?.code;
+      if (code === SEC_ERR.PIN_INCORRECT || code === SEC_ERR.PIN_LOCKED) {
+        setCurrentPin("");
+      }
+    }
   };
 
   const handleClear = async () => {
@@ -535,58 +570,33 @@ const TransactionPinSection = ({
     setPinMut.isPending || rotatePinMut.isPending || clearPinMut.isPending;
 
   return (
-    <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#12B76A] via-[#3CCB7F] to-[#12B76A] opacity-60"
-      />
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-base font-bold tracking-tight text-[#101828]">
-            Transaction PIN
-          </h3>
-          <p className="text-sm text-[#667085]">
-            A 4-digit code that proves it&apos;s you on every transaction when
-            two-factor auth is on.
-          </p>
-        </div>
-        <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1 ring-inset ${
-            pinSet
-              ? "bg-[#ECFDF3] text-[#067647] ring-[#ABEFC6]"
-              : "bg-[#F2F4F7] text-[#475467] ring-[#E4E7EC]"
-          }`}
+    <Card
+      title="Transaction PIN"
+      description="A 4-digit code that proves it's you on every transaction when two-factor auth is on."
+      actions={
+        <StatusChip
+          tone={pinSet ? "success" : "neutral"}
+          icon={<Lock1 size={12} color="currentColor" variant="Bold" />}
         >
-          <Lock1 size={12} color="currentColor" variant="Bold" />
           {pinSet ? "PIN set" : "No PIN yet"}
-        </span>
-      </div>
+        </StatusChip>
+      }
+      bodyClassName="flex flex-col gap-4"
+    >
 
       {mode === "idle" && (
         <div className="flex items-center gap-3 flex-wrap">
           {!pinSet ? (
-            <Button
-              variant="primary"
-              onClick={() => setMode("set")}
-              classNames={{
-                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
-              }}
-            >
+            <Button variant="primary" onClick={() => setMode("set")}>
               Set transaction PIN
             </Button>
           ) : (
             <>
-              <Button
-                variant="primary"
-                onClick={() => setMode("change")}
-                classNames={{
-                  root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0",
-                }}
-              >
+              <Button variant="default" onClick={() => setMode("change")}>
                 Change PIN
               </Button>
               <Button
-                variant="outline"
+                variant="subtle"
                 onClick={() => setMode("clear")}
                 disabled={twoFactorOn}
                 title={
@@ -594,9 +604,7 @@ const TransactionPinSection = ({
                     ? "Disable two-factor authentication first to clear your PIN."
                     : undefined
                 }
-                classNames={{
-                  root: "!rounded-lg !border-[#FECDCA] !text-[#B42318] hover:!bg-[#FEF3F2] disabled:!opacity-60",
-                }}
+                className={twoFactorOn ? undefined : "!text-danger-700"}
               >
                 Clear PIN
               </Button>
@@ -670,13 +678,18 @@ const TransactionPinSection = ({
         <div className="flex flex-col gap-4">
           <PasswordField value={password} onChange={setPassword} />
           {clearBlocked && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-[#FEDF89] bg-[#FFFAEB] px-3 py-2.5">
-              <Warning2 size={16} color="#B54708" variant="Bold" />
-              <div className="flex flex-col gap-0.5 text-xs">
-                <span className="font-semibold text-[#B54708]">
+            <div className="flex items-start gap-2.5 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2.5">
+              <Warning2
+                size={16}
+                color={semantic.warning[700]}
+                variant="Bold"
+                className="flex-shrink-0"
+              />
+              <div className="flex flex-col gap-0.5 text-sm">
+                <span className="font-semibold text-warning-700">
                   Disable two-factor authentication first.
                 </span>
-                <span className="text-[#93370D]">
+                <span className="text-warning-800">
                   Your PIN is locked while 2FA is on — turn 2FA off below, then
                   come back to clear it.
                 </span>
@@ -693,7 +706,7 @@ const TransactionPinSection = ({
           />
         </div>
       )}
-    </div>
+    </Card>
   );
 };
 
@@ -714,17 +727,13 @@ const TwoFactorSection = ({
   const [disableOpened, disableHandle] = useDisclosure(false);
 
   return (
-    <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#F79009] via-[#FDB022] to-[#F79009] opacity-60"
-      />
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex flex-col gap-1.5">
-          <h3 className="text-base font-bold tracking-tight text-[#101828]">
+    <Card bodyClassName="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-base font-semibold tracking-tight text-gray-900">
             Two-factor authentication
-          </h3>
-          <p className="text-sm text-[#667085] max-w-xl">
+          </h2>
+          <p className="max-w-xl text-sm text-gray-500">
             Adds a one-time code, delivered to your registered channel, on top
             of your PIN when you withdraw, take a loan, or trade. Heavily
             recommended.
@@ -737,16 +746,23 @@ const TwoFactorSection = ({
             if (twoFactorOn) disableHandle.open();
             else enableHandle.open();
           }}
-          size="lg"
-          color="indigo"
+          size="md"
+          color="brand"
+          aria-label="Two-factor authentication"
+          className="mt-0.5 flex-shrink-0"
           styles={{ track: { cursor: pinSet ? "pointer" : "not-allowed" } }}
         />
       </div>
 
       {!pinSet && (
-        <div className="flex items-start gap-2 rounded-lg border border-[#FEDF89] bg-[#FFFAEB] px-3 py-2.5">
-          <Warning2 size={14} color="#B54708" variant="Bold" />
-          <span className="text-xs text-[#93370D]">
+        <div className="flex items-start gap-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2.5">
+          <Warning2
+            size={16}
+            color={semantic.warning[700]}
+            variant="Bold"
+            className="flex-shrink-0"
+          />
+          <span className="text-sm text-warning-800">
             Set a transaction PIN first — 2FA layers on top of it.
           </span>
         </div>
@@ -754,7 +770,7 @@ const TwoFactorSection = ({
 
       <Enable2FAModal opened={enableOpened} onClose={enableHandle.close} />
       <Disable2FAModal opened={disableOpened} onClose={disableHandle.close} />
-    </div>
+    </Card>
   );
 };
 
@@ -774,8 +790,12 @@ const Enable2FAModal = ({
 
   const handleConfirm = async () => {
     if (!password) return;
-    await enable.mutateAsync({ password });
-    onClose();
+    try {
+      await enable.mutateAsync({ password });
+      onClose();
+    } catch {
+      /* toasted by useEnable2FA; the modal stays open to retry */
+    }
   };
 
   return (
@@ -785,12 +805,9 @@ const Enable2FAModal = ({
       title="Enable two-factor authentication"
       centered
       size="md"
-      styles={{
-        title: { fontSize: 16, fontWeight: 700, color: "#101828" },
-      }}
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-[#667085]">
+        <p className="text-sm text-gray-500">
           Enter your account password to turn 2FA on. From now on every
           withdrawal, loan and trade will need a fresh one-time code.
         </p>
@@ -837,12 +854,16 @@ const Disable2FAModal = ({
   }, [opened]);
 
   const handleSendCode = async () => {
-    const res = await requestOtp.mutateAsync({ purpose: "DISABLE_2FA" });
-    setSentInfo({
-      deliveredTo: res.deliveredTo,
-      expiresInSeconds: res.expiresInSeconds,
-    });
-    setStep("verify");
+    try {
+      const res = await requestOtp.mutateAsync({ purpose: "DISABLE_2FA" });
+      setSentInfo({
+        deliveredTo: res.deliveredTo,
+        expiresInSeconds: res.expiresInSeconds,
+      });
+      setStep("verify");
+    } catch {
+      /* toasted by useRequestOtp */
+    }
   };
 
   const handleConfirm = async () => {
@@ -878,13 +899,10 @@ const Disable2FAModal = ({
       title="Disable two-factor authentication"
       centered
       size="md"
-      styles={{
-        title: { fontSize: 16, fontWeight: 700, color: "#101828" },
-      }}
     >
       {step === "send" && (
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-[#667085]">
+          <p className="text-sm text-gray-500">
             We&apos;ll send a one-time code to your registered channel.
             You&apos;ll need it on the next step along with your password.
           </p>
@@ -902,9 +920,14 @@ const Disable2FAModal = ({
       {step === "verify" && (
         <div className="flex flex-col gap-4">
           {sentInfo?.deliveredTo && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-[#B2DDFF] bg-[#EFF8FF] px-3 py-2.5">
-              <ShieldTick size={16} color="#175CD3" variant="Bold" />
-              <span className="text-xs text-[#175CD3]">
+            <div className="flex items-start gap-2.5 rounded-lg border border-info-200 bg-info-50 px-3 py-2.5">
+              <ShieldTick
+                size={16}
+                color={semantic.info[700]}
+                variant="Bold"
+                className="flex-shrink-0"
+              />
+              <span className="text-sm text-info-700">
                 Code sent to{" "}
                 <span className="font-semibold">{sentInfo.deliveredTo}</span>.
                 Enter it below along with your password.
@@ -913,12 +936,13 @@ const Disable2FAModal = ({
           )}
           <PasswordField value={password} onChange={setPassword} />
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-[#344054]">
+            <span className="text-sm font-medium text-gray-700">
               One-time code
             </span>
             <PinInput
               length={6}
               type="number"
+              ariaLabel="One-time code"
               value={otp}
               onChange={setOtp}
               size="lg"
@@ -931,7 +955,7 @@ const Disable2FAModal = ({
               type="button"
               onClick={handleSendCode}
               disabled={requestOtp.isPending}
-              className="text-xs font-semibold text-[#3850d9] hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="cursor-pointer text-sm font-medium text-brand-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
             >
               {requestOtp.isPending ? "Sending…" : "Resend code"}
             </button>
@@ -961,18 +985,14 @@ const PasswordField = ({
   value: string;
   onChange: (v: string) => void;
 }) => (
-  <div className="flex flex-col gap-2">
-    <label className="text-sm font-medium text-[#344054]">
-      Account password
-    </label>
-    <TextInput
-      type="password"
-      placeholder="Enter your password"
-      classNames={{ input: "!h-11" }}
-      value={value}
-      onChange={(e) => onChange(e.currentTarget.value)}
-    />
-  </div>
+  <TextInput
+    type="password"
+    autoComplete="current-password"
+    label="Account password"
+    placeholder="Enter your password"
+    value={value}
+    onChange={(e) => onChange(e.currentTarget.value)}
+  />
 );
 
 const PinField = ({
@@ -985,10 +1005,15 @@ const PinField = ({
   onChange: (v: string) => void;
 }) => (
   <div className="flex flex-col gap-2">
-    <span className="text-sm font-medium text-[#344054]">{label}</span>
+    <span className="text-sm font-medium text-gray-700">{label}</span>
+    {/* A PIN is a secret, not a one-time code: mask it, and keep
+        browsers from offering to fill it from a text message (R-30). */}
     <PinInput
       length={4}
       type="number"
+      mask
+      oneTimeCode={false}
+      ariaLabel={label}
       value={value}
       onChange={onChange}
       size="lg"
@@ -998,7 +1023,7 @@ const PinField = ({
 );
 
 const InlineError = ({ children }: { children: React.ReactNode }) => (
-  <span className="text-xs font-medium text-[#B42318]">{children}</span>
+  <span className="text-[13px] text-danger-600">{children}</span>
 );
 
 const FormActions = ({
@@ -1016,25 +1041,15 @@ const FormActions = ({
   submitLabel: string;
   canSubmit: boolean;
 }) => (
-  <div className="flex items-center justify-end gap-3">
-    <Button
-      variant="outline"
-      onClick={onCancel}
-      disabled={isBusy}
-      classNames={{ root: "!rounded-lg !border-[#D0D5DD] !px-4" }}
-    >
+  <div className="flex items-center justify-end gap-2">
+    <Button variant="default" onClick={onCancel} disabled={isBusy}>
       Cancel
     </Button>
     <Button
-      variant="primary"
+      variant={destructive ? "danger" : "primary"}
       loading={isBusy}
       disabled={!canSubmit || isBusy}
       onClick={onSubmit}
-      classNames={{
-        root: destructive
-          ? "!bg-gradient-to-br !from-[#B42318] !to-[#912018] hover:!opacity-95 !rounded-lg !text-white !border-0 disabled:!opacity-50"
-          : "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50",
-      }}
     >
       {submitLabel}
     </Button>

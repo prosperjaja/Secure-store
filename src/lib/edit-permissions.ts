@@ -182,63 +182,6 @@ export const evaluateWithdrawalEdit = ({
   };
 };
 
-/* ──────────────────────────── Loans ─────────────────────────────── */
-
-export type LoanField = "amount" | "financierId" | "notes" | "editReason";
-
-const LOAN_PENDING_FIELDS = [
-  "amount",
-  "financierId",
-  "notes",
-  "editReason",
-] as const;
-
-const LOAN_ADMIN_LOCKED_FIELDS = ["notes", "editReason"] as const;
-
-export const evaluateLoanEdit = ({
-  status,
-  role,
-}: {
-  status: string | null | undefined;
-  role: EditorRole;
-}): EditDecision<LoanField> => {
-  const s = (status ?? "").toUpperCase();
-
-  if (s === "PENDING") {
-    return { canEdit: true, allowedFields: LOAN_PENDING_FIELDS };
-  }
-  if (s === "APPROVED" || s === "ACTIVE") {
-    if (!isAdmin(role)) {
-      return {
-        canEdit: false,
-        allowedFields: [],
-        reason:
-          s === "ACTIVE"
-            ? "Active loans can only be annotated by a tenant admin."
-            : "The loan is approved — only a tenant admin can edit notes now.",
-      };
-    }
-    return { canEdit: true, allowedFields: LOAN_ADMIN_LOCKED_FIELDS };
-  }
-  if (
-    s === "REPAID" ||
-    s === "DEFAULTED" ||
-    s === "REJECTED" ||
-    s === "CANCELLED"
-  ) {
-    return {
-      canEdit: false,
-      allowedFields: [],
-      reason: "This loan is in a terminal state. Corrections need a different ticket.",
-    };
-  }
-  return {
-    canEdit: false,
-    allowedFields: [],
-    reason: "This loan isn't in an editable state.",
-  };
-};
-
 /* ───────────────────────── Field probes ─────────────────────────── */
 
 /**

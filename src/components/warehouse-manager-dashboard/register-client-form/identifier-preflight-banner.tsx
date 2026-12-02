@@ -8,6 +8,7 @@ import {
   IdentifierKind,
   IdentifierPreflight,
 } from "../../../hooks/wm/use-identifier-preflight";
+import { brand, semantic } from "../../ui/tokens";
 
 interface Props {
   state: IdentifierPreflight | null;
@@ -42,8 +43,8 @@ export const IdentifierPreflightBanner = ({
 
   if (state.loading) {
     return (
-      <div className="flex items-center gap-2 text-xs font-medium text-[#667085]">
-        <Loader size="xs" color="#7a4cff" />
+      <div className="flex items-center gap-2 text-xs font-medium text-gray-500">
+        <Loader size="xs" color={brand[500]} />
         Checking if this {state.kind} is already registered…
       </div>
     );
@@ -55,17 +56,17 @@ export const IdentifierPreflightBanner = ({
   // Case 2 — already in this WM's scope → block the form.
   if (r.existsInScope) {
     return (
-      <div className="flex items-start gap-3 rounded-xl border border-[#FDA29B] bg-[#FEF3F2] p-3.5">
-        <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FDA29B] flex-shrink-0">
-          <Danger size={16} color="#D92D20" variant="Bold" />
+      <div className="flex items-start gap-3 rounded-xl border border-danger-200 bg-danger-50 p-3.5">
+        <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white flex-shrink-0">
+          <Danger size={16} color={semantic.danger[700]} />
         </span>
         <div className="flex flex-col gap-1.5 min-w-0">
-          <p className="text-sm text-[#912018] leading-relaxed">
-            <span className="font-semibold text-[#7A271A]">
+          <p className="text-sm text-danger-700 leading-relaxed">
+            <span className="font-semibold text-danger-700">
               {r.identity.name}
             </span>{" "}
             is already registered in your warehouse as{" "}
-            <span className="font-mono font-semibold text-[#7A271A]">
+            <span className="font-mono font-semibold text-danger-700">
               {r.identity.clientCode}
             </span>
             .
@@ -73,10 +74,10 @@ export const IdentifierPreflightBanner = ({
           <button
             type="button"
             onClick={() => r.identity && onViewProfile(r.identity.id)}
-            className="inline-flex items-center gap-1 self-start text-xs font-semibold text-[#B42318] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 self-start text-xs font-semibold text-danger-700 hover:underline cursor-pointer"
           >
             View their profile
-            <ArrowRight2 size={12} color="#B42318" />
+            <ArrowRight2 size={12} color={semantic.danger[700]} />
           </button>
         </div>
       </div>
@@ -86,17 +87,17 @@ export const IdentifierPreflightBanner = ({
   // Case 3 — registered elsewhere in the tenant → offer the attach shortcut.
   if (r.existsElsewhere && r.canAttach && !dismissed) {
     return (
-      <div className="flex items-start gap-3 rounded-xl border border-[#E0DDFF] bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_60%)] p-3.5">
-        <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#E0DDFF] flex-shrink-0">
-          <Buildings2 size={16} color="#5925DC" variant="Bold" />
+      <div className="flex items-start gap-3 rounded-xl border border-brand-200 bg-brand-25 p-3.5">
+        <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white flex-shrink-0">
+          <Buildings2 size={16} color={brand[700]} />
         </span>
         <div className="flex flex-col gap-2 min-w-0">
-          <p className="text-sm text-[#344054] leading-relaxed">
-            <span className="font-semibold text-[#101828]">
+          <p className="text-sm text-gray-700 leading-relaxed">
+            <span className="font-semibold text-gray-900">
               {r.identity.name}
             </span>{" "}
             is already registered in your organisation as{" "}
-            <span className="font-mono font-semibold text-[#5925DC]">
+            <span className="font-mono font-semibold text-brand-700">
               {r.identity.clientCode}
             </span>
             .
@@ -114,14 +115,14 @@ export const IdentifierPreflightBanner = ({
             <button
               type="button"
               onClick={() => onAttach(state.identifier, state.kind)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] rounded-lg shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)] hover:opacity-95 cursor-pointer"
+              className="inline-flex h-8 items-center rounded-lg bg-brand-600 px-3 text-sm font-medium text-white hover:bg-brand-700"
             >
               Attach them to my warehouse
             </button>
             <button
               type="button"
               onClick={() => setDismissed(true)}
-              className="px-3 py-1.5 text-xs font-semibold text-[#667085] hover:text-[#344054] rounded-lg hover:bg-[#F2F4F7] cursor-pointer"
+              className="h-8 rounded-lg px-3 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-800"
             >
               Register anyway
             </button>

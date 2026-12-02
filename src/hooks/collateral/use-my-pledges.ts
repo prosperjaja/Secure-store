@@ -10,6 +10,22 @@ import { useAuth } from "../../contexts/auth-context";
 export const myPledgesKey = (params?: PledgeListParams) =>
   ["pledges", "mine", params ?? {}] as const;
 
+/** One of the client's pledges, for a link that names it. A pledge that
+ *  isn't theirs (404) fails fast rather than retrying. */
+export const useMyPledge = (id: string | null | undefined) => {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery<Pledge>({
+    queryKey: ["pledges", "mine", "detail", id],
+    queryFn: async () => {
+      const { data } = await collateralRoutes.myPledge(id as string);
+      return data.responseData;
+    },
+    enabled: isAuthenticated && Boolean(id),
+    retry: false,
+  });
+};
+
 /** The client's own pledges across all receipts. */
 export const useMyPledges = (params?: PledgeListParams) => {
   const { isAuthenticated } = useAuth();

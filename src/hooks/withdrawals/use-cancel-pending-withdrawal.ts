@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { withdrawalRoutes } from "../../api";
 import { notifyError, notifySuccess } from "../../lib/notifications";
+import { invalidateWmStock } from "../wm/invalidate-wm-stock";
+import { wmWithdrawalDetailKey } from "../wm/use-wm-withdrawal-detail";
 
 interface CancelArgs {
   id: string;
@@ -12,37 +14,35 @@ interface CancelArgs {
 }
 
 /**
- * WM/owner-side cancellation of a withdrawal still at PENDING_PAYMENT.
- * Hits the same `/withdrawals/:id/reject` endpoint as the TA flow, but
- * surfaces "cancelled" wording (this is the legitimate-flow exit, not an
- * admin rejecting paid work) and invalidates the WM/client query keys
- * instead of the admin's pending-approvals.
- *
- * The BE's PENDING_PAYMENT path is no-ledger-work (just stamps REJECTED),
- * which is why this is safe to expose to WM/owner without admin gating.
- * Post-confirm rows (PAID_PENDING_APPROVAL+) should still go through
- * useRejectWithdrawal — that path runs ledger.release first.
+ * Cancel a withdrawal still at PENDING_PAYMENT: the owning client, a
+ * tenant admin, or a manager assigned to the receipt's warehouse
+ * (`POST /withdrawals/:id/cancel`). It closes as REJECTED with the reason;
+ * nothing is held before payment, so the receipt is unchanged. After
+ * payment it's 409 WITHDRAWAL_NOT_PENDING_PAYMENT, and an admin rejects
+ * instead (useRejectWithdrawal).
  */
 export const useCancelPendingWithdrawal = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async ({ id, reason }: CancelArgs) => {
-      const { data } = await withdrawalRoutes.reject(
+      const { data } = await withdrawalRoutes.cancel(
         id,
         reason ? { reason } : undefined
       );
       return data.responseData;
     },
-    onSuccess: () => {
+    onSuccess: (_data, { id }) => {
       notifySuccess(
         "Pending withdrawal cancelled. The receipt is unchanged.",
         "Cancelled"
       );
-      queryClient.invalidateQueries({ queryKey: ["wm", "withdrawals"] });
       queryClient.invalidateQueries({ queryKey: ["withdrawals"] });
       queryClient.invalidateQueries({ queryKey: ["receipts"] });
-      queryClient.invalidateQueries({ queryKey: ["wm", "client"] });
+      // No stock moves, but the manager's pending counts, transaction
+      // statuses and the withdrawal's own detail do.
+      queryClient.invalidateQueries({ queryKey: wmWithdrawalDetailKey(id) });
+      invalidateWmStock(queryClient);
     },
     onError: (error) => notifyError(error, "Couldn't cancel withdrawal"),
   });

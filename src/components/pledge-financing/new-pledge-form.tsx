@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NumberInput, Select, Skeleton, Textarea } from "@mantine/core";
-import { Bank, ReceiptItem, TickCircle, Wallet } from "iconsax-reactjs";
+import { useDebouncedValue } from "@mantine/hooks";
+import { TickCircle, Wallet } from "iconsax-reactjs";
 import clsx from "clsx";
 
+import { MAX_PAGE_SIZE } from "@/src/api/types/common";
 import { ReceiptListItem } from "@/src/api/types/receipts";
 import { SecurityErrorBody } from "@/src/api/types/security";
 import { useAuth } from "@/src/contexts/auth-context";
@@ -15,30 +17,69 @@ import {
   useCreatePledge,
   useFinanciersForWarehouse,
 } from "@/src/hooks/collateral/use-pledges";
-import { extractSecurityError } from "@/src/lib/security-error";
-import { notifyError } from "@/src/lib/notifications";
-import { formatUnit } from "../request-withdrawal/fee-utils";
+import { routeGatedError } from "@/src/lib/security-error";
+import {
+  quantityInputProps,
+  quantityPrecisionError,
+  toQuantityString,
+} from "@/src/lib/quantity";
+import { formatQty, formatUnit } from "../../lib/format";
 import {
   TransactionAuthGate,
+  clearStaleAuth,
   TransactionAuthValue,
 } from "../shared/transaction-auth-gate";
 import {
-  ActionButton,
   DrawerShell,
-  SectionCard,
   fieldClasses,
   textareaClasses,
 } from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { useDrawerDirty } from "../providers/drawer-provider";
+import { brand } from "../ui/tokens";
+
+/** One numbered section of the drawer form. */
+const Step = ({
+  n,
+  title,
+  subtitle,
+  children,
+}: {
+  n: number;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) => (
+  <section className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
+    <div className="flex items-start gap-3">
+      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white tabular-nums">
+        {n}
+      </span>
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+        {subtitle && <p className="text-sm text-gray-500">{subtitle}</p>}
+      </div>
+    </div>
+    {children}
+  </section>
+);
+
+const receiptMeta = (r: ReceiptListItem) =>
+  [r.commodityName ?? r.commodity, r.warehouse ?? r.warehouseName]
+    .filter(Boolean)
+    .join(" · ");
 
 type NewPledgeFormProps = {
   onClose: () => void;
 };
 
-const DEAD_STATUSES = new Set(["WITHDRAWN", "CANCELLED", "EXPIRED", "TRADED"]);
-
-/** Receipts worth offering in the picker: alive and with volume left. */
+/** Receipts worth offering in the picker. A pledge must come from an
+ *  active, approved receipt with volume left (batch 2C:
+ *  RECEIPT_NOT_PLEDGEABLE otherwise). The list already asks for only
+ *  those; this stays as a safety net. */
 const isPledgeCandidate = (r: ReceiptListItem) =>
-  !DEAD_STATUSES.has((r.status ?? "").toUpperCase()) &&
+  (r.status ?? "").toUpperCase() === "ACTIVE" &&
+  ["", "APPROVED"].includes((r.approvalStatus ?? "").toUpperCase()) &&
   Number(r.quantityAvailable ?? 0) > 0;
 
 /**
@@ -48,10 +89,25 @@ const isPledgeCandidate = (r: ReceiptListItem) =>
  */
 export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
   const { user } = useAuth();
-  const receiptsQuery = useReceipts({ limit: 100 });
+  const [receipt, setReceipt] = useState<ReceiptListItem | null>(null);
+  // Only the receipts a pledge can be made from (R-74), searched on the
+  // server: every word must match the receipt number, the commodity or the
+  // warehouse, so any receipt can be found, not just the newest 100. Once
+  // one is picked the box shows its number, which isn't a search.
+  const [receiptSearch, setReceiptSearch] = useState("");
+  const typedReceipt = receiptSearch.trim();
+  const receiptQuery =
+    typedReceipt === receipt?.receiptNumber ? "" : typedReceipt;
+  const [debouncedReceiptQuery] = useDebouncedValue(receiptQuery, 300);
+  const receiptsQuery = useReceipts({
+    pledgeable: true,
+    limit: MAX_PAGE_SIZE,
+    ...(debouncedReceiptQuery ? { search: debouncedReceiptQuery } : {}),
+  });
+  const searchingReceipts =
+    receiptQuery !== debouncedReceiptQuery || receiptsQuery.isPlaceholderData;
   const createPledge = useCreatePledge();
 
-  const [receipt, setReceipt] = useState<ReceiptListItem | null>(null);
   const [financierId, setFinancierId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState<string>("");
   const [note, setNote] = useState("");
@@ -60,6 +116,9 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
     otp: "",
   });
   const [authError, setAuthError] = useState<SecurityErrorBody | null>(null);
+  // A typed quantity or note would be lost on a stray click outside.
+  const askClose =
+    useDrawerDirty(quantity.trim() !== "" || note.trim() !== "") ?? onClose;
 
   const twoFactorEnabled = Boolean(user?.twoFactorEnabled);
 
@@ -70,10 +129,14 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
   const pricePerUnit = Number(valuationQuery.data?.pricePerUnit ?? NaN);
   const hasPrice = Number.isFinite(pricePerUnit) && pricePerUnit > 0;
 
-  const candidates = useMemo(
-    () => (receiptsQuery.data?.items ?? []).filter(isPledgeCandidate),
-    [receiptsQuery.data],
-  );
+  // The picked receipt stays listed when a search doesn't return it, or
+  // the field would go blank.
+  const candidates = useMemo(() => {
+    const found = (receiptsQuery.data?.items ?? []).filter(isPledgeCandidate);
+    return receipt && !found.some((r) => r.id === receipt.id)
+      ? [receipt, ...found]
+      : found;
+  }, [receiptsQuery.data, receipt]);
 
   const candidateById = useMemo(
     () => new Map(candidates.map((r) => [r.id, r])),
@@ -89,8 +152,8 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
     [candidates],
   );
 
-  /** Search across receipt number, commodity and warehouse — not just the
-   *  visible label — so 200+ receipts stay findable. */
+  /** While a search is on its way, narrow the last results by receipt
+   *  number, commodity and warehouse; otherwise show the server's matches. */
   const filterReceipts = ({
     options,
     search,
@@ -100,7 +163,7 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
   }) => {
     const q = search.trim().toLowerCase();
     const opts = options as { value: string; label: string }[];
-    if (!q) return opts;
+    if (!q || !searchingReceipts) return opts;
     return opts.filter((o) => {
       const r = candidateById.get(o.value);
       return [
@@ -129,11 +192,21 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt, financiers.data]);
 
-  const available = Number(encumbrance?.available ?? 0);
+  // At most what this receipt itself holds; the encumbrance covers the lot.
+  const lotAvailable = Number(encumbrance?.available ?? 0);
+  const ownAvailable = Number(receipt?.quantityAvailable ?? receipt?.quantity ?? NaN);
+  const available = Number.isFinite(ownAvailable)
+    ? Math.min(lotAvailable, ownAvailable)
+    : lotAvailable;
   const qty = Number(quantity);
   const overLimit = qty > available;
+  const precisionError = quantityPrecisionError(quantity, encumbrance?.unit);
   const detailsReady =
-    Boolean(receipt && financierId) && quantity !== "" && qty > 0 && !overLimit;
+    Boolean(receipt && financierId) &&
+    quantity !== "" &&
+    qty > 0 &&
+    !overLimit &&
+    !precisionError;
   const gateSatisfied =
     !twoFactorEnabled ||
     (authValue.pin.length === 4 && authValue.otp.length === 6);
@@ -146,7 +219,7 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
       {
         receiptId: receipt.id,
         financierId,
-        quantity: String(quantity),
+        quantity: toQuantityString(quantity),
         note: note.trim() || undefined,
         ...(twoFactorEnabled
           ? { pin: authValue.pin, otp: authValue.otp }
@@ -154,11 +227,18 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
       },
       {
         onSuccess: onClose,
-        onError: (err) => {
-          const sec = extractSecurityError(err);
-          if (sec) setAuthError(sec);
-          else notifyError(err, "Could not send pledge");
-        },
+        // Only PIN/OTP codes go to the gate; a pledge the receipt can't
+        // take (or any other failure) is a toast (FE-2). A refusal that
+        // isn't about the code leaves it usable (batch 2B §6).
+        onError: (err) =>
+          routeGatedError(err, {
+            gateVisible: twoFactorEnabled,
+            onSecurityError: (sec) => {
+              setAuthError(sec);
+              setAuthValue((v) => clearStaleAuth(v, sec.code));
+            },
+            title: "Could not send pledge",
+          }),
       },
     );
   };
@@ -169,54 +249,50 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
       title="New pledge"
       subtitle="Pledge part of a receipt's free volume to a financier. If they accept, a lien is placed until they release it."
       icon={<Wallet size={20} color="#fff" variant="Bold" />}
-      onClose={onClose}
+      onClose={askClose}
       closeDisabled={createPledge.isPending}
       footer={
         <>
-          <ActionButton
-            variant="subtle"
-            onClick={onClose}
+          <Button
+            variant="default"
+            onClick={askClose}
             disabled={createPledge.isPending}
           >
             Cancel
-          </ActionButton>
-          <ActionButton
+          </Button>
+          <Button
             variant="primary"
             onClick={submit}
-            disabled={!canSubmit || createPledge.isPending}
+            disabled={!canSubmit}
+            loading={createPledge.isPending}
           >
-            {createPledge.isPending ? "Sending…" : "Send Pledge"}
-          </ActionButton>
+            Send pledge
+          </Button>
         </>
       }
     >
-      {/* 1 — Receipt */}
-      <SectionCard
-        icon={<ReceiptItem size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#E0DDFF]/60"
-        title="Receipt"
-        subtitle="Which receipt is backing this pledge?"
-      >
+      <Step n={1} title="Receipt" subtitle="Which receipt backs this pledge?">
         {receiptsQuery.isLoading ? (
           <Skeleton height={42} radius="md" />
-        ) : candidates.length === 0 ? (
-          <p className="text-sm text-[#667085]">
-            No pledgeable receipts — deposit commodities first; once a receipt
-            is issued you can pledge it here.
+        ) : candidates.length === 0 && !receiptQuery && !searchingReceipts ? (
+          <p className="text-sm text-gray-500">
+            You have no receipts with free volume to pledge. Once a deposit is
+            recorded and its receipt issued, you can pledge it here.
           </p>
         ) : (
           <>
             <Select
               label="Receipt"
               withAsterisk
-              placeholder={`Search ${candidates.length} receipt${candidates.length === 1 ? "" : "s"} by number, commodity or warehouse…`}
+              placeholder="Search by receipt number, commodity or warehouse…"
               searchable
+              searchValue={receiptSearch}
+              onSearchChange={setReceiptSearch}
               clearable
               limit={30}
-              nothingFoundMessage="No matching receipts"
+              nothingFoundMessage={
+                searchingReceipts ? "Searching…" : "No matching receipts"
+              }
               data={receiptOptions}
               filter={filterReceipts}
               value={receipt?.id ?? null}
@@ -225,75 +301,47 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
                 const r = candidateById.get(option.value);
                 if (!r) return option.label;
                 return (
-                  <div className="flex items-center gap-2.5 w-full py-0.5">
-                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#F4F3FF] flex-shrink-0">
-                      <ReceiptItem size={13} color="#5925DC" variant="Bold" />
-                    </span>
-                    <span className="flex flex-col min-w-0 flex-1">
-                      <span className="text-sm font-semibold text-[#101828] font-mono tracking-wide truncate">
+                  <div className="flex w-full items-center gap-3 py-0.5">
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm font-medium text-gray-900 tabular-nums">
                         {r.receiptNumber}
                       </span>
-                      <span className="text-[11px] text-[#667085] truncate">
-                        {[
-                          r.commodityName ?? r.commodity,
-                          r.warehouse ?? r.warehouseName,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span className="truncate text-xs text-gray-500">
+                        {receiptMeta(r)}
                       </span>
                     </span>
-                    <span className="text-[11px] font-bold text-[#067647] tabular-nums whitespace-nowrap shrink-0">
-                      {Number(r.quantityAvailable ?? 0).toLocaleString()}{" "}
-                      {formatUnit(r.unit)} free
+                    <span className="shrink-0 whitespace-nowrap text-xs text-gray-600 tabular-nums">
+                      {formatQty(r.quantityAvailable ?? 0)} {formatUnit(r.unit)} free
                     </span>
                   </div>
                 );
               }}
-              classNames={{
-                ...fieldClasses,
-                input: `${fieldClasses.input} font-mono tracking-wide`,
-              }}
+              classNames={fieldClasses}
             />
 
             {receipt && (
-              <div className="flex items-center gap-3 rounded-xl border border-[#7a4cff] ring-2 ring-[#7a4cff]/15 bg-white px-3.5 py-3">
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-gradient-to-br from-[#7a4cff] to-[#5925DC] flex-shrink-0">
-                  <ReceiptItem size={16} color="#fff" variant="Bold" />
-                </span>
-                <span className="flex flex-col gap-0.5 min-w-0 flex-1">
-                  <span className="text-sm font-semibold text-[#101828] font-mono tracking-wide truncate">
+              <div className="flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-25 px-3.5 py-3">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-sm font-medium text-gray-900 tabular-nums">
                     {receipt.receiptNumber}
                   </span>
-                  <span className="text-xs text-[#667085] truncate">
-                    {[
-                      receipt.commodityName ?? receipt.commodity,
-                      receipt.warehouse ?? receipt.warehouseName,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                  <span className="truncate text-xs text-gray-500">
+                    {receiptMeta(receipt)}
                   </span>
                 </span>
-                <span className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs font-bold text-[#067647] tabular-nums whitespace-nowrap">
-                    {Number(receipt.quantityAvailable ?? 0).toLocaleString()}{" "}
-                    {formatUnit(receipt.unit)} free
-                  </span>
-                  <TickCircle size={16} color="#7a4cff" variant="Bold" />
+                <span className="shrink-0 whitespace-nowrap text-xs font-medium text-brand-800 tabular-nums">
+                  {formatQty(receipt.quantityAvailable ?? 0)}{" "}
+                  {formatUnit(receipt.unit)} free
                 </span>
               </div>
             )}
           </>
         )}
-      </SectionCard>
+      </Step>
 
-      {/* 2 — Financier */}
       {receipt && (
-        <SectionCard
-          icon={<Bank size={16} color="currentColor" variant="Bold" />}
-          iconColor="#175CD3"
-          iconBg="bg-[#EFF8FF]"
-          tint="bg-[radial-gradient(120%_120%_at_100%_0%,#EFF8FF_0%,#FFFFFF_55%)]"
-          ring="ring-[#B2DDFF]/40"
+        <Step
+          n={2}
           title="Financier"
           subtitle={`Institutions accepting pledges at ${
             (receipt.warehouse as string | undefined) ??
@@ -306,7 +354,7 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
               <Skeleton height={54} radius="md" />
             </div>
           ) : (financiers.data ?? []).length === 0 ? (
-            <p className="text-sm text-[#667085]">
+            <p className="text-sm text-gray-500">
               No financiers serve this warehouse yet. Once one is onboarded
               and approved, they&apos;ll appear here.
             </p>
@@ -318,82 +366,60 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
                   <button
                     key={f.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setFinancierId(f.id)}
                     className={clsx(
-                      "flex items-center gap-3 rounded-xl border bg-white px-3.5 py-3 text-left transition-all cursor-pointer",
+                      "flex items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/30",
                       isSelected
-                        ? "border-[#175CD3] ring-2 ring-[#175CD3]/15 shadow-[0_4px_12px_-6px_rgba(23,92,211,0.3)]"
-                        : "border-gray-100 hover:border-[#B2DDFF]",
+                        ? "border-brand-300 bg-brand-25"
+                        : "border-gray-200 bg-white hover:bg-gray-50"
                     )}
                   >
-                    <span
-                      className={clsx(
-                        "inline-flex items-center justify-center w-9 h-9 rounded-lg flex-shrink-0 transition-colors",
-                        isSelected
-                          ? "bg-gradient-to-br from-[#53B1FD] to-[#175CD3]"
-                          : "bg-[#EFF8FF]",
-                      )}
-                    >
-                      <Bank
-                        size={16}
-                        color={isSelected ? "#fff" : "#175CD3"}
-                        variant="Bold"
-                      />
-                    </span>
-                    <span className="flex flex-col gap-0.5 min-w-0 flex-1">
-                      <span className="text-sm font-semibold text-[#101828] truncate">
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-sm font-medium text-gray-900">
                         {f.name}
                       </span>
-                      <span className="text-xs text-[#667085]">
-                        Accepting pledges from this warehouse
+                      <span className="text-xs text-gray-500">
+                        Accepts pledges from this warehouse
                       </span>
                     </span>
                     {isSelected && (
-                      <TickCircle size={16} color="#175CD3" variant="Bold" />
+                      <TickCircle size={18} color={brand[600]} variant="Bold" />
                     )}
                   </button>
                 );
               })}
             </div>
           )}
-        </SectionCard>
+        </Step>
       )}
 
-      {/* 3 — Details */}
       {receipt && financierId && (
-        <SectionCard
-          icon={<Wallet size={16} color="currentColor" variant="Bold" />}
-          iconColor="#B54708"
-          iconBg="bg-[#FFFAEB]"
-          tint="bg-[radial-gradient(120%_120%_at_100%_0%,#FFF6E1_0%,#FFFFFF_55%)]"
-          ring="ring-[#FEDF89]/50"
+        <Step
+          n={3}
           title="Pledge details"
           subtitle="How much of the free volume are you pledging?"
         >
           {encumbranceQuery.isLoading ? (
             <Skeleton height={42} radius="md" />
           ) : encumbrance ? (
-            <div className="rounded-xl border border-gray-100 bg-white divide-y divide-gray-100">
-              <div className="px-4 py-2.5 flex items-center justify-between">
-                <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-                  Available to pledge
-                </span>
-                <span className="text-sm font-bold text-[#B54708] tabular-nums">
-                  {encumbrance.available} {formatUnit(encumbrance.unit)}
-                </span>
+            <dl className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-gray-50">
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-sm text-gray-500">Available to pledge</dt>
+                <dd className="text-sm font-semibold text-gray-900 tabular-nums">
+                  {formatQty(available)} {formatUnit(encumbrance.unit)}
+                </dd>
               </div>
               {hasPrice && (
-                <div className="px-4 py-2.5 flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-                    Market price today
-                  </span>
-                  <span className="text-sm font-semibold text-[#101828] tabular-nums">
+                <div className="flex items-center justify-between px-4 py-2.5">
+                  <dt className="text-sm text-gray-500">Market price today</dt>
+                  <dd className="text-sm font-medium text-gray-900 tabular-nums">
                     ₦{pricePerUnit.toLocaleString()} /{" "}
                     {formatUnit(valuationQuery.data?.unit)}
-                  </span>
+                  </dd>
                 </div>
               )}
-            </div>
+            </dl>
           ) : null}
 
           <NumberInput
@@ -405,11 +431,14 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
             placeholder="0"
             value={quantity}
             onChange={(v) => setQuantity(v === "" ? "" : String(v))}
+            {...quantityInputProps(encumbrance?.unit)}
             error={
-              overLimit ? `Maximum ${encumbrance?.available ?? 0}` : undefined
+              overLimit
+                ? `Maximum ${formatQty(available)}`
+                : (precisionError ?? undefined)
             }
             rightSection={
-              <span className="text-xs font-semibold text-[#667085] pr-2">
+              <span className="pr-2 text-xs font-medium text-gray-500">
                 {formatUnit(encumbrance?.unit)}
               </span>
             }
@@ -417,11 +446,9 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
           />
 
           {hasPrice && qty > 0 && !overLimit && (
-            <div className="rounded-xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] px-4 py-3 flex items-center justify-between">
-              <span className="text-[10px] font-bold text-[#5925DC] uppercase tracking-wider">
-                Estimated market worth
-              </span>
-              <span className="text-base font-bold text-[#5925DC] tabular-nums">
+            <div className="flex items-center justify-between rounded-lg border border-brand-100 bg-brand-25 px-4 py-3">
+              <span className="text-sm text-brand-800">Estimated market worth</span>
+              <span className="text-base font-semibold text-brand-800 tabular-nums">
                 ₦{(qty * pricePerUnit).toLocaleString()}
               </span>
             </div>
@@ -441,6 +468,7 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
               enabled
               mode="client-self"
               purpose="LOAN"
+              resourceId={receipt?.id}
               value={authValue}
               onChange={(next) => {
                 setAuthValue(next);
@@ -449,7 +477,7 @@ export const NewPledgeForm = ({ onClose }: NewPledgeFormProps) => {
               serverError={authError}
             />
           )}
-        </SectionCard>
+        </Step>
       )}
     </DrawerShell>
   );

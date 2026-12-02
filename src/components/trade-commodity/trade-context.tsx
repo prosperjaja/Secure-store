@@ -2,33 +2,19 @@
 
 import React, { createContext, useContext, useMemo, useState } from "react";
 import { CreateTradeResponse } from "../../api/types/trades";
-import { ReceiptListItem } from "../../api/types/receipts";
+import { NumberInputValue } from "../../lib/number-input";
 
-export type TradeStep = 1 | 2 | 3 | 4;
+export type TradeStep = 1 | 2 | 3;
 
-export interface DemoMarketplace {
+/** A receipt that can be listed. The whole quantity goes on sale. */
+export interface TradeableReceipt {
   id: string;
-  name: string;
-  description: string;
-  tradingFee: string;
-  settlementTime: string;
-  minimumListing: string;
-  paymentMethod: string;
+  receiptNumber: string;
+  commodity: string;
+  quantity: number;
+  unit?: string;
+  warehouse?: string;
 }
-
-/**
- * Backend doesn't model marketplaces — we surface a single, demo-only
- * exchange so the user has context about where their listing goes.
- */
-export const DEFAULT_MARKETPLACE: DemoMarketplace = {
-  id: "ewhr",
-  name: "E-WHR Exchange",
-  description: "Leading commodity exchange platform",
-  tradingFee: "2.5% per trade",
-  settlementTime: "24–48 hrs",
-  minimumListing: "10 MT",
-  paymentMethod: "Bank transfer",
-};
 
 interface TradeContextValue {
   /** When set, the flow runs on behalf of this client via WM endpoints. */
@@ -39,11 +25,12 @@ interface TradeContextValue {
   next: () => void;
   back: () => void;
 
-  marketplace: DemoMarketplace | null;
-  setMarketplace: (m: DemoMarketplace | null) => void;
+  receipt: TradeableReceipt | null;
+  setReceipt: (r: TradeableReceipt | null) => void;
 
-  receipt: ReceiptListItem | null;
-  setReceipt: (r: ReceiptListItem | null) => void;
+  /** Asking price per unit, as typed (see lib/number-input). */
+  price: NumberInputValue;
+  setPrice: (p: NumberInputValue) => void;
 
   trade: CreateTradeResponse | null;
   setTrade: (t: CreateTradeResponse | null) => void;
@@ -61,10 +48,8 @@ export const TradeProvider = ({
   onBehalfClientId?: string;
 }) => {
   const [currentStep, setCurrentStep] = useState<TradeStep>(1);
-  const [marketplace, setMarketplace] = useState<DemoMarketplace | null>(
-    DEFAULT_MARKETPLACE
-  );
-  const [receipt, setReceipt] = useState<ReceiptListItem | null>(null);
+  const [receipt, setReceipt] = useState<TradeableReceipt | null>(null);
+  const [price, setPrice] = useState<NumberInputValue>("");
   const [trade, setTrade] = useState<CreateTradeResponse | null>(null);
 
   const value = useMemo<TradeContextValue>(
@@ -72,22 +57,22 @@ export const TradeProvider = ({
       onBehalfClientId,
       currentStep,
       goToStep: setCurrentStep,
-      next: () => setCurrentStep((s) => (s < 4 ? ((s + 1) as TradeStep) : s)),
+      next: () => setCurrentStep((s) => (s < 3 ? ((s + 1) as TradeStep) : s)),
       back: () => setCurrentStep((s) => (s > 1 ? ((s - 1) as TradeStep) : s)),
-      marketplace,
-      setMarketplace,
       receipt,
       setReceipt,
+      price,
+      setPrice,
       trade,
       setTrade,
       reset: () => {
         setCurrentStep(1);
-        setMarketplace(DEFAULT_MARKETPLACE);
         setReceipt(null);
+        setPrice("");
         setTrade(null);
       },
     }),
-    [onBehalfClientId, currentStep, marketplace, receipt, trade]
+    [onBehalfClientId, currentStep, receipt, price, trade]
   );
 
   return <TradeContext.Provider value={value}>{children}</TradeContext.Provider>;

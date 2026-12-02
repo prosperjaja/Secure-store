@@ -10,43 +10,28 @@ import {
   Wallet,
 } from "iconsax-reactjs";
 
-import { Pledge, PledgeStatus } from "@/src/api/types/collateral";
+import { Pledge } from "@/src/api/types/collateral";
 import {
   useAcceptPledge,
   useRejectPledge,
 } from "@/src/hooks/financier/use-financier-pledges";
 import { useRequestFinancierOtp } from "@/src/hooks/financier/use-financier-otp";
 import { extractSecurityError } from "@/src/lib/security-error";
+import { clearStaleAuth } from "../shared/transaction-auth-gate";
 import { notifyError } from "@/src/lib/notifications";
-import { formatUnit } from "../request-withdrawal/fee-utils";
+import { closeIfStale, isStaleRecordError } from "@/src/lib/conflicts";
+import { messageForCode } from "@/src/lib/error-copy";
+import { formatDateTime, formatQtyUnit } from "@/src/lib/format";
 import {
-  ActionButton,
   DrawerShell,
-  PILL,
-  PillStyle,
   SectionCard,
-  StatusPill,
   textareaClasses,
 } from "../shared/collateral-ui";
-
-const STATUS_PILLS: Record<PledgeStatus, PillStyle> = {
-  PENDING: PILL.amber("Pending"),
-  ACCEPTED: PILL.green("Accepted"),
-  REJECTED: PILL.red("Rejected"),
-  EXPIRED: PILL.gray("Expired"),
-  CANCELLED: PILL.gray("Cancelled"),
-};
-
-const fmtDateTime = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "—";
+import { Button } from "../ui/mantine/button";
+import { PausedWhileSuspended } from "../providers/org-suspended-gate";
+import { useOrgSuspended } from "@/src/contexts/org-suspended-context";
+import { StatusBadge } from "../ui/status-badge";
+import { brand, gray, semantic } from "../ui/tokens";
 
 const formatNaira = (value?: string | null) => {
   const n = Number(value);
@@ -73,6 +58,8 @@ export const PledgeReviewDrawer = ({
   const acceptPledge = useAcceptPledge();
   const rejectPledge = useRejectPledge();
   const requestOtp = useRequestFinancierOtp();
+  // A suspended bank can still reject, but not accept (batch 2C, D-3).
+  const { suspended } = useOrgSuspended();
 
   const [mode, setMode] = useState<Mode>("view");
   const [otp, setOtp] = useState("");
@@ -118,8 +105,18 @@ export const PledgeReviewDrawer = ({
         onSuccess: onClose,
         onError: (err) => {
           const sec = extractSecurityError(err);
-          if (sec) setAuthError(sec.message ?? "Verification failed.");
-          else notifyError(err, "Could not accept pledge");
+          if (sec) {
+            setAuthError(
+              messageForCode(sec.code, sec) ?? "Verification failed."
+            );
+            // Retype only a wrong, expired or used-up code (batch 2B §6).
+            setOtp((o) => clearStaleAuth({ pin: "", otp: o }, sec.code).otp);
+            return;
+          }
+          notifyError(err, "Could not accept pledge");
+          // Decided or cancelled first, or the bank left the warehouse:
+          // this pledge can't be acted on any more.
+          if (isStaleRecordError(err)) onClose();
         },
       },
     );
@@ -129,7 +126,7 @@ export const PledgeReviewDrawer = ({
     if (!reason.trim()) return;
     rejectPledge.mutate(
       { id: pledge.id, reason: reason.trim() },
-      { onSuccess: onClose },
+      { onSuccess: onClose, onError: closeIfStale(onClose) },
     );
   };
 
@@ -146,132 +143,137 @@ export const PledgeReviewDrawer = ({
     { label: "Warehouse", value: pledge.warehouse.name },
     {
       label: "Quantity",
-      value: `${pledge.quantity} ${formatUnit(pledge.receipt.unit)}`,
+      value: formatQtyUnit(pledge.quantity, pledge.receipt.unit),
     },
     { label: "Valuation", value: formatNaira(pledge.valuationAtPledge) },
-    { label: "Submitted", value: fmtDateTime(pledge.createdAt) },
+    { label: "Submitted", value: formatDateTime(pledge.createdAt) },
     ...(isPending
-      ? [{ label: "Expires", value: fmtDateTime(pledge.expiresAt) }]
-      : [{ label: "Decided", value: fmtDateTime(pledge.decidedAt) }]),
+      ? [{ label: "Expires", value: formatDateTime(pledge.expiresAt) }]
+      : [{ label: "Decided", value: formatDateTime(pledge.decidedAt) }]),
   ];
 
   return (
     <DrawerShell
       eyebrow="Pledge review"
       title={pledge.client.name}
-      subtitle={`${pledge.quantity} ${formatUnit(pledge.receipt.unit)} of ${pledge.receipt.commodity} on ${pledge.receipt.receiptNumber} — accepting places a lien on this volume.`}
-      icon={<Wallet size={20} color="#fff" variant="Bold" />}
+      subtitle={`${formatQtyUnit(pledge.quantity, pledge.receipt.unit)} of ${pledge.receipt.commodity} on ${pledge.receipt.receiptNumber}. Accepting places a lien on this volume.`}
+      icon={<Wallet size={20} color="#fff" />}
       onClose={onClose}
       closeDisabled={pending}
       footer={
         isPending ? (
           mode === "view" ? (
             <>
-              <ActionButton
-                variant="danger"
+              <Button
+                variant="default"
+                className="!text-danger-700"
                 onClick={() => setMode("reject")}
               >
                 Reject
-              </ActionButton>
-              <ActionButton variant="primary" onClick={() => setMode("accept")}>
-                Accept Pledge
-              </ActionButton>
+              </Button>
+              <PausedWhileSuspended paused={suspended}>
+                <Button
+                  variant="primary"
+                  onClick={() => setMode("accept")}
+                  disabled={suspended}
+                >
+                  Accept pledge
+                </Button>
+              </PausedWhileSuspended>
             </>
           ) : mode === "accept" ? (
             <>
-              <ActionButton
-                variant="subtle"
+              <Button
+                variant="default"
                 onClick={() => setMode("view")}
                 disabled={pending}
               >
                 Back
-              </ActionButton>
-              <ActionButton
+              </Button>
+              <Button
                 variant="primary"
                 onClick={confirmAccept}
                 disabled={otp.length !== 6 || pending}
               >
-                {pending ? "Placing lien…" : "Accept & Place Lien"}
-              </ActionButton>
+                {pending ? "Placing lien…" : "Accept and place lien"}
+              </Button>
             </>
           ) : (
             <>
-              <ActionButton
-                variant="subtle"
+              <Button
+                variant="default"
                 onClick={() => setMode("view")}
                 disabled={pending}
               >
                 Back
-              </ActionButton>
-              <ActionButton
-                variant="dangerSolid"
+              </Button>
+              <Button
+                variant="danger"
                 onClick={confirmReject}
                 disabled={!reason.trim() || pending}
               >
-                {pending ? "Rejecting…" : "Reject Pledge"}
-              </ActionButton>
+                {pending ? "Rejecting…" : "Reject pledge"}
+              </Button>
             </>
           )
         ) : (
-          <ActionButton variant="subtle" onClick={onClose}>
+          <Button variant="default" onClick={onClose}>
             Close
-          </ActionButton>
+          </Button>
         )
       }
     >
       {/* Status */}
-      <div className="rounded-2xl ring-1 ring-gray-100 bg-[radial-gradient(120%_120%_at_100%_0%,#FBFAFF_0%,#FFFFFF_60%)] p-3.5 flex items-center justify-between gap-3">
-        <span className="inline-flex items-center gap-2 text-xs text-[#667085]">
-          <Bank size={14} color="#667085" variant="Bold" />
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-3.5">
+        <span className="inline-flex items-center gap-2 text-sm text-gray-500">
+          <Bank size={16} color={gray[500]} className="shrink-0" />
           {isPending
-            ? "Awaiting your decision — the pledged volume is on hold."
+            ? "Awaiting your decision. The pledged volume is on hold."
             : "This pledge has been decided."}
         </span>
-        <StatusPill style={STATUS_PILLS[pledge.status] ?? STATUS_PILLS.PENDING} />
+        <StatusBadge status={pledge.status} />
       </div>
 
       {/* Breakdown */}
       <SectionCard
-        icon={<ReceiptItem size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#E0DDFF]/60"
+        icon={<ReceiptItem size={16} color={brand[700]} />}
+        iconColor={brand[700]}
+        iconBg="bg-brand-50"
+        tint="bg-white"
+        ring="ring-gray-200"
         title="Collateral details"
       >
-        <div className="rounded-xl border border-gray-100 bg-white divide-y divide-gray-100 overflow-hidden">
+        <dl className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200 bg-white">
           {rows.map((row) => (
             <div
               key={row.label}
               className="flex items-center justify-between gap-4 px-3.5 py-2.5"
             >
-              <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-                {row.label}
-              </span>
-              <span
-                className={`text-sm font-semibold text-[#101828] text-right ${row.mono ? "font-mono tracking-wide" : ""}`}
+              <dt className="text-sm text-gray-500">{row.label}</dt>
+              <dd
+                className={`text-right text-sm font-medium text-gray-900 ${row.mono ? "tabular-nums" : ""}`}
               >
                 {row.value}
-              </span>
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
 
         {pledge.clientNote && (
-          <div className="rounded-xl border border-gray-100 bg-[#F9FAFB] px-3.5 py-2.5">
-            <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider block mb-0.5">
+          <div className="rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5">
+            <span className="mb-0.5 block text-xs font-medium text-gray-500">
               Client&apos;s note
             </span>
-            <p className="text-sm text-[#344054]">{pledge.clientNote}</p>
+            <p className="text-sm text-gray-700">{pledge.clientNote}</p>
           </div>
         )}
 
         {pledge.decisionReason && (
-          <div className="rounded-xl ring-1 ring-[#FECDCA]/70 bg-[#FEF3F2] px-3.5 py-2.5">
-            <span className="text-[10px] font-bold text-[#B42318] uppercase tracking-wider block mb-0.5">
+          <div className="rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5">
+            <span className="mb-0.5 block text-xs font-medium text-danger-700">
               Decision reason
             </span>
-            <p className="text-sm text-[#344054]">{pledge.decisionReason}</p>
+            <p className="text-sm text-gray-700">{pledge.decisionReason}</p>
           </div>
         )}
       </SectionCard>
@@ -279,11 +281,11 @@ export const PledgeReviewDrawer = ({
       {/* Accept — OTP verification */}
       {mode === "accept" && (
         <SectionCard
-          icon={<ShieldTick size={16} color="currentColor" variant="Bold" />}
-          iconColor="#5925DC"
-          iconBg="bg-[#F4F3FF]"
-          tint="bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)]"
-          ring="ring-[#E0DDFF]/60"
+          icon={<ShieldTick size={16} color={brand[700]} />}
+          iconColor={brand[700]}
+          iconBg="bg-brand-50"
+          tint="bg-white"
+          ring="ring-gray-200"
           title="Verify to place the lien"
           subtitle="Enter the 6-digit code sent to your email."
         >
@@ -291,10 +293,13 @@ export const PledgeReviewDrawer = ({
             length={6}
             type="number"
             oneTimeCode
+            ariaLabel="One-time code"
             value={otp}
             onChange={(v) => {
               setOtp(v);
-              if (authError) setAuthError(null);
+              // Clearing a stale code also fires this; only typing
+              // should hide the message.
+              if (authError && v.length > 0) setAuthError(null);
             }}
             disabled={pending}
             error={Boolean(authError)}
@@ -302,17 +307,17 @@ export const PledgeReviewDrawer = ({
             gap={6}
             classNames={{
               input:
-                "!border-[#E4E7EC] !text-[#101828] focus:!border-[#7a4cff]",
+                "!border-gray-200 !text-gray-900 focus:!border-brand-500",
             }}
           />
           {authError && (
-            <p className="text-sm text-[#D92D20] font-medium">{authError}</p>
+            <p className="text-sm font-medium text-danger-700">{authError}</p>
           )}
           <div className="flex items-center gap-2 text-sm">
             {countdown > 0 ? (
-              <span className="text-[#667085]">
+              <span className="text-gray-500">
                 Code expires in{" "}
-                <span className="font-semibold tabular-nums text-[#344054]">
+                <span className="font-semibold tabular-nums text-gray-700">
                   {mins}:{secs}
                 </span>
               </span>
@@ -321,7 +326,7 @@ export const PledgeReviewDrawer = ({
                 type="button"
                 onClick={sendOtp}
                 disabled={requestOtp.isPending}
-                className="text-[#5925DC] font-semibold hover:underline disabled:opacity-50 cursor-pointer"
+                className="font-medium text-brand-700 hover:underline disabled:opacity-50"
               >
                 {requestOtp.isPending ? "Sending…" : "Resend code"}
               </button>
@@ -333,11 +338,11 @@ export const PledgeReviewDrawer = ({
       {/* Reject — reason */}
       {mode === "reject" && (
         <SectionCard
-          icon={<CloseCircle size={16} color="currentColor" variant="Bold" />}
-          iconColor="#B42318"
-          iconBg="bg-[#FEF3F2]"
-          tint="bg-[radial-gradient(120%_120%_at_100%_0%,#FEE4E2_0%,#FFFFFF_55%)]"
-          ring="ring-[#FECDCA]/50"
+          icon={<CloseCircle size={16} color={semantic.danger[700]} />}
+          iconColor={semantic.danger[700]}
+          iconBg="bg-danger-50"
+          tint="bg-white"
+          ring="ring-gray-200"
           title="Reject this pledge"
           subtitle="The client is notified with your reason and the volume is freed."
         >

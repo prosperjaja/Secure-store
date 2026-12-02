@@ -4,17 +4,27 @@ import { useState } from "react";
 import { CopyButton, TextInput, Textarea } from "@mantine/core";
 import { Buildings2, Copy, People, TickCircle } from "iconsax-reactjs";
 
-import { AdminUserCredentials, TenantType } from "@/src/api/types/admin-global";
-import { useCreateTenant } from "@/src/hooks/admin-global/use-tenants";
-import { extractApiConflict } from "@/src/lib/api-conflict";
+import { SentLink } from "@/src/api/types/auth";
 import {
-  ActionButton,
+  CreateTenantResponse,
+  TenantType,
+} from "@/src/api/types/admin-global";
+import { useSendPasswordReset } from "@/src/hooks/admin-global/use-admin-users";
+import {
+  TENANT_INLINE_CONFLICT_FIELDS,
+  useCreateTenant,
+} from "@/src/hooks/admin-global/use-tenants";
+import { extractApiConflict } from "@/src/lib/api-conflict";
+import { messageForCode } from "@/src/lib/error-copy";
+import {
   CredentialsCard,
   DrawerShell,
   SectionCard,
   fieldClasses,
   textareaClasses,
 } from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { brand, gray } from "../ui/tokens";
 
 type Props = { onClose: () => void };
 
@@ -27,11 +37,13 @@ const slugify = (raw: string) =>
 
 /**
  * Global Admin onboards a collateral-management institution (tenant) plus
- * its first Tenant Admin. The temporary password comes back exactly once,
- * so the drawer switches to a hand-off view instead of closing.
+ * its first Tenant Admin, who sets their own password from an emailed link.
+ * The drawer then switches to a hand-off view: their sign-in email, and
+ * whether the link went.
  */
 export const AddInstitutionForm = ({ onClose }: Props) => {
   const createTenant = useCreateTenant();
+  const sendReset = useSendPasswordReset();
 
   const [type, setType] = useState<TenantType>("EXTERNAL");
   const [name, setName] = useState("");
@@ -43,10 +55,11 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
-  const [credentials, setCredentials] = useState<AdminUserCredentials | null>(
-    null,
-  );
-  const [createdName, setCreatedName] = useState("");
+  const [created, setCreated] = useState<CreateTenantResponse | null>(null);
+  // Where the link to set a password went: the invite, or one sent again.
+  const [link, setLink] = useState<SentLink | null>(null);
+  // The first admin, for "Send link again".
+  const firstAdminId = created?.credentials.userId;
   /** Inline errors from the BE's structured 409 (TENANT_NAME/SLUG_TAKEN). */
   const [fieldErrors, setFieldErrors] = useState<{
     name?: string;
@@ -80,15 +93,18 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
       },
       {
         onSuccess: (res) => {
-          setCreatedName(res.tenant.name);
-          setCredentials(res.credentials);
+          setCreated(res);
+          setLink(res.invite);
         },
         onError: (error) => {
           const conflict = extractApiConflict(error);
-          if (conflict?.field === "name" || conflict?.field === "slug") {
+          if (
+            conflict?.field &&
+            TENANT_INLINE_CONFLICT_FIELDS.has(conflict.field)
+          ) {
             setFieldErrors({
               [conflict.field]:
-                conflict.message ??
+                messageForCode(conflict.code, { field: conflict.field }) ??
                 `That ${conflict.field} is already in use.`,
             });
           }
@@ -97,33 +113,44 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
     );
   };
 
-  /* ── Hand-off view: one-time credentials ── */
-  if (credentials) {
+  /* ── Hand-off view: sign-in email and the link ── */
+  if (created) {
     return (
       <DrawerShell
         eyebrow="Institution created"
-        title={createdName}
-        subtitle="Share these credentials with their administrator now — the password is shown once and cannot be retrieved later."
-        icon={<TickCircle size={20} color="#fff" variant="Bold" />}
+        title={created.tenant.name}
+        subtitle="Their administrator sets their own password from a link we email them, then signs in with the email below."
+        icon={<TickCircle size={20} color="#fff" />}
         onClose={onClose}
         footer={
-          <ActionButton variant="primary" onClick={onClose}>
+          <Button variant="primary" onClick={onClose}>
             Done
-          </ActionButton>
+          </Button>
         }
       >
         <CredentialsCard
-          email={credentials.email}
-          temporaryPassword={credentials.temporaryPassword}
+          email={created.credentials.email}
+          link={link}
+          onResend={
+            firstAdminId
+              ? () =>
+                  sendReset.mutate(firstAdminId, {
+                    onSuccess: (sent) => setLink(sent),
+                  })
+              : undefined
+          }
+          resending={sendReset.isPending}
           copyControl={
-            <CopyButton
-              value={`Email: ${credentials.email}\nTemporary password: ${credentials.temporaryPassword}`}
-            >
+            <CopyButton value={created.credentials.email}>
               {({ copied, copy }) => (
-                <ActionButton variant="subtle" size="sm" onClick={copy}>
-                  <Copy size={14} color="#344054" />
-                  {copied ? "Copied" : "Copy both"}
-                </ActionButton>
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={copy}
+                  leftSection={<Copy size={14} color={gray[600]} />}
+                >
+                  {copied ? "Copied" : "Copy email"}
+                </Button>
               )}
             </CopyButton>
           }
@@ -138,40 +165,41 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
       eyebrow="New institution"
       title="Onboard a collateral manager"
       subtitle="Create the institution and its first administrator. They'll then set up their own warehouses, managers and clients."
-      icon={<Buildings2 size={20} color="#fff" variant="Bold" />}
+      icon={<Buildings2 size={20} color="#fff" />}
       onClose={onClose}
       closeDisabled={createTenant.isPending}
       footer={
         <>
-          <ActionButton
-            variant="subtle"
+          <Button
+            variant="default"
             onClick={onClose}
             disabled={createTenant.isPending}
           >
             Cancel
-          </ActionButton>
-          <ActionButton
+          </Button>
+          <Button
             variant="primary"
             onClick={submit}
-            disabled={!canSubmit || createTenant.isPending}
+            disabled={!canSubmit}
+            loading={createTenant.isPending}
           >
-            {createTenant.isPending ? "Creating…" : "Create Institution"}
-          </ActionButton>
+            Create institution
+          </Button>
         </>
       }
     >
       <SectionCard
-        icon={<Buildings2 size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#E0DDFF]/60"
+        icon={<Buildings2 size={16} color={brand[700]} />}
+        iconColor={brand[700]}
+        iconBg="bg-brand-50"
+        tint="bg-white"
+        ring="ring-gray-200"
         title="Institution"
         subtitle="The collateral-management business operating the warehouses."
       >
         {/* Who is this for? Drives whether the org can ever be suspended. */}
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-semibold text-[#344054]">
+          <span className="text-xs font-semibold text-gray-700">
             Operated by
           </span>
           <div className="grid grid-cols-2 gap-2">
@@ -195,27 +223,28 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
                   key={opt.value}
                   type="button"
                   onClick={() => setType(opt.value)}
-                  className={`flex flex-col items-start gap-0.5 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                  aria-pressed={active}
+                  className={`flex flex-col items-start gap-0.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
                     active
-                      ? "border-[#7a4cff] ring-2 ring-[#7a4cff]/15 bg-white shadow-[0_4px_12px_-6px_rgba(122,76,255,0.35)]"
-                      : "border-gray-200 bg-white hover:border-[#E0DDFF]"
+                      ? "border-brand-500 bg-brand-25 ring-2 ring-brand-600/10"
+                      : "border-gray-200 bg-white hover:border-gray-300"
                   }`}
                 >
                   <span
-                    className={`text-sm font-semibold ${active ? "text-[#5925DC]" : "text-[#344054]"}`}
+                    className={`text-sm font-medium ${active ? "text-brand-800" : "text-gray-700"}`}
                   >
                     {opt.label}
                   </span>
-                  <span className="text-[11px] text-[#98A2B3]">
+                  <span className="text-xs text-gray-500">
                     {opt.hint}
                   </span>
                 </button>
               );
             })}
           </div>
-          <span className="text-[11px] text-[#98A2B3]">
+          <span className="text-xs text-gray-500">
             {type === "INTERNAL"
-              ? "Internal operations can't be suspended — the commercial lever doesn't apply to us."
+              ? "Internal operations can't be suspended. The commercial lever doesn't apply to us."
               : "Customer organisations can be suspended if they go delinquent."}
           </span>
         </div>
@@ -246,7 +275,7 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
           }}
           classNames={{
             ...fieldClasses,
-            input: `${fieldClasses.input} font-mono tracking-wide`,
+            input: `${fieldClasses.input} font-mono`,
           }}
         />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -276,11 +305,11 @@ export const AddInstitutionForm = ({ onClose }: Props) => {
       </SectionCard>
 
       <SectionCard
-        icon={<People size={16} color="currentColor" variant="Bold" />}
-        iconColor="#175CD3"
-        iconBg="bg-[#EFF8FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#EFF8FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#B2DDFF]/40"
+        icon={<People size={16} color={brand[700]} />}
+        iconColor={brand[700]}
+        iconBg="bg-brand-50"
+        tint="bg-white"
+        ring="ring-gray-200"
         title="First administrator"
         subtitle="Their Tenant Admin account is created with the institution."
       >

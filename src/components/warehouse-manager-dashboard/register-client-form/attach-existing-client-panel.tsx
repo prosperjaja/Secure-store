@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
 import {
   Building,
   Danger,
@@ -25,6 +24,8 @@ import {
   extractWmClientConflict,
 } from "../../../api/types/wm";
 import { notifyInfo } from "../../../lib/notifications";
+import { brand, gray, semantic } from "../../ui/tokens";
+import { FORM_CARD, Segmented } from "./ui";
 
 type IdentifierKind = "NIN" | "BVN";
 
@@ -149,16 +150,16 @@ export const AttachExistingClientPanel = ({
   return (
     <div className="flex flex-col gap-6">
       {/* Identifier form */}
-      <div className="rounded-2xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] p-5 flex flex-col gap-4">
+      <div className={`${FORM_CARD} flex flex-col gap-4`}>
         <div className="flex items-start gap-3">
-          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white border border-[#E0DDFF] shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex-shrink-0">
-            <SearchNormal1 size={17} color="#5925DC" variant="Bold" />
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50">
+            <SearchNormal1 size={16} color={brand[700]} />
           </span>
           <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-semibold text-[#101828]">
+            <span className="text-sm font-semibold text-gray-900">
               Look up an existing client
             </span>
-            <span className="text-xs text-[#667085] leading-relaxed">
+            <span className="text-sm text-gray-500">
               Enter the client&apos;s NIN or BVN. If they&apos;re already
               registered in your organisation, you can attach them to your
               warehouse instead of creating a duplicate.
@@ -166,76 +167,55 @@ export const AttachExistingClientPanel = ({
           </div>
         </div>
 
-        {/* Kind radio — animated segmented pill */}
-        <div className="inline-flex items-center gap-1 bg-white border border-gray-200/70 rounded-xl p-1 self-start shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          {(["NIN", "BVN"] as IdentifierKind[]).map((k) => {
-            const active = kind === k;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setKind(k)}
-                className={`relative px-5 py-1.5 text-xs font-semibold rounded-lg transition-colors duration-200 cursor-pointer ${
-                  active ? "text-white" : "text-[#667085] hover:text-[#344054]"
+        <Segmented
+          label="Identifier type"
+          value={kind}
+          options={[
+            { key: "NIN" as IdentifierKind, label: "NIN" },
+            { key: "BVN" as IdentifierKind, label: "BVN" },
+          ]}
+          onChange={setKind}
+        />
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <TextInput
+            className="flex-1"
+            label={
+              kind === "NIN"
+                ? "National identification number"
+                : "Bank verification number"
+            }
+            withAsterisk
+            placeholder={`Enter 11-digit ${kind}`}
+            value={identifier}
+            inputMode="numeric"
+            maxLength={11}
+            onChange={(e) => {
+              setIdentifier(clampToDigits(e.target.value));
+              setLookup(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && canSearch) handleSearch();
+            }}
+            rightSection={
+              <span
+                className={`text-xs font-mono font-semibold pr-1 tabular-nums ${
+                  identifier.length === 11
+                    ? "text-success-700"
+                    : identifier.length > 0
+                      ? "text-warning-700"
+                      : "text-gray-400"
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="identifier-kind-active"
-                    className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
-                    transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                  />
-                )}
-                <span className="relative z-10">{k}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-start gap-3">
-          <div className="flex-1 flex flex-col gap-1.5">
-            <label className="text-[12px] font-semibold text-[#344054]">
-              {kind === "NIN"
-                ? "National Identification Number"
-                : "Bank Verification Number"}
-            </label>
-            <TextInput
-              placeholder={`Enter 11-digit ${kind}`}
-              value={identifier}
-              inputMode="numeric"
-              maxLength={11}
-              onChange={(e) => {
-                setIdentifier(clampToDigits(e.target.value));
-                setLookup(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && canSearch) handleSearch();
-              }}
-              rightSection={
-                <span
-                  className={`text-[11px] font-mono font-semibold pr-1 tabular-nums ${
-                    identifier.length === 11
-                      ? "text-[#067647]"
-                      : identifier.length > 0
-                        ? "text-[#B54708]"
-                        : "text-[#98A2B3]"
-                  }`}
-                >
-                  {identifier.length}/11
-                </span>
-              }
-              rightSectionWidth={48}
-              classNames={{
-                input:
-                  "!h-11 !rounded-lg !border-[#E4E7EC] !bg-white !text-[#101828] !font-mono !tracking-[0.15em] placeholder:!text-[#98A2B3] placeholder:!font-sans placeholder:!tracking-normal focus:!border-[#7a4cff] focus:!ring-2 focus:!ring-[#7a4cff]/15 transition-shadow",
-              }}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-semibold text-transparent select-none">
-              .
-            </span>
+                {identifier.length}/11
+              </span>
+            }
+            rightSectionWidth={48}
+            classNames={{ input: "font-mono tabular-nums" }}
+          />
+          <div>
             <Button
+              variant="primary"
               onClick={handleSearch}
               disabled={!canSearch}
               loading={lookupMutation.isPending}
@@ -244,9 +224,6 @@ export const AttachExistingClientPanel = ({
                   <SearchNormal1 size={14} color="#fff" />
                 ) : undefined
               }
-              classNames={{
-                root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] !rounded-lg !h-11 !px-5 !shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)] !border-0 hover:!opacity-95 disabled:!opacity-40",
-              }}
             >
               Search
             </Button>
@@ -298,14 +275,14 @@ const LookupResult = ({
   // Uniform-shape from the BE: identity is null when not found.
   if (!lookup.identity) {
     return (
-      <div className="rounded-2xl border border-dashed border-[#D0D5DD] bg-[#FBFAFF] p-6 flex flex-col items-center text-center gap-2">
-        <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white ring-1 ring-inset ring-[#E4E7EC] text-[#98A2B3]">
-          <InfoCircle size={20} color="currentColor" variant="Bold" />
+      <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-6 text-center">
+        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white text-gray-400">
+          <InfoCircle size={18} color="currentColor" />
         </span>
-        <span className="text-sm font-semibold text-[#101828]">
+        <span className="text-sm font-semibold text-gray-900">
           No matching client
         </span>
-        <span className="text-xs text-[#667085] max-w-md">
+        <span className="max-w-md text-sm text-gray-500">
           No client with that identifier exists in your organisation. Switch
           to the &quot;New client&quot; tab above to register them.
         </span>
@@ -316,31 +293,26 @@ const LookupResult = ({
   // Already visible to this WM — no attach needed.
   if (lookup.existsInScope) {
     return (
-      <div className="rounded-2xl border border-[#ABEFC6] bg-[#F6FEF9] p-5 flex items-start gap-4">
+      <div className="rounded-xl border border-success-200 bg-success-50 p-5 flex items-start gap-4">
         <PersonAvatar name={lookup.identity.name} size={44} />
         <div className="flex-1 min-w-0 flex flex-col gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-bold text-[#101828]">
+            <span className="text-sm font-semibold text-gray-900">
               {lookup.identity.name}
             </span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-white text-[#067647] ring-1 ring-inset ring-[#ABEFC6]">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium font-mono bg-white text-success-700">
               {lookup.identity.clientCode}
             </span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#F2F4F7] text-[#475467]">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-600">
               {lookup.identity.type}
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#067647]">
-            <TickCircle size={12} color="#067647" variant="Bold" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-700">
+            <TickCircle size={12} color={semantic.success[700]} variant="Bold" />
             Already registered in your view.
           </span>
           <div>
-            <Button
-              onClick={onView}
-              classNames={{
-                root: "!bg-white !text-[#067647] !ring-1 !ring-inset !ring-[#ABEFC6] hover:!bg-[#F6FEF9] !h-9 !px-4 !rounded-lg !border-0 !shadow-none",
-              }}
-            >
+            <Button variant="default" size="sm" onClick={onView}>
               View client
             </Button>
           </div>
@@ -352,25 +324,25 @@ const LookupResult = ({
   // Found elsewhere — the actual attach flow.
   const canAttach = lookup.canAttach && Boolean(selectedWarehouseId);
   return (
-    <div className="rounded-2xl border border-[#E0DDFF] bg-gradient-to-br from-[#FBFAFF] via-white to-[#FBFAFF] p-5 flex flex-col gap-4">
+    <div className={`${FORM_CARD} flex flex-col gap-4`}>
       <div className="flex items-start gap-4">
         <PersonAvatar name={lookup.identity.name} size={48} />
         <div className="flex-1 min-w-0 flex flex-col gap-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-bold text-[#101828]">
+            <span className="text-sm font-semibold text-gray-900">
               {lookup.identity.name}
             </span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-white text-[#5925DC] ring-1 ring-inset ring-[#E0DDFF]">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium font-mono bg-brand-50 text-brand-700">
               {lookup.identity.clientCode}
             </span>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#F2F4F7] text-[#475467]">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-600">
               {lookup.identity.type}
             </span>
           </div>
           {lookup.presentInOtherWarehouses > 0 && (
-            <span className="text-[11px] text-[#667085]">
+            <span className="text-xs text-gray-500">
               Also present in{" "}
-              <span className="font-semibold text-[#101828]">
+              <span className="font-semibold text-gray-900">
                 {lookup.presentInOtherWarehouses}
               </span>{" "}
               other warehouse
@@ -380,54 +352,49 @@ const LookupResult = ({
         </div>
       </div>
 
-      <div className="h-px bg-[#E0DDFF]" />
+      <div className="h-px bg-gray-100" />
 
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[12px] font-semibold text-[#344054]">
-            Attach to which warehouse?
-          </label>
-          <Select
-            placeholder={
-              warehouseOptions.length === 0
-                ? "No warehouses assigned to you"
-                : "Pick a warehouse"
-            }
-            value={selectedWarehouseId}
-            onChange={onSelectWarehouse}
-            data={warehouseOptions}
-            disabled={warehouseOptions.length === 0}
-            leftSection={<Building size={14} color="#98A2B3" />}
-            styles={{ dropdown: { color: "#000" } }}
-          />
-        </div>
+        <Select
+          label="Attach to which warehouse?"
+          withAsterisk
+          placeholder={
+            warehouseOptions.length === 0
+              ? "No warehouses assigned to you"
+              : "Pick a warehouse"
+          }
+          value={selectedWarehouseId}
+          onChange={onSelectWarehouse}
+          data={warehouseOptions}
+          disabled={warehouseOptions.length === 0}
+          leftSection={<Building size={14} color={gray[400]} />}
+        />
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[12px] font-semibold text-[#344054]">
-            Reason <span className="font-medium text-[#98A2B3]">(optional)</span>
-          </label>
-          <TextInput
-            placeholder='e.g. "Moved from Lagos to Ibadan branch"'
-            value={reason}
-            onChange={(e) => onReasonChange(e.target.value)}
-            maxLength={200}
-          />
-        </div>
+        <TextInput
+          label={
+            <>
+              Reason{" "}
+              <span className="font-medium text-gray-400">(optional)</span>
+            </>
+          }
+          placeholder='e.g. "Moved from Lagos to Ibadan branch"'
+          value={reason}
+          onChange={(e) => onReasonChange(e.target.value)}
+          maxLength={200}
+        />
 
         <Button
+          variant="primary"
           onClick={onAttach}
           disabled={!canAttach}
           loading={attaching}
-          classNames={{
-            root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] !rounded-lg !h-11 !shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)] !border-0 hover:!opacity-95 disabled:!opacity-40",
-          }}
         >
           Attach client to warehouse
         </Button>
 
         {!lookup.canAttach && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#B54708]">
-            <Danger size={12} color="#B54708" variant="Bold" />
+          <span className="inline-flex items-center gap-1.5 text-xs text-warning-700">
+            <Danger size={12} color={semantic.warning[700]} variant="Bold" />
             This client can&apos;t be attached from here. Contact your admin.
           </span>
         )}

@@ -60,16 +60,17 @@ export interface ReceiptListItem {
 }
 
 /**
- * A receipt node as it appears in lineage links (parentReceipt /
- * childReceipts) on the detail endpoint. Loose because backend ships a
- * subset and may extend it.
+ * A receipt node as it appears in lineage links on the detail endpoint.
+ * Loose because backend ships a subset and may extend it: `descendants`
+ * carry `{ id, receiptNumber, status, quantity }` with `quantity` as a
+ * Decimal string, and `provenance.pathToRoot` carries no quantity at all.
+ * Neither sends a unit or an available figure.
  */
 export interface ReceiptLineageNode {
   id?: string;
   receiptNumber?: string | null;
   status?: string | null;
   quantity?: number | string | null;
-  quantityAvailable?: number | string | null;
   commodityName?: string | null;
   commodity?: string | null;
   warehouseName?: string | null;
@@ -151,17 +152,23 @@ export interface ReceiptTimelineEntry {
  * authorisation check kept at the front.
  *
  * The detail payload widens `warehouse` to a `{ name, location, code }`
- * object and may ship `null` for `warehouseName` / `quantityAvailable` —
- * `Omit` strips the narrower list-row declarations so this works without
- * forcing every list consumer to widen.
+ * object, may ship `null` for `warehouseName`, sends `quantity` as a
+ * Decimal string and sends no `quantityAvailable` at all — `Omit` strips
+ * the list-row declarations so this works without forcing every list
+ * consumer to widen. What's available or withdrawn has to be worked out
+ * from `status` and `descendants`.
  *
  * Legacy `parentReceipt` / `childReceipts` kept for tolerance with the
  * pre-migration response shape.
  */
 export interface ReceiptDetail
-  extends Omit<ReceiptListItem, "warehouse" | "warehouseName" | "quantityAvailable"> {
+  extends Omit<
+    ReceiptListItem,
+    "warehouse" | "warehouseName" | "quantity" | "quantityAvailable"
+  > {
   warehouseName?: string | null;
-  quantityAvailable?: number | null;
+  /** Prisma Decimal as a string ("12.5"), not a number like list rows. */
+  quantity: string;
 
   /** WM who filed the original deposit (from the genesis ledger event). */
   manager?: ReceiptManagerRef | null;
@@ -192,7 +199,8 @@ export interface ReceiptDetail
 
   /** rootReceiptId + parentReceiptId + full pathToRoot for the lineage. */
   provenance?: ReceiptProvenance | null;
-  /** Child receipts produced by splits (partial withdrawal/pledge/trade). */
+  /** Child receipts produced by splits (partial withdrawal/pledge/trade).
+   *  Direct children only; grandchildren aren't sent. */
   descendants?: ReceiptLineageNode[];
   /** Every InventoryEvent against this receipt, oldest first. */
   timeline?: ReceiptTimelineEntry[];
@@ -208,7 +216,12 @@ export interface ReceiptListParams {
   status?: string;
   page?: number | string;
   limit?: number | string;
+  /** Every word must match the receipt number, the commodity, or the
+   *  warehouse's name or code. */
   search?: string;
+  /** Only receipts a pledge can be made from now: active and approved
+   *  (R-74). */
+  pledgeable?: boolean;
 }
 
 export interface ReceiptPagination {

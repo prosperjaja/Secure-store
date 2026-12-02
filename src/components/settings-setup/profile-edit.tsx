@@ -6,6 +6,7 @@ import * as yup from "yup";
 
 import { Button } from "../ui/mantine/button";
 import { TextInput } from "../ui/mantine/TextInput";
+import { Card } from "../ui/page";
 import { useMyProfile } from "../../hooks/users/use-my-profile";
 import { useUpdateMyProfile } from "../../hooks/users/use-update-my-profile";
 
@@ -115,124 +116,74 @@ export const ProfileEdit = ({ onSave }: ProfileEditProps) => {
   };
 
   return (
-    <form
-      onSubmit={form.onSubmit(handleSubmit)}
-      className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
-    >
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
-      />
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-bold tracking-tight text-[#101828]">
-          Edit detail information
-        </h2>
-        <p className="text-sm text-[#667085]">
-          Update your personal details. Email and role are managed by your
-          administrator.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-[#344054]">
-            First & Last name
-          </span>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <TextInput
-              placeholder="John"
-              classNames={{ input: "!h-11" }}
-              {...form.getInputProps("firstName")}
-            />
-            <TextInput
-              placeholder="Doe"
-              classNames={{ input: "!h-11" }}
-              {...form.getInputProps("lastName")}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-[#344054]">
-              Middle name <span className="text-[#98A2B3]">(optional)</span>
-            </span>
-            <TextInput
-              placeholder="Robert"
-              classNames={{ input: "!h-11" }}
-              {...form.getInputProps("middleName")}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-[#344054]">
-              Phone number
-            </span>
-            <TextInput
-              placeholder="+234 800 000 0000"
-              classNames={{ input: "!h-11" }}
-              {...form.getInputProps("phoneNumber")}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-[#344054]">
-            Email address
-          </span>
+    <form onSubmit={form.onSubmit(handleSubmit)}>
+      <Card
+        title="Edit details"
+        description="Update your personal details. Email and role are managed by your administrator."
+        bodyClassName="flex flex-col gap-4"
+      >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <TextInput
-            value={profile?.email ?? ""}
-            readOnly
-            classNames={{
-              input: "!h-11 !bg-[#F9FAFB] !text-[#667085]",
-            }}
+            label="First name"
+            placeholder="John"
+            {...form.getInputProps("firstName")}
           />
-          <span className="text-xs text-[#98A2B3]">
-            Contact support to change your email — it routes your security
-            codes, so the swap needs a step-up.
-          </span>
+          <TextInput
+            label="Last name"
+            placeholder="Doe"
+            {...form.getInputProps("lastName")}
+          />
+          <TextInput
+            label={
+              <>
+                Middle name{" "}
+                <span className="font-normal text-gray-400">(optional)</span>
+              </>
+            }
+            placeholder="Robert"
+            {...form.getInputProps("middleName")}
+          />
+          <TextInput
+            label="Phone number"
+            placeholder="+234 800 000 0000"
+            {...form.getInputProps("phoneNumber")}
+          />
         </div>
+
+        <TextInput
+          label="Email address"
+          value={profile?.email ?? ""}
+          readOnly
+          description="Contact support to change your email. It routes your security codes, so the change needs extra verification."
+          inputWrapperOrder={["label", "input", "description", "error"]}
+          classNames={{ input: "!bg-gray-50 !text-gray-500" }}
+        />
 
         {profile?.contactEmail && (
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-[#344054]">
-              Contact email
-            </span>
-            <TextInput
-              value={profile.contactEmail}
-              readOnly
-              classNames={{
-                input: "!h-11 !bg-[#F9FAFB] !text-[#667085]",
-              }}
-            />
-            <span className="text-xs text-[#98A2B3]">
-              This is where we send your OTPs and password reset links.
-              Contact support to update it.
-            </span>
-          </div>
+          <TextInput
+            label="Contact email"
+            value={profile.contactEmail}
+            readOnly
+            description="This is where we send your OTPs and password reset links. Contact support to update it."
+            inputWrapperOrder={["label", "input", "description", "error"]}
+            classNames={{ input: "!bg-gray-50 !text-gray-500" }}
+          />
         )}
-      </div>
 
-      <div className="flex items-center justify-end gap-3 pt-2 border-t border-dashed border-gray-200">
-        <Button
-          variant="default"
-          type="button"
-          onClick={onSave}
-          classNames={{ root: "!rounded-lg !border-[#D0D5DD]" }}
-        >
-          Cancel
-        </Button>
-        <Button
-          variant="primary"
-          type="submit"
-          loading={update.isPending}
-          disabled={!form.isDirty()}
-          classNames={{
-            root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-50 disabled:!shadow-none",
-          }}
-        >
-          Save changes
-        </Button>
-      </div>
+        <div className="-mx-5 -mb-5 mt-2 flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">
+          <Button variant="default" type="button" onClick={onSave}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            loading={update.isPending}
+            disabled={!form.isDirty()}
+          >
+            Save changes
+          </Button>
+        </div>
+      </Card>
     </form>
   );
 };

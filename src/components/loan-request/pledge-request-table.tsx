@@ -1,36 +1,10 @@
 "use client";
 
-import { ReceiptItem } from "iconsax-reactjs";
-
-import { Pledge, PledgeStatus } from "@/src/api/types/collateral";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-import {
-  ActionButton,
-  PILL,
-  PillStyle,
-  StatusPill,
-  TableShell,
-  cellClass,
-  cellMuted,
-  rowClass,
-} from "../shared/collateral-ui";
-
-const STATUS_PILLS: Record<PledgeStatus, PillStyle> = {
-  PENDING: PILL.amber("Pending"),
-  ACCEPTED: PILL.green("Accepted"),
-  REJECTED: PILL.red("Rejected"),
-  EXPIRED: PILL.gray("Expired"),
-  CANCELLED: PILL.gray("Cancelled"),
-};
-
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
+import { Pledge } from "@/src/api/types/collateral";
+import { formatDate, formatQtyUnit } from "@/src/lib/format";
+import { Column, DataTable, PaginationState } from "../ui/data-table";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
 
 const formatNaira = (value?: string | null) => {
   const n = Number(value);
@@ -41,94 +15,130 @@ const formatNaira = (value?: string | null) => {
 type PledgeRequestTableProps = {
   pledges: Pledge[];
   onReview: (pledge: Pledge) => void;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
+  empty?: { title: string; description?: string };
+  pagination?: PaginationState;
 };
 
 export const PledgeRequestTable = ({
   pledges,
   onReview,
+  loading,
+  error,
+  onRetry,
+  empty,
+  pagination,
 }: PledgeRequestTableProps) => {
-  return (
-    <TableShell
-      minWidth={1020}
-      headers={[
-        "Receipt",
-        "Client",
-        "Warehouse",
-        "Commodity",
-        "Quantity",
-        "Valuation",
-        "Requested",
-        "Expires",
-        "Status",
-        "",
-      ]}
-    >
-      {pledges.map((pledge) => (
-        <tr
-          key={pledge.id}
-          className={`${rowClass} cursor-pointer`}
-          onClick={() => onReview(pledge)}
+  const columns: Column<Pledge>[] = [
+    {
+      key: "receipt",
+      header: "Receipt",
+      className: "whitespace-nowrap",
+      cell: (p) => (
+        <div className="flex flex-col">
+          <span className="font-medium text-gray-900 tabular-nums">
+            {p.receipt.receiptNumber}
+          </span>
+          <span className="text-xs text-gray-500">
+            {p.receipt.commodity}
+            {p.receipt.grade ? ` · ${p.receipt.grade}` : ""}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "client",
+      header: "Client",
+      className: "whitespace-nowrap",
+      cell: (p) => (
+        <div className="flex flex-col">
+          <span className="text-gray-900">{p.client.name}</span>
+          <span className="text-xs text-gray-500">{p.warehouse.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "quantity",
+      header: "Quantity",
+      align: "right",
+      className: "whitespace-nowrap",
+      cell: (p) => formatQtyUnit(p.quantity, p.receipt.unit),
+    },
+    {
+      key: "valuation",
+      header: "Valuation",
+      align: "right",
+      className: "whitespace-nowrap",
+      cell: (p) => (
+        <span className="font-medium text-gray-900">
+          {formatNaira(p.valuationAtPledge)}
+        </span>
+      ),
+    },
+    {
+      key: "requested",
+      header: "Requested",
+      hideOnMobile: true,
+      className: "whitespace-nowrap",
+      cell: (p) => (
+        <span className="text-gray-500">{formatDate(p.createdAt)}</span>
+      ),
+    },
+    {
+      key: "expires",
+      header: "Expires",
+      hideOnMobile: true,
+      className: "whitespace-nowrap",
+      cell: (p) => (
+        <span className="text-gray-500">{formatDate(p.expiresAt)}</span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (p) => <StatusBadge status={p.status} />,
+    },
+    {
+      key: "actions",
+      header: (
+        // `relative` keeps the absolutely-positioned sr-only label inside
+        // the table's scroll box so it can't widen the page.
+        <span className="relative">
+          <span className="sr-only">Actions</span>
+        </span>
+      ),
+      align: "right",
+      // `relative` contains the sr-only header so it can't widen the page.
+      className: "relative",
+      cell: (p) => (
+        <Button
+          variant={p.status === "PENDING" ? "default" : "subtle"}
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            onReview(p);
+          }}
         >
-          <td className={cellClass}>
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#F4F3FF] flex-shrink-0">
-                <ReceiptItem size={14} color="#5925DC" variant="Bold" />
-              </span>
-              <span className="font-mono font-semibold text-xs tracking-wide">
-                {pledge.receipt.receiptNumber}
-              </span>
-            </span>
-          </td>
-          <td className={`${cellClass} font-medium`}>{pledge.client.name}</td>
-          <td className={cellMuted}>{pledge.warehouse.name}</td>
-          <td className={cellClass}>
-            {pledge.receipt.commodity}
-            {pledge.receipt.grade ? (
-              <span className="text-[#667085]"> · {pledge.receipt.grade}</span>
-            ) : null}
-          </td>
-          <td className={`${cellClass} tabular-nums font-medium`}>
-            {pledge.quantity} {formatUnit(pledge.receipt.unit)}
-          </td>
-          <td className={`${cellClass} tabular-nums font-semibold`}>
-            {formatNaira(pledge.valuationAtPledge)}
-          </td>
-          <td className={cellMuted}>{formatDate(pledge.createdAt)}</td>
-          <td className={cellMuted}>{formatDate(pledge.expiresAt)}</td>
-          <td className="py-3.5 px-4">
-            <StatusPill
-              style={STATUS_PILLS[pledge.status] ?? STATUS_PILLS.PENDING}
-            />
-          </td>
-          <td className="py-3.5 px-4">
-            <div className="flex items-center justify-end">
-              {pledge.status === "PENDING" ? (
-                <ActionButton
-                  variant="primary"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onReview(pledge);
-                  }}
-                >
-                  Review
-                </ActionButton>
-              ) : (
-                <ActionButton
-                  variant="ghost"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onReview(pledge);
-                  }}
-                >
-                  View
-                </ActionButton>
-              )}
-            </div>
-          </td>
-        </tr>
-      ))}
-    </TableShell>
+          {p.status === "PENDING" ? "Review" : "View"}
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      rows={pledges}
+      getRowId={(p) => p.id}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      onRowClick={onReview}
+      empty={empty}
+      pagination={pagination}
+      minWidth={720}
+    />
   );
 };

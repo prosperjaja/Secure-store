@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Dropzone, FileWithPath } from "@mantine/dropzone";
 import clsx from "clsx";
 import {
@@ -13,9 +13,12 @@ import {
 import { AuthedImage } from "../../shared/authed-image";
 import { STORAGE_KIND_LIMITS, StorageKind } from "../../../api/types/storage";
 import {
+  isUploadCancelled,
   useUploadFile,
   validateForKind,
 } from "../../../hooks/storage/use-upload-file";
+import { semantic } from "../../ui/tokens";
+import { UploadProgress } from "../../shared/upload-progress";
 
 interface Props {
   /** Real `/files/<key>` URL the BE returned, or "" when empty. */
@@ -70,6 +73,8 @@ export const ClientFileField = ({
   const upload = useUploadFile();
   const busy = upload.isPending;
   const filled = Boolean(value);
+  // The label names the dropzone's file input, so clicking it picks a file.
+  const inputId = useId();
 
   const handleDrop = async (files: FileWithPath[]) => {
     const file = files[0];
@@ -89,6 +94,8 @@ export const ClientFileField = ({
         contentType: res.contentType,
       });
     } catch (e) {
+      // Cancelled on purpose: nothing went wrong.
+      if (isUploadCancelled(e)) return;
       setError(
         e instanceof Error
           ? e.message
@@ -116,7 +123,9 @@ export const ClientFileField = ({
   return (
     <div className="flex flex-col gap-2">
       {label && (
-        <label className="text-sm font-medium text-[#344054]">{label}</label>
+        <label htmlFor={inputId} className="text-sm font-medium text-gray-700">
+          {label}
+        </label>
       )}
 
       {filled ? (
@@ -124,26 +133,26 @@ export const ClientFileField = ({
           className={clsx(
             "flex items-center gap-3 rounded-xl border bg-white p-3 transition-colors",
             error
-              ? "border-[#FECDCA] bg-[#FEF3F2]/40"
-              : "border-[#ABEFC6] bg-[#ECFDF3]/40"
+              ? "border-danger-200 bg-danger-50/40"
+              : "border-gray-200"
           )}
         >
           {isImagePreview ? (
             <AuthedImage
               src={value}
               alt={meta?.name ?? "Uploaded file"}
-              className="w-14 h-14 rounded-xl object-cover ring-2 ring-white shadow-[0_2px_8px_-2px_rgba(16,24,40,0.18)] flex-shrink-0"
+              className="w-14 h-14 rounded-lg object-cover flex-shrink-0"
             />
           ) : (
-            <span className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-white text-[#5925DC] ring-1 ring-inset ring-[#E0DDFF] shadow-[0_2px_8px_-2px_rgba(16,24,40,0.18)] flex-shrink-0">
+            <span className="inline-flex items-center justify-center w-14 h-14 rounded-lg bg-brand-50 text-brand-700 flex-shrink-0">
               <DocumentText size={24} color="currentColor" variant="Bold" />
             </span>
           )}
           <div className="flex-1 min-w-0 flex flex-col leading-tight">
-            <span className="text-sm font-semibold text-[#101828] truncate">
+            <span className="text-sm font-medium text-gray-900 truncate">
               {meta?.name ?? "Uploaded file"}
             </span>
-            <span className="text-[11px] text-[#667085]">
+            <span className="text-xs text-gray-500">
               {meta?.size ? formatBytes(meta.size) : "Stored to your account"}
             </span>
           </div>
@@ -157,11 +166,12 @@ export const ClientFileField = ({
               loading={busy}
               disabled={busy}
               activateOnClick
+              inputProps={{ id: inputId }}
               className="!p-0 !border-0 !bg-transparent"
             >
               <button
                 type="button"
-                className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#EAE7FF] cursor-pointer transition-colors disabled:opacity-60"
+                className="inline-flex items-center px-2 py-1 rounded-md text-sm font-medium text-brand-700 hover:bg-brand-50 cursor-pointer transition-colors disabled:opacity-60"
                 disabled={busy}
               >
                 {busy ? "Uploading…" : "Replace"}
@@ -172,7 +182,7 @@ export const ClientFileField = ({
               onClick={handleClear}
               disabled={busy}
               aria-label="Remove file"
-              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-danger-700 hover:bg-danger-50 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <CloseCircle size={14} color="currentColor" variant="Bold" />
             </button>
@@ -187,30 +197,35 @@ export const ClientFileField = ({
           multiple={false}
           loading={busy}
           disabled={busy}
+          inputProps={{ id: inputId }}
           className={clsx(
-            "border-2 border-dashed rounded-xl p-6 cursor-pointer transition-colors",
+            "cursor-pointer rounded-xl border border-dashed p-6 transition-colors",
             error
-              ? "border-[#FECDCA] bg-[#FEF3F2]/40 hover:bg-[#FEF3F2]"
-              : "border-[#E5E7EB] bg-[#FBFAFF] hover:border-[#C7C0FF] hover:bg-[#F4F3FF]/60"
+              ? "border-danger-200 bg-danger-50/40 hover:bg-danger-50"
+              : "border-gray-300 bg-gray-50 hover:border-brand-300 hover:bg-brand-25"
           )}
         >
           <div className="flex flex-col items-center justify-center gap-2 text-center">
-            <span className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#F5F3FF] text-[#5925DC]">
-              <DocumentUpload size={22} color="currentColor" variant="Bold" />
+            <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-white text-brand-700 border border-gray-200">
+              <DocumentUpload size={18} color="currentColor" />
             </span>
-            <p className="text-sm text-[#475467]">
+            <p className="text-sm text-gray-600">
               {busy
                 ? "Uploading…"
                 : emptyHint ?? "Click to upload or drag and drop"}
             </p>
-            <p className="text-[11px] text-[#667085]">{limits.hint}</p>
+            <p className="text-xs text-gray-500">{limits.hint}</p>
           </div>
         </Dropzone>
       )}
 
+      {busy && (
+        <UploadProgress percent={upload.progress} onCancel={upload.cancel} />
+      )}
+
       {error && (
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#B42318]">
-          <Warning2 size={11} color="#B42318" variant="Bold" />
+        <span className="inline-flex items-center gap-1.5 text-xs text-danger-700">
+          <Warning2 size={11} color={semantic.danger[700]} variant="Bold" />
           {error}
         </span>
       )}

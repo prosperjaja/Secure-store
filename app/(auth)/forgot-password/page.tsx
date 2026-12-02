@@ -4,10 +4,7 @@ import { ForgotPassword } from "@/src/components/auth/forgot-password/forgot-pas
 const ForgotPasswordPage = () => {
   return (
     <AuthWrapper
-      description={`Locked out?
-We'll send a secure link
-to get you back in
-without skipping a beat.`}
+      description="Locked out? We'll get you back in."
       form={<ForgotPassword />}
     />
   );

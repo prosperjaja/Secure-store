@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { adminGlobalRoutes } from "../../api";
 import {
+  AddTenantAdminPayload,
+  AddTenantAdminResponse,
   CreateTenantPayload,
   CreateTenantResponse,
   TenantAdminItem,
@@ -14,7 +16,7 @@ import {
 } from "../../api/types/admin-global";
 import { Paginated } from "../../api/types/common";
 import { useAuth } from "../../contexts/auth-context";
-import { isFieldConflict } from "../../lib/api-conflict";
+import { extractApiConflict } from "../../lib/api-conflict";
 import { notifyError, notifySuccess } from "../../lib/notifications";
 
 export const TENANTS_KEY = ["admin", "tenants"] as const;
@@ -79,6 +81,12 @@ export const useTenantWarehouses = (id?: string | null) => {
   });
 };
 
+/** Conflicts the create form shows on its own inputs. */
+export const TENANT_INLINE_CONFLICT_FIELDS: ReadonlySet<string> = new Set([
+  "name",
+  "slug",
+]);
+
 export const useCreateTenant = () => {
   const queryClient = useQueryClient();
 
@@ -88,19 +96,51 @@ export const useCreateTenant = () => {
       return data.responseData;
     },
     onSuccess: (res) => {
-      notifySuccess(
-        `${res.tenant.name} is live. Share the one-time credentials with their admin.`,
-        "Institution created",
-      );
+      notifySuccess(`${res.tenant.name} is live.`, "Institution created");
       queryClient.invalidateQueries({ queryKey: TENANTS_KEY });
       queryClient.invalidateQueries({ queryKey: ["admin", "overview"] });
     },
     onError: (error) => {
       // A name/slug clash is rendered inline on the offending input, so a
-      // toast on top of it would just be noise.
-      if (isFieldConflict(error)) return;
+      // toast on top of it would just be noise. A clash on any other field
+      // (e.g. the first admin's email) has no inline slot, so it's a toast.
+      const field = extractApiConflict(error)?.field;
+      if (field && TENANT_INLINE_CONFLICT_FIELDS.has(field)) return;
       notifyError(error, "Could not create institution");
     },
+  });
+};
+
+/**
+ * Recovery: add another tenant admin to an organisation (its only admin
+ * left, or its first admin's email was wrong). The link to set their
+ * password goes to `email`; the caller shows where it went.
+ */
+export const useAddTenantAdmin = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    AddTenantAdminResponse,
+    unknown,
+    AddTenantAdminPayload & { tenantId: string }
+  >({
+    mutationFn: async ({ tenantId, ...payload }) => {
+      const { data } = await adminGlobalRoutes.addTenantAdmin(
+        tenantId,
+        payload,
+      );
+      return data.responseData;
+    },
+    onSuccess: (res) => {
+      notifySuccess(
+        `${res.user.firstName} ${res.user.lastName} is an admin now.`,
+        "Admin added",
+      );
+      // The roster (and the list's rollups) live under TENANTS_KEY.
+      queryClient.invalidateQueries({ queryKey: TENANTS_KEY });
+      queryClient.invalidateQueries({ queryKey: ["admin", "activity"] });
+    },
+    onError: (error) => notifyError(error, "Couldn't add the admin"),
   });
 };
 

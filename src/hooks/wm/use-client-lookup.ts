@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 
 import { wmRoutes } from "../../api";
+import { useAuth } from "../../contexts/auth-context";
 import { WmClientLookupResponse } from "../../api/types/wm";
 import { notifyError } from "../../lib/notifications";
 
@@ -18,6 +19,9 @@ import { notifyError } from "../../lib/notifications";
  * spam attempts don't slip through silently.
  */
 export const useClientLookup = () => {
+  // A desk session is tied to one warehouse, which the backend uses by
+  // default (batch 2D, AUTH-03).
+  const deskSession = Boolean(useAuth().user?.warehouseId);
   return useMutation({
     mutationFn: async ({
       identifier,
@@ -26,7 +30,10 @@ export const useClientLookup = () => {
       identifier: string;
       warehouseId?: string;
     }): Promise<WmClientLookupResponse> => {
-      const { data } = await wmRoutes.lookupClient(identifier, warehouseId);
+      const { data } = await wmRoutes.lookupClient(
+        identifier,
+        deskSession ? undefined : warehouseId
+      );
       return data.responseData;
     },
     onError: (error) => notifyError(error, "Lookup failed"),

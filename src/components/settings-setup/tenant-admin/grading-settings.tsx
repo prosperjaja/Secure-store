@@ -2,21 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Select, Skeleton, Tooltip } from "@mantine/core";
-import {
-  Add,
-  Building,
-  Calculator,
-  Edit2,
-  InfoCircle,
-  Refresh,
-  Trash,
-  Warning2,
-} from "iconsax-reactjs";
+import { Add, Building, Calculator, Edit2, Trash } from "iconsax-reactjs";
 
 import { AddParameterModal } from "./add-parameter-modal";
 import { AddCommodityModal } from "./add-commodity-modal";
 import { ApplyToWarehousesModal } from "./apply-to-warehouses-modal";
 import { GradePreviewModal } from "./grade-preview-modal";
+import { ModalFooter, ModalHeader, PanelHeader } from "./panel-parts";
+import { Button } from "../../ui/mantine/button";
+import { Card } from "../../ui/page";
+import { Column, DataTable } from "../../ui/data-table";
+import { StatusBadge } from "../../ui/status-badge";
+import { gray, semantic } from "../../ui/tokens";
+import { EmptyState } from "../../shared/empty-state";
 import {
   GRADING_LOGIC_LABELS,
   GradingCommodity,
@@ -31,22 +29,23 @@ const gradeKey = (index: number) => `Grade ${index + 1}`;
 
 export const GradingSettings = () => {
   const [selectedCommodityId, setSelectedCommodityId] = useState<string | null>(
-    null
+    null,
   );
   const [isAddParameterOpen, setIsAddParameterOpen] = useState(false);
   const [isAddCommodityOpen, setIsAddCommodityOpen] = useState(false);
   const [isApplyOpen, setIsApplyOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isEditCommodityOpen, setIsEditCommodityOpen] = useState(false);
   const [editingParameter, setEditingParameter] =
     useState<GradingParameter | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GradingParameter | null>(
-    null
+    null,
   );
 
   const commodities = useGradingCommodities();
   const items = useMemo<GradingCommodity[]>(
     () => commodities.data ?? [],
-    [commodities.data]
+    [commodities.data],
   );
 
   // Auto-select the first commodity once the list loads, but don't override
@@ -67,25 +66,97 @@ export const GradingSettings = () => {
 
   const selectedCommodity: GradingCommodity | null = useMemo(
     () => items.find((c) => c.id === selectedCommodityId) ?? null,
-    [items, selectedCommodityId]
+    [items, selectedCommodityId],
   );
 
   const parameters = useGradingParameters(selectedCommodityId);
   const deleteParameter = useDeleteGradingParameter(selectedCommodityId);
+  const parameterCount = parameters.data?.length ?? 0;
 
   const gradeKeys = useMemo(
     () =>
-      Array.from(
-        { length: selectedCommodity?.numberOfGrades ?? 0 },
-        (_, i) => gradeKey(i)
+      Array.from({ length: selectedCommodity?.numberOfGrades ?? 0 }, (_, i) =>
+        gradeKey(i),
       ),
-    [selectedCommodity]
+    [selectedCommodity],
   );
 
   const commodityOptions = items.map((c) => ({
     value: c.id,
     label: c.name,
   }));
+
+  const columns = useMemo<Column<GradingParameter>[]>(
+    () => [
+      {
+        key: "name",
+        header: "Parameter",
+        cell: (p) => (
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span className="font-medium text-gray-900">{p.name}</span>
+            {p.isDefective && (
+              <Tooltip label="Counts toward total defect %" withArrow>
+                <span>
+                  <StatusBadge tone="danger" label="Defective" />
+                </span>
+              </Tooltip>
+            )}
+          </div>
+        ),
+      },
+      ...gradeKeys.map<Column<GradingParameter>>((g) => ({
+        key: g,
+        header: g,
+        align: "right",
+        cell: (p) => {
+          const v = p.thresholds?.[g];
+          return typeof v === "number" ? v : "—";
+        },
+      })),
+      {
+        key: "unit",
+        header: "Unit",
+        cell: (p) => <span className="text-gray-500">{p.unit}</span>,
+      },
+      {
+        key: "actions",
+        header: (
+        // `relative` keeps the absolutely-positioned sr-only label inside
+        // the table's scroll box so it can't widen the page.
+        <span className="relative">
+          <span className="sr-only">Actions</span>
+        </span>
+      ),
+        align: "right",
+        className: "w-24",
+        cell: (p) => (
+          <div className="inline-flex items-center gap-1">
+            <Tooltip label="Edit parameter" withArrow>
+              <button
+                type="button"
+                onClick={() => setEditingParameter(p)}
+                aria-label={`Edit ${p.name}`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
+              >
+                <Edit2 size={16} color={gray[600]} />
+              </button>
+            </Tooltip>
+            <Tooltip label="Remove parameter" withArrow>
+              <button
+                type="button"
+                onClick={() => setPendingDelete(p)}
+                aria-label={`Remove ${p.name}`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-danger-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40"
+              >
+                <Trash size={16} color={semantic.danger[700]} />
+              </button>
+            </Tooltip>
+          </div>
+        ),
+      },
+    ],
+    [gradeKeys],
+  );
 
   const handleConfirmDelete = () => {
     if (!pendingDelete) return;
@@ -96,123 +167,150 @@ export const GradingSettings = () => {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h2 className="text-xl font-semibold text-[#101828]">
-            Grading Parameters & Range Setup
-          </h2>
-          <p className="text-sm text-[#667085]">
-            Configure grading specifications and acceptable quality ranges for
-            each commodity
-          </p>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={() => setIsAddCommodityOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
-          >
-            <Add size={16} color="#344054" />
-            Add new commodity
-          </button>
-          <button
-            onClick={() => setIsApplyOpen(true)}
-            disabled={
-              !selectedCommodity ||
-              (parameters.data?.length ?? 0) === 0 ||
-              commodities.isLoading
-            }
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] rounded-lg hover:bg-[#4338CA] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-[0_4px_12px_-4px_rgba(79,70,229,0.45)]"
-          >
-            <Building size={16} color="#fff" variant="Bold" />
-            Save & Apply to Warehouses
-          </button>
-        </div>
-      </div>
-
-      {/* Commodities list state */}
-      {commodities.isLoading ? (
-        <CommoditySelectSkeleton />
-      ) : commodities.isError ? (
-        <ErrorPanel
-          title="Couldn't load commodities"
-          onRetry={() => commodities.refetch()}
-          isRetrying={commodities.isFetching}
-        />
-      ) : items.length === 0 ? (
-        <EmptyCommodities onAdd={() => setIsAddCommodityOpen(true)} />
-      ) : (
-        <>
-          {/* Commodity selector + summary */}
-          <div className="flex items-center gap-4 flex-wrap">
-            <span className="text-sm font-medium text-[#344054]">
-              Select commodity
-            </span>
-            <Select
-              value={selectedCommodityId}
-              onChange={(v) => setSelectedCommodityId(v)}
-              data={commodityOptions}
-              allowDeselect={false}
-              searchable
-              classNames={{
-                input: "!h-10 !rounded-lg border-[#D0D5DD] !w-56",
-              }}
-            />
-            {selectedCommodity && (
-              <CommoditySummary commodity={selectedCommodity} />
-            )}
-            <button
-              type="button"
-              onClick={() => setIsPreviewOpen(true)}
+      <PanelHeader
+        title="Grading parameters"
+        description="Set the grading parameters and acceptable ranges for each grade of every commodity."
+        actions={
+          <>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setIsAddCommodityOpen(true)}
+              leftSection={<Add size={16} color={gray[700]} />}
+            >
+              Add commodity
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsApplyOpen(true)}
               disabled={
                 !selectedCommodity ||
-                (parameters.data?.length ?? 0) === 0
+                parameterCount === 0 ||
+                commodities.isLoading
               }
-              className="ml-auto inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-lg text-[#5925DC] bg-[#F4F3FF] hover:bg-[#EAE7FF] ring-1 ring-inset ring-[#E0DDFF] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              leftSection={<Building size={16} color="currentColor" />}
             >
-              <Calculator size={15} color="#5925DC" variant="Bold" />
-              Preview grade
-            </button>
+              Apply to warehouses
+            </Button>
+          </>
+        }
+      />
+
+      {commodities.isLoading ? (
+        <div className="flex flex-col gap-3">
+          <Skeleton height={36} width={260} radius="md" />
+          <Skeleton height={220} radius="lg" />
+        </div>
+      ) : commodities.isError ? (
+        <Card>
+          <EmptyState
+            tone="error"
+            title="Couldn't load commodities"
+            description="Something went wrong talking to the server."
+            action={
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => commodities.refetch()}
+                loading={commodities.isFetching}
+              >
+                Try again
+              </Button>
+            }
+          />
+        </Card>
+      ) : items.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="No commodities yet"
+            description="Add your first commodity to start defining grading parameters and grade ranges."
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsAddCommodityOpen(true)}
+                leftSection={<Add size={16} color="currentColor" />}
+              >
+                Add commodity
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+              <Select
+                aria-label="Commodity"
+                value={selectedCommodityId}
+                onChange={(v) => setSelectedCommodityId(v)}
+                data={commodityOptions}
+                allowDeselect={false}
+                searchable
+                className="w-full sm:w-60"
+              />
+              {selectedCommodity && (
+                <CommoditySummary commodity={selectedCommodity} />
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => setIsEditCommodityOpen(true)}
+                disabled={!selectedCommodity}
+                leftSection={<Edit2 size={16} color="currentColor" />}
+              >
+                Edit commodity
+              </Button>
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => setIsPreviewOpen(true)}
+                disabled={!selectedCommodity || parameterCount === 0}
+                leftSection={<Calculator size={16} color="currentColor" />}
+              >
+                Preview grade
+              </Button>
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => setIsAddParameterOpen(true)}
+                disabled={!selectedCommodity}
+                leftSection={<Add size={16} color="currentColor" />}
+              >
+                Add parameter
+              </Button>
+            </div>
           </div>
 
-          {/* Parameters table */}
-          <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
-            {parameters.isLoading ? (
-              <ParametersTableSkeleton gradeCount={gradeKeys.length || 3} />
-            ) : parameters.isError ? (
-              <div className="p-6">
-                <ErrorPanel
-                  title="Couldn't load parameters"
-                  onRetry={() => parameters.refetch()}
-                  isRetrying={parameters.isFetching}
-                />
-              </div>
-            ) : (parameters.data?.length ?? 0) === 0 ? (
-              <EmptyParameters
-                commodityName={selectedCommodity?.name ?? "this commodity"}
-                onAdd={() => setIsAddParameterOpen(true)}
-              />
-            ) : (
-              <ParametersTable
-                parameters={parameters.data ?? []}
-                gradeKeys={gradeKeys}
-                onEdit={(p) => setEditingParameter(p)}
-                onDelete={(p) => setPendingDelete(p)}
-              />
-            )}
-          </div>
-
-          {/* Add parameter button */}
-          {(parameters.data?.length ?? 0) > 0 && (
-            <button
-              onClick={() => setIsAddParameterOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer w-fit transition-colors"
-            >
-              <Add size={16} color="#344054" />
-              Add new parameter
-            </button>
-          )}
-        </>
+          <DataTable
+            columns={columns}
+            rows={parameters.data}
+            getRowId={(p) => p.id}
+            loading={parameters.isLoading}
+            error={parameters.isError}
+            onRetry={() => parameters.refetch()}
+            minWidth={Math.max(560, 320 + gradeKeys.length * 96)}
+            skeletonRows={5}
+            empty={{
+              title: `No parameters for ${selectedCommodity?.name ?? "this commodity"}`,
+              description:
+                "Add a grading parameter, such as moisture or foreign matter, and set its threshold for each grade.",
+              action: (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsAddParameterOpen(true)}
+                  leftSection={<Add size={16} color="currentColor" />}
+                >
+                  Add parameter
+                </Button>
+              ),
+            }}
+          />
+        </section>
       )}
 
       {/* Modals */}
@@ -220,6 +318,12 @@ export const GradingSettings = () => {
         opened={isAddCommodityOpen}
         onClose={() => setIsAddCommodityOpen(false)}
         onCreated={(created) => setSelectedCommodityId(created.id)}
+      />
+
+      <AddCommodityModal
+        opened={isEditCommodityOpen}
+        onClose={() => setIsEditCommodityOpen(false)}
+        commodity={selectedCommodity}
       />
 
       <AddParameterModal
@@ -263,225 +367,41 @@ export const GradingSettings = () => {
 
 /* ───────────────────────── Sub-components ───────────────────────── */
 
+const SummaryItem = ({ children }: { children: React.ReactNode }) => (
+  <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">
+    {children}
+  </span>
+);
+
 const CommoditySummary = ({ commodity }: { commodity: GradingCommodity }) => (
-  <div className="flex items-center gap-2 flex-wrap text-xs text-[#475467]">
-    <span className="inline-flex items-center px-2 py-1 rounded-md bg-[#F4F3FF] text-[#5925DC] font-semibold ring-1 ring-inset ring-[#E9D7FE]">
+  <div className="flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex items-center rounded-md bg-brand-50 px-2 py-0.5 font-mono text-xs font-medium text-brand-700">
       {commodity.code}
     </span>
-    <span className="inline-flex items-center px-2 py-1 rounded-md bg-[#EFF8FF] text-[#175CD3] font-semibold ring-1 ring-inset ring-[#B2DDFF]">
-      {UNIT_OF_MEASURE_LABELS[commodity.unitOfMeasure] ?? commodity.unitOfMeasure}
-    </span>
-    <span className="inline-flex items-center px-2 py-1 rounded-md bg-[#ECFDF3] text-[#067647] font-semibold ring-1 ring-inset ring-[#ABEFC6]">
+    <SummaryItem>
+      {UNIT_OF_MEASURE_LABELS[commodity.unitOfMeasure] ??
+        commodity.unitOfMeasure}
+    </SummaryItem>
+    <SummaryItem>
       {GRADING_LOGIC_LABELS[commodity.gradingLogic] ?? commodity.gradingLogic}
-    </span>
-    <span className="inline-flex items-center px-2 py-1 rounded-md bg-[#FFFAEB] text-[#B54708] font-semibold ring-1 ring-inset ring-[#FEDF89]">
-      {commodity.numberOfGrades} grades
-    </span>
-  </div>
-);
-
-const ParametersTable = ({
-  parameters,
-  gradeKeys,
-  onEdit,
-  onDelete,
-}: {
-  parameters: GradingParameter[];
-  gradeKeys: string[];
-  onEdit: (p: GradingParameter) => void;
-  onDelete: (p: GradingParameter) => void;
-}) => (
-  <div className="w-full min-w-0 overflow-x-auto">
-    <table className="w-full min-w-[900px]">
-      <thead>
-        <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB]">
-          <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-            Parameter
-          </th>
-          {gradeKeys.map((g) => (
-            <th
-              key={g}
-              className="py-3 px-4 text-left text-xs font-medium text-[#667085]"
-            >
-              {g}
-            </th>
-          ))}
-          <th className="py-3 px-4 text-left text-xs font-medium text-[#667085]">
-            Unit
-          </th>
-          <th className="py-3 px-4 text-right text-xs font-medium text-[#667085] w-20" />
-        </tr>
-      </thead>
-      <tbody>
-        {parameters.map((param) => (
-          <tr
-            key={param.id}
-            className="border-b last:border-b-0 border-[#E5E7EB] hover:bg-[#FBFAFF]/50 transition-colors"
-          >
-            <td className="py-3 px-4 text-sm text-[#101828]">
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{param.name}</span>
-                {param.isDefective && (
-                  <Tooltip
-                    label="Counts toward total defect %"
-                    withArrow
-                    color="dark"
-                  >
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#FEF3F2] text-[#B42318] ring-1 ring-inset ring-[#FECDCA]">
-                      <Warning2 size={10} color="#B42318" variant="Bold" />
-                      Defective
-                    </span>
-                  </Tooltip>
-                )}
-              </div>
-            </td>
-            {gradeKeys.map((g) => {
-              const v = param.thresholds?.[g];
-              return (
-                <td key={g} className="py-3 px-4 text-sm text-[#344054]">
-                  {typeof v === "number" ? v : "—"}
-                </td>
-              );
-            })}
-            <td className="py-3 px-4 text-sm text-[#667085]">{param.unit}</td>
-            <td className="py-3 px-3 text-right">
-              <div className="inline-flex items-center gap-1">
-                <Tooltip label="Edit parameter" withArrow color="dark">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(param)}
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#3850d9] hover:bg-[#F4F3FF] cursor-pointer transition-colors"
-                    aria-label={`Edit ${param.name}`}
-                  >
-                    <Edit2 size={15} color="currentColor" />
-                  </button>
-                </Tooltip>
-                <Tooltip label="Remove parameter" withArrow color="dark">
-                  <button
-                    type="button"
-                    onClick={() => onDelete(param)}
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer transition-colors"
-                    aria-label={`Remove ${param.name}`}
-                  >
-                    <Trash size={16} color="currentColor" />
-                  </button>
-                </Tooltip>
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
-);
-
-const CommoditySelectSkeleton = () => (
-  <div className="flex items-center gap-4">
-    <Skeleton height={20} width={120} />
-    <Skeleton height={40} width={220} radius="md" />
-  </div>
-);
-
-const ParametersTableSkeleton = ({ gradeCount }: { gradeCount: number }) => (
-  <div className="p-4 flex flex-col gap-3">
-    {Array.from({ length: 5 }).map((_, rowIdx) => (
-      <div key={rowIdx} className="flex items-center gap-3">
-        <Skeleton height={20} width={140} />
-        {Array.from({ length: gradeCount }).map((_, i) => (
-          <Skeleton key={i} height={20} width={50} />
-        ))}
-        <Skeleton height={20} width={40} />
-      </div>
-    ))}
-  </div>
-);
-
-const ErrorPanel = ({
-  title,
-  onRetry,
-  isRetrying,
-}: {
-  title: string;
-  onRetry: () => void;
-  isRetrying: boolean;
-}) => (
-  <div className="flex items-center gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3">
-    <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
-      <Warning2 size={16} color="currentColor" variant="Bold" />
-    </span>
-    <div className="flex-1 flex flex-col">
-      <span className="text-sm font-semibold text-[#B42318]">{title}</span>
-      <span className="text-xs text-[#B42318]/80">
-        Please retry — if the problem persists, contact support.
-      </span>
-    </div>
-    <button
-      type="button"
-      onClick={onRetry}
-      disabled={isRetrying}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-    >
-      <Refresh
-        size={12}
-        color="currentColor"
-        className={isRetrying ? "animate-spin" : undefined}
-      />
-      {isRetrying ? "Retrying…" : "Retry"}
-    </button>
-  </div>
-);
-
-const EmptyCommodities = ({ onAdd }: { onAdd: () => void }) => (
-  <div className="rounded-2xl border border-dashed border-[#D0D5DD] bg-white p-10 flex flex-col items-center text-center gap-3">
-    <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#F4F3FF] text-[#5925DC]">
-      <InfoCircle size={22} color="currentColor" variant="Bold" />
-    </span>
-    <div>
-      <h3 className="text-base font-semibold text-[#101828]">
-        No commodities yet
-      </h3>
-      <p className="text-sm text-[#667085] max-w-sm">
-        Add your first commodity to begin defining grading parameters and grade
-        ranges.
-      </p>
-    </div>
-    <button
-      onClick={onAdd}
-      className="mt-1 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] rounded-lg hover:bg-[#4338CA] cursor-pointer transition-colors"
-    >
-      <Add size={16} color="#fff" />
-      Add commodity
-    </button>
-  </div>
-);
-
-const EmptyParameters = ({
-  commodityName,
-  onAdd,
-}: {
-  commodityName: string;
-  onAdd: () => void;
-}) => (
-  <div className="p-10 flex flex-col items-center text-center gap-3">
-    <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#EFF8FF] text-[#175CD3]">
-      <InfoCircle size={22} color="currentColor" variant="Bold" />
-    </span>
-    <div>
-      <h3 className="text-base font-semibold text-[#101828]">
-        No parameters for {commodityName}
-      </h3>
-      <p className="text-sm text-[#667085] max-w-sm">
-        Add a grading parameter (e.g. Moisture, Foreign Matter) and set its
-        threshold for each grade.
-      </p>
-    </div>
-    <button
-      onClick={onAdd}
-      className="mt-1 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] rounded-lg hover:bg-[#4338CA] cursor-pointer transition-colors"
-    >
-      <Add size={16} color="#fff" />
-      Add parameter
-    </button>
+    </SummaryItem>
+    <SummaryItem>
+      <span className="tabular-nums">{commodity.numberOfGrades}</span>
+      &nbsp;grades
+    </SummaryItem>
+    {/* What storage fees weigh with. */}
+    {commodity.standardBagWeightKg ? (
+      <SummaryItem>
+        <span className="tabular-nums">{commodity.standardBagWeightKg}</span>
+        &nbsp;kg bags
+      </SummaryItem>
+    ) : null}
+    {commodity.standardDensityKgPerLitre ? (
+      <SummaryItem>
+        <span className="tabular-nums">{commodity.standardDensityKgPerLitre}</span>
+        &nbsp;kg/L
+      </SummaryItem>
+    ) : null}
   </div>
 );
 
@@ -507,42 +427,26 @@ const DeleteParameterModal = ({
     closeOnClickOutside={!isDeleting}
     closeOnEscape={!isDeleting}
   >
-    <div className="p-6 flex flex-col gap-4">
-      <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#FEF3F2] text-[#B42318] self-start">
-        <Warning2 size={22} color="currentColor" variant="Bold" />
-      </span>
-      <div className="flex flex-col gap-1">
-        <h3 className="text-base font-semibold text-[#101828]">
-          Remove parameter?
-        </h3>
-        <p className="text-sm text-[#667085]">
+    <ModalHeader
+      title="Remove parameter?"
+      description={
+        <>
           {parameter?.name
             ? `“${parameter.name}” will be removed from this commodity’s grading set.`
             : "This parameter will be removed from this commodity’s grading set."}{" "}
           This can’t be undone.
-        </p>
-      </div>
-      <div className="flex items-center gap-3 mt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={isDeleting}
-          className="flex-1 px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          disabled={isDeleting}
-          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#B42318] rounded-lg hover:bg-[#912018] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-        >
-          {isDeleting && (
-            <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-          )}
-          {isDeleting ? "Removing…" : "Remove"}
-        </button>
-      </div>
-    </div>
+        </>
+      }
+      onClose={onCancel}
+      closeDisabled={isDeleting}
+    />
+    <ModalFooter>
+      <Button variant="default" onClick={onCancel} disabled={isDeleting}>
+        Cancel
+      </Button>
+      <Button variant="danger" onClick={onConfirm} loading={isDeleting}>
+        Remove
+      </Button>
+    </ModalFooter>
   </Modal>
 );

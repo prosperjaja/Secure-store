@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { Modal, NumberInput, Select, Textarea } from "@mantine/core";
-import { Wallet } from "iconsax-reactjs";
 
 import { ReceiptEncumbrance } from "@/src/api/types/collateral";
 import { SecurityErrorBody } from "@/src/api/types/security";
@@ -12,18 +11,21 @@ import {
   useFinanciersForWarehouse,
 } from "@/src/hooks/collateral/use-pledges";
 import { useReceiptValuation } from "@/src/hooks/collateral/use-receipt-valuation";
-import { extractSecurityError } from "@/src/lib/security-error";
-import { notifyError } from "@/src/lib/notifications";
+import { routeGatedError } from "@/src/lib/security-error";
+import {
+  quantityInputProps,
+  quantityPrecisionError,
+  toQuantityString,
+} from "@/src/lib/quantity";
 import { formatUnit } from "../request-withdrawal/fee-utils";
 import {
   TransactionAuthGate,
+  clearStaleAuth,
   TransactionAuthValue,
 } from "../shared/transaction-auth-gate";
-import {
-  ActionButton,
-  fieldClasses,
-  textareaClasses,
-} from "../shared/collateral-ui";
+import { fieldClasses, textareaClasses } from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { formatQty } from "../../lib/format";
 
 type PledgeModalProps = {
   opened: boolean;
@@ -32,6 +34,9 @@ type PledgeModalProps = {
   receiptNumber?: string | null;
   warehouseId?: string | null;
   encumbrance?: ReceiptEncumbrance;
+  /** What this receipt can pledge: the lot's available volume, capped at
+   *  the receipt's own quantity. Defaults to the lot's available volume. */
+  maxQuantity?: number;
 };
 
 /**
@@ -46,6 +51,7 @@ export const PledgeModal = ({
   receiptNumber,
   warehouseId,
   encumbrance,
+  maxQuantity,
 }: PledgeModalProps) => {
   const financiers = useFinanciersForWarehouse(opened ? warehouseId : null);
   const createPledge = useCreatePledge();
@@ -88,11 +94,16 @@ export const PledgeModal = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, options.length]);
 
-  const available = Number(encumbrance?.available ?? 0);
+  const available = maxQuantity ?? Number(encumbrance?.available ?? 0);
   const qty = Number(quantity);
   const overLimit = qty > available;
+  const precisionError = quantityPrecisionError(quantity, encumbrance?.unit);
   const detailsReady =
-    Boolean(financierId) && quantity !== "" && qty > 0 && !overLimit;
+    Boolean(financierId) &&
+    quantity !== "" &&
+    qty > 0 &&
+    !overLimit &&
+    !precisionError;
   const gateSatisfied =
     !twoFactorEnabled ||
     (authValue.pin.length === 4 && authValue.otp.length === 6);
@@ -105,7 +116,7 @@ export const PledgeModal = ({
       {
         receiptId,
         financierId,
-        quantity: String(quantity),
+        quantity: toQuantityString(quantity),
         note: note.trim() || undefined,
         ...(twoFactorEnabled
           ? { pin: authValue.pin, otp: authValue.otp }
@@ -113,11 +124,18 @@ export const PledgeModal = ({
       },
       {
         onSuccess: onClose,
-        onError: (err) => {
-          const sec = extractSecurityError(err);
-          if (sec) setAuthError(sec);
-          else notifyError(err, "Could not send pledge");
-        },
+        // Only PIN/OTP codes go to the gate; a pledge the receipt can't
+        // take (or any other failure) is a toast (FE-2). A refusal that
+        // isn't about the code leaves it usable (batch 2B §6).
+        onError: (err) =>
+          routeGatedError(err, {
+            gateVisible: twoFactorEnabled,
+            onSecurityError: (sec) => {
+              setAuthError(sec);
+              setAuthValue((v) => clearStaleAuth(v, sec.code));
+            },
+            title: "Could not send pledge",
+          }),
       },
     );
   };
@@ -129,59 +147,47 @@ export const PledgeModal = ({
       centered
       radius="lg"
       size="md"
-      overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-      transitionProps={{ transition: "pop", duration: 220 }}
       title={
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#F4F3FF] border border-[#E0DDFF]">
-            <Wallet size={17} color="#5925DC" variant="Bold" />
+        <div className="flex flex-col">
+          <span className="text-base font-semibold text-gray-900">
+            Pledge to financier
           </span>
-          <div className="flex flex-col leading-tight">
-            <span className="text-base font-semibold tracking-tight text-[#101828]">
-              Pledge to Financier
+          {receiptNumber && (
+            <span className="text-sm font-normal text-gray-500 tabular-nums">
+              {receiptNumber}
             </span>
-            {receiptNumber && (
-              <span className="text-xs font-mono text-[#667085]">
-                {receiptNumber}
-              </span>
-            )}
-          </div>
+          )}
         </div>
       }
       classNames={{
-        header: "!border-b !border-gray-100 !pb-3",
+        header: "!border-b !border-gray-100",
         body: "!pt-4",
-        content: "!shadow-[0_24px_60px_-20px_rgba(16,24,40,0.25)]",
       }}
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-[#667085] leading-relaxed">
+        <p className="text-sm text-gray-500">
           Pledge this receipt as loan collateral. If the financier accepts, a
           lien is placed on the pledged volume until they release it.
         </p>
 
         {encumbrance && (
-          <div className="rounded-xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] divide-y divide-[#E0DDFF]/40">
-            <div className="px-4 py-2.5 flex items-center justify-between">
-              <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-                Available to pledge
-              </span>
-              <span className="text-sm font-bold text-[#5925DC] tabular-nums">
-                {encumbrance.available} {formatUnit(encumbrance.unit)}
-              </span>
+          <dl className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-gray-50">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <dt className="text-sm text-gray-500">Available to pledge</dt>
+              <dd className="text-sm font-semibold text-gray-900 tabular-nums">
+                {formatQty(available)} {formatUnit(encumbrance.unit)}
+              </dd>
             </div>
             {hasPrice && (
-              <div className="px-4 py-2.5 flex items-center justify-between">
-                <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-                  Market price today
-                </span>
-                <span className="text-sm font-semibold text-[#101828] tabular-nums">
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-sm text-gray-500">Market price today</dt>
+                <dd className="text-sm font-medium text-gray-900 tabular-nums">
                   ₦{pricePerUnit.toLocaleString()} /{" "}
                   {formatUnit(valuationQuery.data?.unit)}
-                </span>
+                </dd>
               </div>
             )}
-          </div>
+          </dl>
         )}
 
         <Select
@@ -210,11 +216,14 @@ export const PledgeModal = ({
           placeholder="0"
           value={quantity}
           onChange={(v) => setQuantity(v === "" ? "" : String(v))}
+          {...quantityInputProps(encumbrance?.unit)}
           error={
-            overLimit ? `Maximum ${encumbrance?.available ?? 0}` : undefined
+            overLimit
+              ? `Maximum ${formatQty(available)}`
+              : (precisionError ?? undefined)
           }
           rightSection={
-            <span className="text-xs font-semibold text-[#667085] pr-2">
+            <span className="pr-2 text-xs font-medium text-gray-500">
               {formatUnit(encumbrance?.unit)}
             </span>
           }
@@ -222,11 +231,9 @@ export const PledgeModal = ({
         />
 
         {hasPrice && qty > 0 && !overLimit && (
-          <div className="rounded-xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] px-4 py-3 flex items-center justify-between">
-            <span className="text-[10px] font-bold text-[#5925DC] uppercase tracking-wider">
-              Estimated market worth
-            </span>
-            <span className="text-base font-bold text-[#5925DC] tabular-nums">
+          <div className="flex items-center justify-between rounded-lg border border-brand-100 bg-brand-25 px-4 py-3">
+            <span className="text-sm text-brand-800">Estimated market worth</span>
+            <span className="text-base font-semibold text-brand-800 tabular-nums">
               ₦{(qty * pricePerUnit).toLocaleString()}
             </span>
           </div>
@@ -246,6 +253,7 @@ export const PledgeModal = ({
             enabled
             mode="client-self"
             purpose="LOAN"
+            resourceId={receiptId}
             value={authValue}
             onChange={(next) => {
               setAuthValue(next);
@@ -255,21 +263,22 @@ export const PledgeModal = ({
           />
         )}
 
-        <div className="flex items-center justify-end gap-3 pt-1">
-          <ActionButton
-            variant="subtle"
+        <div className="flex items-center justify-end gap-2 border-t border-gray-100 pt-4">
+          <Button
+            variant="default"
             onClick={onClose}
             disabled={createPledge.isPending}
           >
             Cancel
-          </ActionButton>
-          <ActionButton
+          </Button>
+          <Button
             variant="primary"
             onClick={submit}
-            disabled={!canSubmit || createPledge.isPending}
+            disabled={!canSubmit}
+            loading={createPledge.isPending}
           >
-            {createPledge.isPending ? "Sending…" : "Send Pledge"}
-          </ActionButton>
+            Send pledge
+          </Button>
         </div>
       </div>
     </Modal>

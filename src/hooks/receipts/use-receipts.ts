@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { receiptRoutes } from "../../api";
 import { useAuth } from "../../contexts/auth-context";
 import {
@@ -43,5 +43,7 @@ export const useReceipts = (params?: ReceiptListParams) => {
       return { items, pagination };
     },
     enabled: isAuthenticated,
+    // A new page or search keeps the last results up while it loads.
+    placeholderData: keepPreviousData,
   });
 };

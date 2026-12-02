@@ -1,3 +1,5 @@
+import type { PaymentDestination } from "./payment-settings";
+
 export interface EligibleReceipt {
   id: string;
   receiptNumber: string;
@@ -42,6 +44,12 @@ export interface WithdrawalPrefill {
 export interface CalculateWithdrawalPayload {
   receiptId: string;
   quantity: number;
+  /**
+   * `YYYY-MM-DD`, today or later. The fee covers storage through this day,
+   * so send it for a quote that matches what the withdrawal will charge;
+   * without it the quote covers storage to now (`breakdown.period`).
+   */
+  plannedDate?: string;
 }
 
 /**
@@ -126,63 +134,124 @@ export interface WithdrawalFeeSnapshot {
 }
 
 /**
- * GET /withdrawals/:id/fee-quote — live preview before dispatch.
+ * GET /withdrawals/:id/fee-quote — what dispatching right now would charge.
  *
- * `currentlyOnRow` is the provisional fee stored at request time;
- * `projectedAtNow` is what would be billed if dispatch fired right now.
- * `delta` is the difference (accrued storage between request and now).
+ * The fee is locked when payment is confirmed and covers storage through
+ * the planned day (`feeLockedThrough`). Dispatching later adds a late fee:
+ * the extra storage on the quoted terms plus the policy's late penalty.
+ * `delta` is that late fee; `projectedAtNow.totalFee` is the fee plus it.
  */
 export interface WithdrawalFeeQuoteResponse {
-  currentlyOnRow: WithdrawalFeeSnapshot;
-  projectedAtNow: WithdrawalFeeSnapshot;
+  currentlyOnRow: WithdrawalFeeSnapshot & { paidAmount?: number | null };
+  projectedAtNow: WithdrawalFeeSnapshot & { lateFee?: number | null };
+  /** The late fee if dispatched now (0 while within the paid period). */
   delta: number;
-  policy: WithdrawalFeePolicy;
+  feeLockedThrough?: string | null;
+  /** The terms the client was quoted. */
+  policy: WithdrawalFeePolicy | null;
 }
 
-/** Final fees persisted on the row at dispatch time. */
+/** Fees on the row at dispatch. `totalFee` is what was paid; a late fee,
+ *  if any, is owed on top and collected by the warehouse. */
 export interface WithdrawalFinalFees extends WithdrawalFeeSnapshot {
-  policy?: WithdrawalFeePolicy;
+  paidAmount?: number | null;
+  lateFee?: number | null;
+  feeLockedThrough?: string | null;
+  policy?: WithdrawalFeePolicy | null;
+}
+
+/** Where the client pays (the warehouse's account, else the
+ *  organisation's). Null when the organisation hasn't set one. */
+export type WithdrawalPaymentDestination = PaymentDestination;
+
+/** A person on a withdrawal, as `{ id, name }` (AUD-01). */
+export interface WithdrawalActor {
+  id: string;
+  name: string;
+}
+
+/** Who did what; null where no one did, or before this was kept. */
+export interface WithdrawalActors {
+  createdBy?: WithdrawalActor | null;
+  paymentConfirmedBy?: WithdrawalActor | null;
+  approvedBy?: WithdrawalActor | null;
+  rejectedBy?: WithdrawalActor | null;
+  dispatchedBy?: WithdrawalActor | null;
 }
 
 export interface WithdrawalRecord {
   id: string;
+  reference?: string;
   status: string;
   quantity: number;
-  /** Provisional / final storage fee component (set at request, recomputed at dispatch). */
+  /** Storage fee, set when the withdrawal is filed; it covers storage
+   *  through the planned day and no longer changes at dispatch. */
   storageFee?: number;
   handlingFee?: number;
   totalFee?: number;
+  /** The create response calls the total `fee`. */
+  fee?: number;
   currency?: string;
   /** Non-null once dispatch has billed the row — drives "Estimated" vs "Billed" labelling. */
   feesBilledAt?: string | null;
   reason?: string | null;
   plannedDate?: string | null;
+  /** Create: the end of the planned day, which the fee covers storage to. */
+  feeThrough?: string | null;
+  /** Create and detail: where the client pays. */
+  paymentDestination?: WithdrawalPaymentDestination | null;
+  /* The payment record (set when payment is confirmed). */
+  paidAmount?: number | null;
+  paidAt?: string | null;
+  /** The fee covers storage to here; dispatching later adds a late fee. */
+  feeLockedThrough?: string | null;
+  /** Set at dispatch when the goods left after `feeLockedThrough`. */
+  lateFee?: number | null;
+  rejectionReason?: string | null;
+  approvedAt?: string | null;
+  dispatchedAt?: string | null;
+  actors?: WithdrawalActors;
 }
 
 export type CreateWithdrawalResponse = WithdrawalRecord;
 export type ConfirmPaymentResponse = WithdrawalRecord;
 
-/**
- * Confirm-payment is gated for the WM on-behalf flow (the client must
- * approve via OTP — the WM collected payment at the desk, not the client
- * directly). Fields are optional on the type because client-self flow
- * doesn't carry them.
- */
-export interface ConfirmPaymentPayload {
-  pin?: string;
-  otp?: string;
-}
-
-/** Dispatch response — includes the recomputed `finalFees` block. */
+/** Dispatch response — the withdrawal plus its `finalFees`. */
 export interface DispatchWithdrawalResponse extends WithdrawalRecord {
+  withdrawal?: WithdrawalRecord;
   finalFees?: WithdrawalFinalFees;
 }
 
-export type WithdrawalDetail = WithdrawalRecord;
+/** GET /withdrawals/:id — the record with its receipt and client. */
+export interface WithdrawalDetail extends WithdrawalRecord {
+  receipt?: {
+    id: string;
+    receiptNumber: string;
+    commodity: string;
+    warehouse: string;
+  };
+  client?: {
+    id: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email?: string | null;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 /**
- * Optional reason on TA reject. Backend logs whatever is supplied to the
- * notification trail so the client sees a clear explanation.
+ * POST /withdrawals/:id/cancel — before payment is confirmed. The owning
+ * client, a tenant admin, or a manager assigned to the receipt's warehouse.
+ * Closes it as REJECTED with the reason; the receipt is unchanged.
+ */
+export interface CancelWithdrawalPayload {
+  reason?: string;
+}
+
+/**
+ * Optional reason on TA reject (500 characters at most). It's stored,
+ * audited with the admin who rejected, and sent to the client.
  */
 export interface RejectWithdrawalPayload {
   reason?: string;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { bucketKeys, fillBuckets } from "../../lib/series";
 import { Skeleton } from "@mantine/core";
 import {
   Bar,
@@ -13,10 +13,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Calendar, TrendUp } from "iconsax-reactjs";
 
 import { useTenantAdminDashboard } from "../../hooks/dashboard/use-tenant-admin-dashboard";
-import { EmptyState } from "../shared/empty-state";
+import { formatQty, formatUnit } from "../../lib/format";
+import { AXIS_INK, ChartEmpty, GRID_INK } from "../shared/analytics-ui";
+import { PillTabs } from "../shared/collateral-ui";
+import { Card } from "../ui/page";
+import { brand, chartPalette, gray } from "../ui/tokens";
+import { Calendar } from "iconsax-reactjs";
 
 type RangeKey = "all" | "6m" | "3m" | "1m";
 type ViewKey = "activity" | "volume";
@@ -28,16 +32,23 @@ const RANGES: { key: RangeKey; label: string }[] = [
   { key: "all", label: "All" },
 ];
 
-// Brand-friendly per-commodity palette. Loops at index N — production
-// dashboards rarely exceed 6 commodities at once.
-const COMMODITY_COLORS = [
-  "#4F46E5",
-  "#F79009",
-  "#12B76A",
-  "#0891B2",
-  "#B54708",
-  "#7a4cff",
-];
+// Fixed categorical order; a 7th commodity reuses slot 1 (rare in practice).
+const COMMODITY_COLORS = chartPalette;
+
+const DEPOSIT_COLOR = chartPalette[0];
+const WITHDRAWAL_COLOR = chartPalette[1];
+
+const TOOLTIP_PROPS = {
+  cursor: { fill: gray[100], fillOpacity: 0.6 },
+  contentStyle: {
+    borderRadius: 10,
+    border: `1px solid ${gray[200]}`,
+    boxShadow: "0 4px 12px -4px rgba(21,26,23,0.12)",
+    fontSize: 12,
+  },
+  labelStyle: { color: gray[900], fontWeight: 600, marginBottom: 4 },
+  itemStyle: { color: gray[700] },
+};
 
 /**
  * Friendly bucket label. The BE ships `month` strings in tolerant shapes
@@ -51,10 +62,9 @@ const formatBucket = (raw?: string | null): string => {
     const [, y, m] = ym;
     const d = new Date(Number(y), Number(m) - 1, 1);
     if (!Number.isNaN(d.getTime())) {
-      return d.toLocaleDateString(undefined, {
-        month: "short",
-        year: "2-digit",
-      });
+      // "Jun 26" reads as a day; show the year only at January.
+      const mon = d.toLocaleDateString("en-GB", { month: "short" });
+      return d.getMonth() === 0 ? `${mon} '${y.slice(2)}` : mon;
     }
   }
   const asDate = new Date(raw);
@@ -67,15 +77,14 @@ const formatBucket = (raw?: string | null): string => {
   return raw;
 };
 
-const prettyUnit = (u?: string | null): string => {
-  if (!u) return "";
-  const map: Record<string, string> = {
-    METRIC_TON: "MT",
-    BAG: "bags",
-    KILOGRAM: "kg",
-    LITRE: "L",
-  };
-  return map[u] ?? u.toLowerCase();
+/** `YYYY-MM` for any tolerated month shape (key used for gap filling). */
+const monthKey = (raw?: string | null): string | undefined => {
+  if (!raw) return undefined;
+  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime())
+    ? raw
+    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
 
 /** A clean key for recharts dataKey lookups — alphanumeric only. */
@@ -92,7 +101,17 @@ export const CommodityMovementCard = () => {
   // Trim the trailing window client-side. BE doesn't accept a range
   // param on the dashboard summary endpoint.
   const buckets = useMemo(() => {
-    const series = dashboard.data?.commodityMovement ?? [];
+    const raw = dashboard.data?.commodityMovement ?? [];
+    // Normalise keys to YYYY-MM and zero-fill up to this month: the
+    // backend only sends months that had movement.
+    const norm = raw.map((b) => ({ ...b, month: monthKey(b.month) }));
+    const earliest = norm.find((b) => b.month)?.month;
+    const keys = earliest
+      ? bucketKeys(new Date(`${earliest}-01T00:00:00`), new Date(), "month")
+      : [];
+    const series = fillBuckets(norm, (b) => b.month ?? "", keys, (month) => ({
+      month,
+    }));
     if (range === "all") return series;
     const take = range === "6m" ? 6 : range === "3m" ? 3 : 1;
     return series.slice(-take);
@@ -133,7 +152,7 @@ export const CommodityMovementCard = () => {
         if (!meta.has(id)) {
           meta.set(id, {
             name: c.name ?? id,
-            unit: prettyUnit(c.unit) || "qty",
+            unit: formatUnit(c.unit) || "qty",
           });
         }
       }
@@ -206,84 +225,45 @@ export const CommodityMovementCard = () => {
   const hasVolume = volume.commodities.length > 0;
   const net = activityTotals.deposits - activityTotals.withdrawals;
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] p-4 flex flex-col gap-3"
-    >
-      <header className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#E0E7FF] text-[#4F46E5] ring-1 ring-inset ring-[#C7D2FE]">
-            <TrendUp size={18} color="currentColor" variant="Bold" />
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <h2 className="text-base font-bold tracking-tight text-[#101828]">
-              Movement Activity
-            </h2>
-            <p className="text-[11px] text-[#667085]">
-              {view === "activity" ? (
-                <>
-                  Transaction counts per period —{" "}
-                  <span
-                    className={`font-semibold tabular-nums ${
-                      net >= 0 ? "text-[#067647]" : "text-[#B42318]"
-                    }`}
-                  >
-                    {net >= 0 ? "+" : ""}
-                    {net.toLocaleString()} net
-                  </span>
-                </>
-              ) : (
-                <>Per-commodity quantity, units preserved</>
-              )}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* View toggle — Activity (counts, dimension-free) vs Volume
-              (per-commodity quantity, units preserved). */}
-          <div className="inline-flex items-center gap-1 rounded-lg border border-gray-100 bg-[#FBFAFF] p-0.5">
-            {(
-              [
-                { key: "activity", label: "Activity" },
-                { key: "volume", label: "Volume" },
-              ] as { key: ViewKey; label: string }[]
-            ).map((v) => (
-              <button
-                key={v.key}
-                type="button"
-                onClick={() => setView(v.key)}
-                className={`text-[11px] font-semibold px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                  view === v.key
-                    ? "bg-white text-[#3850d9] shadow-[0_1px_2px_rgba(16,24,40,0.06)]"
-                    : "text-[#667085] hover:text-[#101828]"
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-          <div className="inline-flex items-center gap-1 rounded-lg border border-gray-100 bg-[#FBFAFF] p-0.5">
-            {RANGES.map((r) => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => setRange(r.key)}
-                className={`text-[11px] font-semibold px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                  range === r.key
-                    ? "bg-white text-[#3850d9] shadow-[0_1px_2px_rgba(16,24,40,0.06)]"
-                    : "text-[#667085] hover:text-[#101828]"
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </header>
+  const toggles = (
+    <>
+      <PillTabs
+        layoutId="ta-movement-view"
+        tabs={[
+          { key: "activity" as ViewKey, label: "Activity" },
+          { key: "volume" as ViewKey, label: "Volume" },
+        ]}
+        active={view}
+        onChange={setView}
+      />
+      <PillTabs
+        layoutId="ta-movement-range"
+        tabs={RANGES}
+        active={range}
+        onChange={setRange}
+      />
+    </>
+  );
 
+  return (
+    <Card
+      title="Commodity movement"
+      description={
+        view === "activity" ? (
+          <>
+            Deposit and withdrawal transactions per month ·{" "}
+            <span className="font-medium text-gray-700 tabular-nums">
+              {net >= 0 ? "+" : "−"}
+              {Math.abs(net).toLocaleString()} net
+            </span>
+          </>
+        ) : (
+          "Quantity per commodity, each in its own unit"
+        )
+      }
+      actions={toggles}
+      bodyClassName="flex flex-col gap-4"
+    >
       {dashboard.isLoading ? (
         <Skeleton height={240} radius="md" />
       ) : view === "activity" ? (
@@ -302,51 +282,45 @@ export const CommodityMovementCard = () => {
         />
       )}
 
-      {/* Footer summary — Activity shows transaction counts; Volume shows
-          per-commodity totals with their honest units. */}
       {!dashboard.isLoading && view === "activity" && hasActivity && (
-        <div className="flex items-center gap-4 flex-wrap text-[11px] text-[#475467]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#4F46E5]" />
-            <span className="font-semibold text-[#101828] tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-gray-500">
+          <span>
+            <span className="font-medium text-gray-900 tabular-nums">
               {activityTotals.deposits.toLocaleString()}
             </span>{" "}
-            deposit transactions
+            deposits
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#F79009]" />
-            <span className="font-semibold text-[#101828] tabular-nums">
+          <span>
+            <span className="font-medium text-gray-900 tabular-nums">
               {activityTotals.withdrawals.toLocaleString()}
             </span>{" "}
-            withdrawal transactions
+            withdrawals
           </span>
         </div>
       )}
       {!dashboard.isLoading && view === "volume" && hasVolume && (
-        <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-[11px] text-[#475467]">
+        <ul className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-sm text-gray-500">
           {volume.totals.map((t) => (
-            <span
+            <li
               key={t.id}
               className="inline-flex items-center gap-1.5"
-              title={`Net ${(t.deposits - t.withdrawals).toLocaleString()} ${
-                t.unit
-              }`}
+              title={`Net ${formatQty(t.deposits - t.withdrawals)} ${t.unit}`}
             >
               <span
-                className="w-2.5 h-2.5 rounded-full"
+                aria-hidden
+                className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: t.color }}
               />
-              <span className="font-semibold text-[#101828]">{t.name}</span>
+              <span className="font-medium text-gray-900">{t.name}</span>
               <span className="tabular-nums">
-                {t.deposits.toLocaleString()} in /{" "}
-                {t.withdrawals.toLocaleString()} out
+                {formatQty(t.deposits)} in / {formatQty(t.withdrawals)} out{" "}
+                {t.unit}
               </span>
-              <span className="text-[#667085]">{t.unit}</span>
-            </span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </motion.div>
+    </Card>
   );
 };
 
@@ -354,99 +328,62 @@ export const CommodityMovementCard = () => {
  * Activity view — single chart, deposit vs withdrawal counts
  * ────────────────────────────────────────────────────────────────────── */
 
+const axisTick = { fill: AXIS_INK, fontSize: 12 };
+
 const ActivityChart = ({
   rows,
 }: {
   rows: { bucket: string; depositCount: number; withdrawalCount: number }[];
 }) => (
-  <div className="h-[240px] w-full">
+  <div className="h-[260px] w-full">
     <ResponsiveContainer width="100%" height="100%">
       <BarChart
         data={rows}
-        margin={{ top: 8, right: 12, bottom: 0, left: -8 }}
+        margin={{ top: 8, right: 8, bottom: 0, left: -8 }}
         barGap={3}
         barCategoryGap="22%"
       >
-        <defs>
-          <linearGradient id="ta-act-deposit" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#6366F1" stopOpacity={1} />
-            <stop offset="100%" stopColor="#4F46E5" stopOpacity={0.78} />
-          </linearGradient>
-          <linearGradient id="ta-act-withdrawal" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FDB022" stopOpacity={1} />
-            <stop offset="100%" stopColor="#F79009" stopOpacity={0.85} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid
-          strokeDasharray="3 3"
-          stroke="#EAECF0"
-          vertical={false}
-        />
+        <CartesianGrid stroke={GRID_INK} vertical={false} />
         <XAxis
           dataKey="bucket"
-          tick={{ fill: "#667085", fontSize: 12 }}
-          axisLine={{ stroke: "#EAECF0" }}
+          tick={axisTick}
+          axisLine={{ stroke: GRID_INK }}
           tickLine={false}
         />
         <YAxis
-          tick={{ fill: "#667085", fontSize: 12 }}
+          tick={axisTick}
           axisLine={false}
           tickLine={false}
           width={44}
           allowDecimals={false}
         />
-        <Tooltip
-          cursor={{ fill: "rgba(16,24,40,0.04)" }}
-          contentStyle={{
-            borderRadius: 12,
-            border: "1px solid #EAECF0",
-            boxShadow: "0 12px 32px -12px rgba(16,24,40,0.18)",
-            fontSize: 12,
-          }}
-          labelStyle={{
-            color: "#101828",
-            fontWeight: 700,
-            marginBottom: 4,
-          }}
-          itemStyle={{ color: "#344054", fontWeight: 600 }}
-        />
+        <Tooltip {...TOOLTIP_PROPS} />
         <Legend
           iconType="circle"
-          wrapperStyle={{ fontSize: 12, paddingTop: 10 }}
-          formatter={(value) => (
-            <span className="text-[#344054] font-medium">{value}</span>
-          )}
+          iconSize={8}
+          wrapperStyle={{ fontSize: 12, paddingTop: 10, color: gray[600] }}
         />
         <Bar
-          name="Deposit transactions"
+          name="Deposits"
           dataKey="depositCount"
-          fill="url(#ta-act-deposit)"
-          radius={[6, 6, 0, 0]}
-          maxBarSize={42}
+          fill={DEPOSIT_COLOR}
+          radius={[4, 4, 0, 0]}
+          maxBarSize={36}
         />
         <Bar
-          name="Withdrawal transactions"
+          name="Withdrawals"
           dataKey="withdrawalCount"
-          fill="url(#ta-act-withdrawal)"
-          radius={[6, 6, 0, 0]}
-          maxBarSize={42}
+          fill={WITHDRAWAL_COLOR}
+          radius={[4, 4, 0, 0]}
+          maxBarSize={36}
         />
       </BarChart>
     </ResponsiveContainer>
   </div>
 );
 
-/* ──────────────────────────────────────────────────────────────────────
- * Volume view — split into two mirrored charts (deposits / withdrawals),
- * each rendering one stacked bar per commodity. Commodities keep their
- * own unit in the legend so "Maize (KG)" and "Rice (MT)" stand alongside
- * each other without dimensional conflation.
- *
- * We deliberately don't try to plot deposits + withdrawals as adjacent
- * groups per commodity per bucket — recharts handles it, but the bar
- * pack gets unreadable past 2-3 commodities. Two charts side-by-side
- * scales much further.
- * ────────────────────────────────────────────────────────────────────── */
+/* Volume view — two charts (deposits / withdrawals), one stacked bar per
+ * commodity. Commodities keep their own unit in the legend. */
 
 const VolumeCharts = ({
   depositRows,
@@ -462,18 +399,16 @@ const VolumeCharts = ({
     color: string;
   }[];
 }) => (
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+  <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
     <CommodityVolumeChart
       title="Deposits"
       rows={depositRows}
       commodities={commodities}
-      gradientPrefix="ta-vol-dep"
     />
     <CommodityVolumeChart
       title="Withdrawals"
       rows={withdrawalRows}
       commodities={commodities}
-      gradientPrefix="ta-vol-wth"
     />
   </div>
 );
@@ -482,7 +417,6 @@ const CommodityVolumeChart = ({
   title,
   rows,
   commodities,
-  gradientPrefix,
 }: {
   title: string;
   rows: Record<string, string | number>[];
@@ -492,12 +426,9 @@ const CommodityVolumeChart = ({
     label: string;
     color: string;
   }[];
-  gradientPrefix: string;
 }) => (
-  <div className="flex flex-col gap-1.5">
-    <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#667085]">
-      {title}
-    </span>
+  <div className="flex min-w-0 flex-col gap-2">
+    <span className="text-sm font-medium text-gray-700">{title}</span>
     <div className="h-[220px] w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
@@ -505,62 +436,29 @@ const CommodityVolumeChart = ({
           margin={{ top: 4, right: 8, bottom: 0, left: -12 }}
           barCategoryGap="22%"
         >
-          <defs>
-            {commodities.map((c, i) => (
-              <linearGradient
-                key={c.key}
-                id={`${gradientPrefix}-${i}`}
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop offset="0%" stopColor={c.color} stopOpacity={1} />
-                <stop offset="100%" stopColor={c.color} stopOpacity={0.78} />
-              </linearGradient>
-            ))}
-          </defs>
-          <CartesianGrid
-            strokeDasharray="3 3"
-            stroke="#EAECF0"
-            vertical={false}
-          />
+          <CartesianGrid stroke={GRID_INK} vertical={false} />
           <XAxis
             dataKey="bucket"
-            tick={{ fill: "#667085", fontSize: 11 }}
-            axisLine={{ stroke: "#EAECF0" }}
+            tick={{ ...axisTick, fontSize: 11 }}
+            axisLine={{ stroke: GRID_INK }}
             tickLine={false}
           />
           <YAxis
-            tick={{ fill: "#667085", fontSize: 11 }}
+            tick={{ ...axisTick, fontSize: 11 }}
             axisLine={false}
             tickLine={false}
             width={40}
           />
-          <Tooltip
-            cursor={{ fill: "rgba(16,24,40,0.04)" }}
-            contentStyle={{
-              borderRadius: 12,
-              border: "1px solid #EAECF0",
-              boxShadow: "0 12px 32px -12px rgba(16,24,40,0.18)",
-              fontSize: 12,
-            }}
-            labelStyle={{
-              color: "#101828",
-              fontWeight: 700,
-              marginBottom: 4,
-            }}
-            itemStyle={{ color: "#344054", fontWeight: 600 }}
-          />
+          <Tooltip {...TOOLTIP_PROPS} />
           {commodities.map((c, i) => (
             <Bar
               key={c.key}
               name={c.label}
               dataKey={c.key}
               stackId="commodity"
-              fill={`url(#${gradientPrefix}-${i})`}
-              radius={i === commodities.length - 1 ? [6, 6, 0, 0] : 0}
-              maxBarSize={42}
+              fill={c.color}
+              radius={i === commodities.length - 1 ? [4, 4, 0, 0] : 0}
+              maxBarSize={36}
             />
           ))}
         </BarChart>
@@ -570,12 +468,10 @@ const CommodityVolumeChart = ({
 );
 
 const EmptyForChart = ({ message }: { message: string }) => (
-  <div className="h-[240px] flex items-center justify-center">
-    <EmptyState
-      compact
-      title="No movement data yet"
-      description={message}
-      icon={<Calendar size={20} color="#5925DC" variant="Bold" />}
-    />
-  </div>
+  <ChartEmpty
+    height={240}
+    icon={<Calendar size={20} color={brand[700]} />}
+    title="No movement yet"
+    description={message}
+  />
 );

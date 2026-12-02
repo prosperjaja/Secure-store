@@ -26,6 +26,11 @@ export type NotificationType =
   | "TRADE_LISTED"
   | "TRADE_SOLD"
   | "TRADE_CANCELLED"
+  /** To tenant admins: the organisation's or a warehouse's payment account
+   *  changed (`relatedEntityType` tenant or warehouse). */
+  | "PAYMENT_ACCOUNT_CHANGED"
+  /** To a client: a manager changed their bank details (`client`). */
+  | "BANK_DETAILS_CHANGED"
   | string;
 
 /**
@@ -44,7 +49,10 @@ export type NotificationRelatedEntityType =
 export interface AppNotification {
   id: string;
   title: string;
+  /** The text under the title. The backend sends it as `body`; the hooks
+   *  copy it here (see `normalizeNotification`). */
   message: string;
+  body?: string;
   isRead: boolean;
   createdAt: string;
   /** UPPER_SNAKE_CASE notification kind — used for icon + accent selection. */

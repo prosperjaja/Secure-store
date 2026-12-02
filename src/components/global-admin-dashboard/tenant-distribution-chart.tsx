@@ -1,41 +1,29 @@
 "use client";
 
 import { Buildings2 } from "iconsax-reactjs";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 
 import { useTenantDistribution } from "@/src/hooks/admin-global/use-platform";
 import {
-  AXIS_INK,
   ChartCard,
   ChartEmpty,
   ChartSkeleton,
-  GRID_INK,
-  SEQUENTIAL,
-  TooltipCard,
 } from "../shared/analytics-ui";
+import { gray } from "../ui/tokens";
 
 const naira = (v: number) => {
   if (v >= 1_000_000_000) return `₦${(v / 1_000_000_000).toFixed(1)}B`;
   if (v >= 1_000_000) return `₦${(v / 1_000_000).toFixed(1)}M`;
   if (v >= 1_000) return `₦${(v / 1_000).toFixed(0)}k`;
-  return `₦${v}`;
+  return `₦${v.toLocaleString()}`;
 };
 
-const truncate = (s: string, n = 18) =>
-  s.length > n ? `${s.slice(0, n - 1)}…` : s;
+const plural = (n: number, word: string) =>
+  `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * Stored value by institution — a magnitude ranking, so a single-hue
- * sequential ramp (darker = larger), not categorical colour.
+ * Stored value by institution. A handful of categories ranked by
+ * magnitude reads best as a bar list: full names, exact values and share,
+ * with the liened portion shown inside each bar.
  */
 export const TenantDistributionChart = () => {
   const query = useTenantDistribution();
@@ -51,14 +39,8 @@ export const TenantDistributionChart = () => {
     .sort((a, b) => b.value - a.value)
     .slice(0, 6);
 
+  const total = data.reduce((n, d) => n + d.value, 0);
   const max = Math.max(...data.map((d) => d.value), 1);
-  const shade = (v: number) => {
-    const idx = Math.min(
-      SEQUENTIAL.length - 1,
-      Math.floor((v / max) * SEQUENTIAL.length),
-    );
-    return SEQUENTIAL[Math.max(0, idx)];
-  };
 
   return (
     <ChartCard
@@ -68,67 +50,68 @@ export const TenantDistributionChart = () => {
     >
       {query.isLoading ? (
         <ChartSkeleton height={260} orientation="horizontal" />
-      ) : data.length === 0 || data.every((d) => d.value === 0) ? (
+      ) : data.length === 0 || total === 0 ? (
         <ChartEmpty
-          icon={<Buildings2 size={19} color="#5925DC" variant="Bold" />}
+          icon={<Buildings2 size={18} color={gray[500]} />}
           title="Nothing in storage yet"
           description="Once institutions start receipting commodities, their stored value ranks here."
         />
       ) : (
-        <div className="h-[260px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={data}
-              layout="vertical"
-              margin={{ top: 0, right: 16, bottom: 0, left: 8 }}
-              barCategoryGap={10}
-            >
-              <CartesianGrid
-                stroke={GRID_INK}
-                strokeDasharray="3 3"
-                horizontal={false}
-              />
-              <XAxis
-                type="number"
-                tickFormatter={(v) => naira(Number(v))}
-                tick={{ fill: AXIS_INK, fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                type="category"
-                dataKey="name"
-                tickFormatter={(v) => truncate(String(v))}
-                tick={{ fill: "#475467", fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                width={120}
-              />
-              <Tooltip
-                cursor={{ fill: "#F9FAFB" }}
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const d = payload[0].payload as (typeof data)[number];
-                  return (
-                    <TooltipCard
-                      title={d.name}
-                      rows={[
-                        { label: "Stored value", value: naira(d.value) },
-                        { label: "Under lien", value: naira(d.liened) },
-                        { label: "Warehouses", value: String(d.warehouses) },
-                        { label: "Clients", value: String(d.clients) },
-                      ]}
+        <div className="flex flex-col gap-5">
+          <div className="flex items-center gap-4 text-xs text-gray-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-brand-600" />
+              Stored value
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-financed-500" />
+              Under lien
+            </span>
+          </div>
+          <ol className="flex flex-col gap-4">
+            {data.map((d, i) => {
+              const share = total ? Math.round((d.value / total) * 100) : 0;
+              const width = (d.value / max) * 100;
+              const lienWidth = d.value ? (d.liened / d.value) * width : 0;
+              return (
+                <li
+                  key={d.name}
+                  className="animate-fade-up flex flex-col gap-1.5"
+                  style={{ animationDelay: `${i * 60}ms` }}
+                  title={`${d.name}: ${naira(d.value)} stored, ${naira(d.liened)} under lien · ${plural(d.warehouses, "warehouse")} · ${plural(d.clients, "client")}`}
+                >
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate font-medium text-gray-800">
+                      {d.name}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-gray-900">
+                      {naira(d.value)}
+                      <span className="ml-2 text-xs text-gray-400">
+                        {share}%
+                      </span>
+                    </span>
+                  </div>
+                  <div className="relative h-2 overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      className="absolute inset-y-0 left-0 rounded-full bg-brand-600 transition-[width] duration-700 ease-out"
+                      style={{ width: `${Math.max(width, d.value ? 1.5 : 0)}%` }}
                     />
-                  );
-                }}
-              />
-              <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={18}>
-                {data.map((d) => (
-                  <Cell key={d.name} fill={shade(d.value)} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+                    {lienWidth > 0 && (
+                      <div
+                        className="absolute inset-y-0 left-0 rounded-full bg-financed-500"
+                        style={{ width: `${lienWidth}%` }}
+                      />
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    {plural(d.warehouses, "warehouse")} ·{" "}
+                    {plural(d.clients, "client")}
+                    {d.liened > 0 && ` · ${naira(d.liened)} under lien`}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       )}
     </ChartCard>

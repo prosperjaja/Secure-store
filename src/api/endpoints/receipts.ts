@@ -19,9 +19,4 @@ export const receiptRoutes = {
   detail: (id: string) =>
     api.get<ApiResponse<ReceiptDetail>>(`/receipts/${id}`),
 
-  pdf: (id: string) =>
-    api.get<Blob>(`/receipts/${id}/pdf`, { responseType: "blob" }),
-
-  download: (id: string) =>
-    api.get<Blob>(`/receipts/${id}/download`, { responseType: "blob" }),
 };

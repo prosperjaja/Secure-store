@@ -22,8 +22,13 @@ export const useRejectLoan = () => {
       return data.responseData;
     },
     onSuccess: () => {
-      notifySuccess("Loan rejected.", "Loan updated");
+      notifySuccess(
+        "Loan rejected. The client is told your reason.",
+        "Loan updated"
+      );
       queryClient.invalidateQueries({ queryKey: ["loans"] });
+      // Loan rows surface as HELD_LOAN receipts in the TA receipt views.
+      queryClient.invalidateQueries({ queryKey: ["admin", "receipts"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "transactions"] });
       queryClient.invalidateQueries({ queryKey: tenantAdminDashboardKey });
     },

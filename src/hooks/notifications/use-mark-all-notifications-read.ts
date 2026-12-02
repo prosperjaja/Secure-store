@@ -4,7 +4,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { notificationRoutes } from "../../api";
 import { notifyError, notifySuccess } from "../../lib/notifications";
-import { NOTIFICATIONS_KEY, NotificationsResult } from "./use-notifications";
+import {
+  NOTIFICATIONS_KEY,
+  patchNotificationCaches,
+} from "./use-notifications";
 
 export const useMarkAllNotificationsRead = () => {
   const queryClient = useQueryClient();
@@ -17,26 +20,15 @@ export const useMarkAllNotificationsRead = () => {
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_KEY });
 
-      const snapshots = queryClient.getQueriesData<NotificationsResult>({
-        queryKey: NOTIFICATIONS_KEY,
-      });
-
-      snapshots.forEach(([key, value]) => {
-        if (!value) return;
-        const next: NotificationsResult = {
-          items: value.items.map((n) => ({ ...n, isRead: true })),
-          meta: { ...value.meta, unreadCount: 0 },
-        };
-        queryClient.setQueryData(key, next);
-      });
+      const snapshots = patchNotificationCaches(queryClient, (page) => ({
+        items: page.items.map((n) => ({ ...n, isRead: true })),
+        meta: { ...page.meta, unreadCount: 0 },
+      }));
 
       return { snapshots };
     },
-    onSuccess: (data) => {
-      notifySuccess(
-        data?.message ?? "All notifications marked as read.",
-        "Inbox cleared"
-      );
+    onSuccess: () => {
+      notifySuccess("All notifications marked as read.", "Inbox cleared");
     },
     onError: (err, _vars, ctx) => {
       ctx?.snapshots.forEach(([key, value]) => {

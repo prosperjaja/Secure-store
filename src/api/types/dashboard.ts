@@ -36,6 +36,8 @@ export interface DashboardSummary {
  * tolerance with any pre-migration fixture.
  */
 export interface CommodityBreakdownItem {
+  /** Rows are per commodity; names can repeat across units (batch 2D). */
+  commodityId?: string;
   name?: string;
   quantity?: number | string;
   unit?: string;
@@ -55,3 +57,66 @@ export type ActivityTrendResponse = ActivityTrendPoint[];
 
 export type ActivityTrendRange = "1Y" | "6M" | "3M" | "1M";
 export type CommodityBreakdownPeriod = "this_month" | "this_year";
+
+/** A warehouse or commodity named in what setup is missing. */
+export interface SetupStatusRef {
+  id: string;
+  name: string;
+}
+
+/** One step of `GET /admin/setup-status`: whether it's done and what's
+ *  missing, which depends on the step. */
+export type SetupStatusItem =
+  | {
+      key: "warehouses";
+      done: boolean;
+      /** Active warehouses. */
+      active: number;
+    }
+  | {
+      key: "commodities";
+      done: boolean;
+      total: number;
+      withoutGrading: SetupStatusRef[];
+    }
+  | {
+      key: "feePolicies";
+      done: boolean;
+      /** What a warehouse accepts with no policy pricing it: deposits of
+       *  it there are refused. */
+      unpriced: {
+        warehouseId: string;
+        warehouse: string;
+        commodityId: string;
+        commodity: string;
+      }[];
+    }
+  | {
+      key: "paymentAccount";
+      done: boolean;
+      warehousesWithout: SetupStatusRef[];
+    }
+  | {
+      key: "referencePrices";
+      done: boolean;
+      /** Commodities with no current price. */
+      unpriced: number;
+    }
+  | {
+      key: "managers";
+      done: boolean;
+      /** Nobody at these can sign in at the desk. */
+      warehousesWithoutManagerWithPin: SetupStatusRef[];
+    }
+  | {
+      key: "deskCredentials";
+      done: boolean;
+      warehousesWithout: SetupStatusRef[];
+    };
+
+/** `GET /admin/setup-status` (tenant admins): what the organisation still
+ *  has to set up before operations work (R-38). */
+export interface SetupStatus {
+  complete: boolean;
+  items: SetupStatusItem[];
+}

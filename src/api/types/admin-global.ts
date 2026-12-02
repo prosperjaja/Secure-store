@@ -11,6 +11,8 @@
  * Contract: docs/backend-spec-global-admin.md
  */
 
+import type { SentLink, SentPasswordLink } from "./auth";
+
 export type TenantStatus = "ACTIVE" | "SUSPENDED";
 
 /**
@@ -65,29 +67,78 @@ export interface CreateTenantPayload {
   };
 }
 
-/** One-time credentials, returned exactly once at creation. */
+/** A new admin's sign-in email. No password: they set their own from an
+ *  emailed link (SEC-09). */
 export interface AdminUserCredentials {
+  /** The new person, for "Send link again". */
+  userId?: string;
   email: string;
-  temporaryPassword: string;
 }
 
 export interface CreateTenantResponse {
   tenant: TenantAdminItem;
   credentials: AdminUserCredentials;
+  /** Where the first admin's link to set a password went; null when the
+   *  email couldn't be sent. */
+  invite: SentLink | null;
+}
+
+/* ───────────── Organisation recovery (GLOBAL_ADMIN, audited) ───────────── */
+
+/**
+ * `POST /admin/tenants/:id/admins`: another tenant admin, for an
+ * organisation whose only admin left or whose first admin's email was
+ * wrong. `email` is the person's real inbox: the link to set their
+ * password goes there. They sign in with a system-issued login email,
+ * returned in `credentials`.
+ */
+export interface AddTenantAdminPayload {
+  firstName: string;
+  lastName: string;
+  email: string;
+}
+
+export interface AddTenantAdminResponse {
+  user: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    /** The sign-in email. */
+    email: string;
+    contactEmail?: string | null;
+  };
+  credentials: AdminUserCredentials;
+  /** Where their link to set a password went; null when the email
+   *  couldn't be sent. */
+  invite: SentLink | null;
+}
+
+/** `POST /admin/users/:id/password-reset`: an invite for someone who has
+ *  never signed in, else a reset. `sentTo` is already masked
+ *  (`a***@example.com`). */
+export type PasswordResetSent = SentPasswordLink;
+
+/** `PATCH /admin/users/:id/contact-email`: where reset links, codes and
+ *  notices go. The sign-in email doesn't change. */
+export interface UpdateContactEmailPayload {
+  contactEmail: string;
 }
 
 export interface TenantManagerItem {
   id: string;
   firstName: string;
   lastName: string;
+  /** The sign-in email. */
   email: string;
+  /** Where reset links, codes and notices go (global admins only). */
+  contactEmail?: string | null;
   managerCode?: string | null;
   /** ACTIVE | INACTIVE — INACTIVE means the person is disabled platform-side. */
   status: string;
   /**
-   * Role name (WAREHOUSE_MANAGER / TENANT_ADMIN). Optional until the BE
-   * widens this listing beyond warehouse managers; the UI badges it when
-   * present so tenant admins slot in without another change.
+   * Primary role: TENANT_ADMIN (wins when someone has both) or
+   * WAREHOUSE_MANAGER. The institution drawer lists admins, with the
+   * recovery tools, apart from managers.
    */
   role?: string;
   warehouseCount?: number;
@@ -138,6 +189,12 @@ export interface GlobalOverview {
     totalLienedValue: string;
     currency: string;
     activeLiens: number;
+    /**
+     * Active liens the value leaves out because their commodity has no
+     * reference price in its organisation (phase 2D). Optional until every
+     * backend sends it.
+     */
+    unpricedLiens?: number;
   };
   receipts: { active: number; liened: number; issuedThisMonth: number };
 }

@@ -9,8 +9,6 @@ import {
 import {
   PledgeableReceipt,
   PledgeableReceiptsParams,
-  CreateLoanPayload,
-  LoanRecord,
 } from "../types/loans";
 import {
   CreateTradePayload,
@@ -27,9 +25,11 @@ import {
   WmClient,
   WmClientAttachmentRecord,
   WmClientDetail,
+  WmClientKyc,
   WmClientListParams,
   WmClientListResponse,
   WmClientLookupResponse,
+  WmClientPasswordLinkResponse,
   WmClientReceiptsParams,
   WmClientReceiptsResponse,
   WmClientsStats,
@@ -55,11 +55,13 @@ import {
   WmTransactionReportParams,
   WmTransactionStats,
   WmWarehouse,
+  WmDispatchResponse,
   WmWithdrawalDetail,
   WmWithdrawalListParams,
   WmWithdrawalListResponse,
   WmWithdrawalStats,
 } from "../types/wm";
+import { withIdempotencyKey } from "../../lib/idempotency";
 
 /**
  * Manager-facing portal endpoints (the WM's own resources).
@@ -95,14 +97,30 @@ export const wmRoutes = {
       { params: sanitizeParams(params) }
     ),
 
-  createClient: (data: CreateWmClientPayload) =>
-    api.post<ApiResponse<CreateWmClientResponse>>("/manager/clients", data),
+  createClient: (data: CreateWmClientPayload, idempotencyKey?: string) =>
+    api.post<ApiResponse<CreateWmClientResponse>>(
+      "/manager/clients",
+      data,
+      withIdempotencyKey(idempotencyKey),
+    ),
 
   clientsStats: () =>
     api.get<ApiResponse<WmClientsStats>>("/manager/clients/stats"),
 
   getClient: (id: string) =>
     api.get<ApiResponse<WmClientDetail>>(`/manager/clients/${id}`),
+
+  /** The identifiers the detail masks, in full, for the edit form (B-12).
+   *  Every read is audited. */
+  getClientKyc: (id: string) =>
+    api.get<ApiResponse<WmClientKyc>>(`/manager/clients/${id}/kyc`),
+
+  /** Email the client another link to set their password: an invite if
+   *  they've never signed in, else a reset. Audited. */
+  sendClientPasswordLink: (id: string) =>
+    api.post<ApiResponse<WmClientPasswordLinkResponse>>(
+      `/manager/clients/${id}/password-link`
+    ),
 
   clientReceipts: (id: string, params?: WmClientReceiptsParams) =>
     api.get<ApiResponse<WmClientReceiptsResponse | WmClientReceiptsResponse["data"]>>(
@@ -128,11 +146,13 @@ export const wmRoutes = {
    * uniform-shape response with a slim identity envelope suitable for the
    * FE preview card. See `WmClientLookupResponse` for the branching
    * contract. Pass the WM's currently-selected warehouse so the
-   * `presentInOtherWarehouses` count excludes it.
+   * `presentInOtherWarehouses` count excludes it. A POST, so the NIN or
+   * BVN stays out of the URL and the logs that keep it (R-08).
    */
   lookupClient: (identifier: string, warehouseId?: string) =>
-    api.get<ApiResponse<WmClientLookupResponse>>("/manager/clients/lookup", {
-      params: sanitizeParams({ identifier, warehouseId }),
+    api.post<ApiResponse<WmClientLookupResponse>>("/manager/clients/lookup", {
+      identifier,
+      ...(warehouseId ? { warehouseId } : {}),
     }),
 
   /**
@@ -177,8 +197,12 @@ export const wmRoutes = {
     ),
 
   /* Create a graded deposit (PENDING_APPROVAL) */
-  createDeposit: (data: CreateWmDepositPayload) =>
-    api.post<ApiResponse<WmDeposit>>("/manager/deposits", data),
+  createDeposit: (data: CreateWmDepositPayload, idempotencyKey?: string) =>
+    api.post<ApiResponse<WmDeposit>>(
+      "/manager/deposits",
+      data,
+      withIdempotencyKey(idempotencyKey),
+    ),
 
   /**
    * Edit an in-flight deposit. WMs can only patch while the receipt is
@@ -239,23 +263,24 @@ export const wmRoutes = {
 
   createClientWithdrawal: (
     clientId: string,
-    payload: CreateWithdrawalPayload
+    payload: CreateWithdrawalPayload,
+    idempotencyKey?: string
   ) =>
     api.post<ApiResponse<CreateWithdrawalResponse>>(
       `/manager/clients/${clientId}/withdrawals`,
-      payload
+      payload,
+      withIdempotencyKey(idempotencyKey)
     ),
 
-  createClientLoan: (clientId: string, payload: CreateLoanPayload) =>
-    api.post<ApiResponse<LoanRecord>>(
-      `/manager/clients/${clientId}/loans`,
-      payload
-    ),
-
-  createClientTrade: (clientId: string, payload: CreateTradePayload) =>
+  createClientTrade: (
+    clientId: string,
+    payload: CreateTradePayload,
+    idempotencyKey?: string
+  ) =>
     api.post<ApiResponse<CreateTradeResponse>>(
       `/manager/clients/${clientId}/trades`,
-      payload
+      payload,
+      withIdempotencyKey(idempotencyKey)
     ),
 
   /* Transaction reports (manager-wide) */
@@ -300,7 +325,7 @@ export const wmRoutes = {
    * confirm against the backend (see WithdrawalDetailModal).
    */
   dispatchWithdrawal: (id: string) =>
-    api.post<ApiResponse<WmWithdrawalDetail>>(
+    api.post<ApiResponse<WmDispatchResponse>>(
       `/manager/withdrawals/${id}/dispatch`
     ),
 };

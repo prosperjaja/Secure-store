@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { financierRoutes } from "../../api";
 import {
@@ -20,6 +25,7 @@ export const financierReleaseRequestsKey = (
 
 export const useFinancierReleaseRequests = (
   params?: ReleaseRequestListParams,
+  options?: { enabled?: boolean; refetchInterval?: number },
 ) => {
   const { isAuthenticated } = useAuth();
 
@@ -29,7 +35,26 @@ export const useFinancierReleaseRequests = (
       const { data } = await financierRoutes.releaseRequests(params);
       return data.responseData;
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && (options?.enabled ?? true),
+    refetchInterval: options?.refetchInterval,
+    placeholderData: keepPreviousData,
+  });
+};
+
+/** One release request, for a link that names it (a notification). */
+export const useFinancierReleaseRequest = (id: string | null | undefined) => {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery<ReleaseRequest>({
+    queryKey: ["financier", "release-requests", "detail", id],
+    queryFn: async () => {
+      const { data } = await financierRoutes.releaseRequestDetail(
+        id as string,
+      );
+      return data.responseData;
+    },
+    enabled: isAuthenticated && Boolean(id),
+    retry: false,
   });
 };
 

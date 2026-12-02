@@ -104,16 +104,21 @@ export interface MeActivityTrendResponse {
 export type MeTransactionType =
   | "DEPOSIT"
   | "WITHDRAWAL"
+  /** Legacy loans; pledges to banks are PLEDGE. */
   | "LOAN"
   | "PLEDGE"
+  /** A release request to a bank (batch 2C). */
+  | "RELEASE"
   | "TRADE";
 
-/** Cards above the table. `dispatches` counts completed withdrawal dispatches. */
+/** Cards above the table. `dispatches` counts completed withdrawal
+ *  dispatches; `pledges` counts pledges to banks, `loans` legacy loans. */
 export interface MeTransactionStats {
   totalTransactions: number;
   withdrawals: number;
   deposits: number;
   pledges: number;
+  loans?: number;
   dispatches: number;
 }
 
@@ -128,9 +133,11 @@ export interface MeTransactionRow {
   quantity?: number | string | null;
   receiptId?: string | null;
   receiptNumber?: string | null;
+  commodityId?: string | null;
   warehouseId?: string | null;
+  warehouseName?: string | null;
   /** On TRADE rows the backend sends "SELL" or "BUY" so the UI can show the
-   *  user's side of the trade. */
+   *  user's side of the trade; on PLEDGE and RELEASE rows, the bank's name. */
   counterparty?: string | null;
   date?: string | null;
   [key: string]: unknown;
@@ -146,6 +153,14 @@ export interface MeTransactionListMeta {
 export interface MeTransactionListResponse {
   data: MeTransactionRow[];
   meta?: MeTransactionListMeta;
+}
+
+/** GET /me/transactions/export — the same filters as the list. */
+export interface MeTransactionExportParams {
+  type?: MeTransactionType;
+  from?: string;
+  to?: string;
+  search?: string;
 }
 
 export interface MeTransactionListParams {
@@ -266,6 +281,30 @@ export interface MeTransactionRecord {
   createdAt?: string | null;
   updatedAt?: string | null;
   receipt?: MeTransactionRecordReceipt | null;
+  /** TRADE: the two sides, and the price the seller set. */
+  sellerId?: string | null;
+  buyerId?: string | null;
+  pricePerUnit?: number | null;
+  totalPrice?: number | null;
+  /** PLEDGE: the pledge's unit and expiry. */
+  unit?: string | null;
+  expiresAt?: string | null;
+  /** PLEDGE and RELEASE: the bank. */
+  financierOrg?: { id?: string; name?: string; logoUrl?: string | null } | null;
+  /** RELEASE: one line per lien in the request. */
+  lines?: MeReleaseLine[] | null;
+  [key: string]: unknown;
+}
+
+export interface MeReleaseLine {
+  id?: string;
+  quantity?: number | string | null;
+  receipt?: MeTransactionRecordReceipt | null;
+  lien?: {
+    id?: string;
+    status?: string | null;
+    remainingQuantity?: number | string | null;
+  } | null;
   [key: string]: unknown;
 }
 

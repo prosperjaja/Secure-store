@@ -19,147 +19,159 @@ import {
   MeActivityTrendRange,
 } from "../../api/types/me";
 import { EmptyState } from "../shared/empty-state";
+import {
+  AXIS_INK,
+  ChartLegend,
+  GRID_INK,
+  TooltipCard,
+} from "../shared/analytics-ui";
+import { Card } from "../ui/page";
+import { chartPalette } from "../ui/tokens";
 
-/**
- * Four series rendered as a grouped bar chart per bucket. Each series has
- * its own brand-aligned palette + vertical gradient so the bars feel
- * elevated rather than flat slabs. Gradient ids are referenced by Bar
- * `fill="url(#…)"` below.
- */
-const SERIES: {
-  key: keyof Pick<
-    MeActivityTrendBucket,
-    "deposits" | "withdrawals" | "loans" | "trades"
-  >;
-  label: string;
-  color: string;
-  /** Brighter top stop for the vertical gradient. */
-  topStop: string;
-  /** Darker bottom stop. */
-  bottomStop: string;
-  gradientId: string;
-}[] = [
-  {
-    key: "deposits",
-    label: "Deposits",
-    color: "#12B76A",
-    topStop: "#32D583",
-    bottomStop: "#12B76A",
-    gradientId: "client-trend-deposits",
-  },
-  {
-    key: "withdrawals",
-    label: "Withdrawals",
-    color: "#F04438",
-    topStop: "#F97066",
-    bottomStop: "#F04438",
-    gradientId: "client-trend-withdrawals",
-  },
-  {
-    key: "loans",
-    label: "Loans",
-    color: "#F79009",
-    topStop: "#FDB022",
-    bottomStop: "#F79009",
-    gradientId: "client-trend-loans",
-  },
-  {
-    key: "trades",
-    label: "Trades",
-    color: "#7a4cff",
-    topStop: "#9b75ff",
-    bottomStop: "#5925DC",
-    gradientId: "client-trend-trades",
-  },
+type SeriesKey = keyof Pick<
+  MeActivityTrendBucket,
+  "deposits" | "withdrawals" | "loans" | "trades"
+>;
+
+/** Four series stacked per bucket, in fixed palette order. */
+const SERIES: { key: SeriesKey; label: string; color: string }[] = [
+  { key: "deposits", label: "Deposits", color: chartPalette[0] },
+  { key: "withdrawals", label: "Withdrawals", color: chartPalette[1] },
+  { key: "loans", label: "Loans", color: chartPalette[2] },
+  { key: "trades", label: "Trades", color: chartPalette[3] },
 ];
 
-const formatBucket = (
-  value: string,
-  granularity: string | undefined
-): string => {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
+const RANGE_LABEL: Record<MeActivityTrendRange, string> = {
+  "7d": "last 7 days",
+  "1m": "last month",
+  "3m": "last 3 months",
+  "1y": "last year",
+};
+
+/** Month buckets are `YYYY-MM`, day buckets `YYYY-MM-DD` (see BE me.service). */
+const bucketLabel = (key: string, granularity: string | undefined) => {
+  const d = new Date(granularity === "month" ? `${key}-01T00:00:00` : `${key}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return key;
   if (granularity === "month") {
-    return d.toLocaleDateString(undefined, {
-      month: "short",
-      year: "2-digit",
-    });
+    // "Jan '26" at year boundaries, plain month otherwise — never "Jun 26",
+    // which reads as a day.
+    return d.getMonth() === 0
+      ? `${d.toLocaleDateString("en-GB", { month: "short" })} '${String(d.getFullYear()).slice(2)}`
+      : d.toLocaleDateString("en-GB", { month: "short" });
   }
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+};
+
+const RANGE_STEPS: Record<MeActivityTrendRange, number> = {
+  "7d": 7,
+  "1m": 30,
+  "3m": 3,
+  "1y": 12,
+};
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * The backend only returns buckets that had activity. Fill every bucket in
+ * the range (oldest → newest) so the time axis is continuous.
+ */
+const allBuckets = (range: MeActivityTrendRange, granularity?: string) => {
+  const now = new Date();
+  const steps = RANGE_STEPS[range];
+  const keys: string[] = [];
+  // `steps` buckets ending with the current one (12 months, 7 days, …),
+  // so the first and last labels never repeat.
+  for (let i = steps - 1; i >= 0; i--) {
+    if (granularity === "month") {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      keys.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
+    } else {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      keys.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+    }
+  }
+  return keys;
 };
 
 const sumBucket = (b: MeActivityTrendBucket): number =>
-  (b.deposits ?? 0) +
-  (b.withdrawals ?? 0) +
-  (b.loans ?? 0) +
-  (b.trades ?? 0);
+  (b.deposits ?? 0) + (b.withdrawals ?? 0) + (b.loans ?? 0) + (b.trades ?? 0);
+
+type Row = { label: string } & Record<SeriesKey, number>;
+
+const TrendTooltip = ({
+  active,
+  payload,
+  label,
+}: {
+  active?: boolean;
+  payload?: { dataKey?: string | number; value?: number }[];
+  label?: string;
+}) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <TooltipCard
+      title={label}
+      rows={SERIES.map((s) => ({
+        label: s.label,
+        color: s.color,
+        value: String(payload.find((p) => p.dataKey === s.key)?.value ?? 0),
+      }))}
+    />
+  );
+};
 
 export const ActivityTrendChart = () => {
   const [range, setRange] = useState<MeActivityTrendRange>("1y");
   const { data, isLoading, isError } = useMeActivityTrend(range);
 
-  const series = data?.series ?? [];
+  const series = useMemo(() => data?.series ?? [], [data?.series]);
   const total =
     typeof data?.total === "number"
       ? data.total
       : series.reduce((acc, b) => acc + sumBucket(b), 0);
 
-  // Pre-format bucket labels once so Recharts only has to render them.
-  const rows = useMemo(
-    () =>
-      series.map((b) => ({
-        bucket: b.bucket,
-        label: formatBucket(b.bucket, data?.granularity),
-        deposits: b.deposits ?? 0,
-        withdrawals: b.withdrawals ?? 0,
-        loans: b.loans ?? 0,
-        trades: b.trades ?? 0,
-      })),
-    [series, data?.granularity]
-  );
+  const rows: Row[] = useMemo(() => {
+    const byKey = new Map(series.map((b) => [b.bucket, b]));
+    return allBuckets(range, data?.granularity).map((key) => {
+      const b = byKey.get(key);
+      return {
+        label: bucketLabel(key, data?.granularity),
+        deposits: b?.deposits ?? 0,
+        withdrawals: b?.withdrawals ?? 0,
+        loans: b?.loans ?? 0,
+        trades: b?.trades ?? 0,
+      };
+    });
+  }, [series, range, data?.granularity]);
 
   const isEmpty = !isLoading && !isError && series.length === 0;
 
   return (
-    <figure className="flex-1 flex flex-col rounded-2xl border bg-white border-gray-100 h-full p-4 gap-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <span className="flex flex-col gap-0.5">
-          <h3 className="text-base font-semibold tracking-tight text-[#0E1C43]">
-            Activity Trend
-          </h3>
-          {isLoading ? (
-            <Skeleton height={16} width={140} />
-          ) : (
-            <p className="text-xs text-[#667085]">
-              <span className="text-xl font-bold text-[#0E1C43] leading-none mr-1.5 tabular-nums tracking-tight">
-                {total.toLocaleString()}
-              </span>
-              total activities ({range.toUpperCase()})
-            </p>
-          )}
-        </span>
-        <ChartFilter value={range} onChange={setRange} />
-      </div>
-
-      {/* Legend — small rounded swatches matching the bar colour. */}
+    <Card
+      title="Activity trend"
+      description={
+        isLoading || isError ? (
+          "Deposits, withdrawals, loans and trades over time"
+        ) : (
+          <>
+            <span className="font-medium text-gray-900 tabular-nums">
+              {total.toLocaleString()}
+            </span>{" "}
+            activities in the {RANGE_LABEL[range]}
+          </>
+        )
+      }
+      actions={<ChartFilter value={range} onChange={setRange} />}
+      bodyClassName="flex flex-col gap-4"
+    >
       {!isLoading && !isError && !isEmpty && (
-        <div className="flex items-center gap-3 flex-wrap">
-          {SERIES.map((s) => (
-            <span
-              key={s.key}
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#475467]"
-            >
-              <span
-                className="w-2.5 h-2.5 rounded-[3px]"
-                style={{ background: s.color }}
-              />
-              {s.label}
-            </span>
-          ))}
-        </div>
+        <ChartLegend
+          items={SERIES.map((s) => ({ label: s.label, color: s.color }))}
+        />
       )}
 
-      <div className="flex-1 w-full min-h-[200px]">
+      <div className="h-[260px] w-full">
         {isLoading ? (
           <Skeleton height="100%" radius="md" />
         ) : isError ? (
@@ -167,88 +179,59 @@ export const ActivityTrendChart = () => {
             tone="error"
             compact
             title="Couldn't load activity trend"
-            description="We hit a snag pulling your activity for this range."
+            description="Something went wrong loading your activity for this range."
           />
         ) : isEmpty ? (
           <EmptyState
             compact
-            title="No activity yet for this range"
-            description="Deposits, withdrawals, loans and trades will show up here over time."
+            title="No activity in this range"
+            description="Deposits, withdrawals, loans and trades appear here as they happen."
           />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={rows}
-              margin={{ top: 8, right: 8, bottom: 0, left: -12 }}
-              barGap={2}
-              barCategoryGap="22%"
+              margin={{ top: 8, right: 4, bottom: 0, left: -16 }}
+              barCategoryGap="28%"
             >
-              <defs>
-                {SERIES.map((s) => (
-                  <linearGradient
-                    key={s.gradientId}
-                    id={s.gradientId}
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop offset="0%" stopColor={s.topStop} stopOpacity={1} />
-                    <stop
-                      offset="100%"
-                      stopColor={s.bottomStop}
-                      stopOpacity={0.82}
-                    />
-                  </linearGradient>
-                ))}
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 4"
-                stroke="#EAECF0"
-                vertical={false}
-              />
+              <CartesianGrid stroke={GRID_INK} vertical={false} />
               <XAxis
                 dataKey="label"
-                tick={{ fill: "#98A2B3", fontSize: 11 }}
-                axisLine={{ stroke: "#EAECF0" }}
+                tick={{ fill: AXIS_INK, fontSize: 11 }}
+                axisLine={{ stroke: GRID_INK }}
                 tickLine={false}
+                interval={rows.length <= 13 ? 0 : "preserveStartEnd"}
+                minTickGap={8}
               />
               <YAxis
-                tick={{ fill: "#98A2B3", fontSize: 11 }}
+                tick={{ fill: AXIS_INK, fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
                 width={36}
                 allowDecimals={false}
               />
               <Tooltip
-                cursor={{ fill: "rgba(16,24,40,0.04)" }}
-                contentStyle={{
-                  borderRadius: 12,
-                  border: "1px solid #EAECF0",
-                  boxShadow: "0 12px 32px -12px rgba(16,24,40,0.18)",
-                  fontSize: 12,
-                }}
-                labelStyle={{
-                  color: "#101828",
-                  fontWeight: 700,
-                  marginBottom: 4,
-                }}
-                itemStyle={{ color: "#344054", fontWeight: 600 }}
+                cursor={{ fill: "rgba(21,26,23,0.04)" }}
+                content={<TrendTooltip />}
               />
               {SERIES.map((s) => (
                 <Bar
                   key={s.key}
                   name={s.label}
                   dataKey={s.key}
-                  fill={`url(#${s.gradientId})`}
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={22}
+                  stackId="activity"
+                  fill={s.color}
+                  stroke="#fff"
+                  strokeWidth={1.5}
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={28}
+                  animationDuration={700}
                 />
               ))}
             </BarChart>
           </ResponsiveContainer>
         )}
       </div>
-    </figure>
+    </Card>
   );
 };

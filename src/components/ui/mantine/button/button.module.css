@@ -1,168 +1,152 @@
+/*
+ * App button variants on top of Mantine's Button.
+ *   primary — the one main action on a surface (solid pine)
+ *   default / outline — secondary actions (white, hairline border)
+ *   subtle / ghost — tertiary, in toolbars and rows
+ *   danger — destructive confirmation
+ * Colours come from the design tokens in app/theme/color.css.
+ */
 .root {
+  --button-radius: 8px;
+  border-radius: var(--button-radius);
+  font-weight: 500;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    color 120ms ease;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 4px color-mix(in srgb, var(--color-brand-600) 45%, transparent);
+  }
+
   &[data-variant="primary"] {
-    border: none;
-    padding-inline: 18;
     color: #fff;
-    background: #0f49d8;
+    background: var(--color-brand-600);
+    border: 1px solid var(--color-brand-700);
+    box-shadow: var(--shadow-xs);
 
     &:hover {
-      background-color: #0c3aad;
-    }
-
-    .inner {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-    }
-
-    /* &:focus {
-      background: linear-gradient(
-          180deg,
-          var(--color-white-100, rgba(255, 255, 255, 0.1)) 0%,
-          var(--color-white-25, rgba(255, 255, 255, 0)) 100%
-        ),
-        var(--color-violet-600, #3e1c95);
-
-      box-shadow: 0px 0px 0px 1px
-          var(--color-white-200, rgba(255, 255, 255, 0.2)) inset,
-        0px 1px 2px 0px rgba(46, 18, 94, 0.4),
-        0px 0px 0px 1px var(--color-violet-600, #3e1c95), 0px 0px 0px 2px #fff,
-        0px 0px 0px 4px rgba(120, 57, 238, 0.6);
-    } */
-    &:disabled {
-      color: #a3a3a3;
-      --border-color: #a3a3a3;
-      background: var(--color-gray-100, #f5f5f5);
-      box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.12),
-        0px 0px 0px 1px rgba(0, 0, 0, 0.08);
+      background: var(--color-brand-700);
     }
   }
 
-  &[data-variant="outline"] {
-    --border-color: #c7c7c7;
-    color: #292929;
-    border: 1px solid #c7c7c7;
-
-    .inner {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-    }
+  &[data-variant="default"],
+  &[data-variant="outline"],
+  &[data-variant="secondary"] {
+    color: var(--color-gray-800);
+    background: #fff;
+    border: 1px solid var(--color-gray-300);
+    box-shadow: var(--shadow-xs);
 
     &:hover {
-      background: #f5f5f5;
-      border: 1px solid #0c3aad;
-    }
-
-    &:disabled {
-      color: #a3a3a3;
-      --border-color: #a3a3a3;
+      background: var(--color-gray-50);
+      border-color: var(--color-gray-400);
     }
   }
 
+  &[data-variant="subtle"],
   &[data-variant="ghost"] {
-    --border-color: #525252;
-    color: #292929;
+    color: var(--color-gray-700);
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
 
     &:hover {
-      box-shadow: 0px 0px 0px 1px
-        var(--color-foreground-fg-faint, rgba(229, 229, 229, 0.6));
-      background: var(--color-gray-100, #f5f5f5);
-    }
-
-    .inner {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-    }
-
-    &:focus {
-      background: var(
-        --color-background-button-neutral,
-        rgba(255, 255, 255, 0.05)
-      );
-      box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.12),
-        0px 0px 0px 1px rgba(0, 0, 0, 0.08), 0px 0px 0px 2px #fff,
-        0px 0px 0px 4px rgba(120, 57, 238, 0.6);
-      box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.12),
-        0px 0px 0px 1px rgba(0, 0, 0, 0.08), 0px 0px 0px 2px #fff,
-        0px 0px 0px 4px rgba(120, 57, 238, 0.6);
-    }
-    &:disabled {
-      color: #a3a3a3;
-      --border-color: #a3a3a3;
-      border: none;
-
-      &:hover {
-        background-color: none;
-        border: none;
-        box-shadow: none;
-      }
+      background: var(--color-gray-100);
+      color: var(--color-gray-900);
     }
   }
 
-  /* Variants for all sizes */
+  &[data-variant="danger"] {
+    color: #fff;
+    background: var(--color-danger-600);
+    border: 1px solid var(--color-danger-700);
+    box-shadow: var(--shadow-xs);
 
-  &[data-size="lg"] {
-    height: 48px;
-    padding: 12px 14px;
-    border-radius: 100px;
-
-    .label {
-      font-size: 16px;
-      font-weight: 500;
-      /* font-family: Inter; */
-      margin-inline: 6px;
+    &:hover {
+      background: var(--color-danger-700);
     }
+  }
+
+  /* `:hover` repeated so a disabled button under the pointer doesn't take
+     its variant's hover colours and look enabled. */
+  &:disabled,
+  &[data-disabled],
+  &:disabled:hover,
+  &[data-disabled]:hover {
+    cursor: not-allowed;
+    color: var(--color-gray-400);
+    background: var(--color-gray-100);
+    border-color: var(--color-gray-200);
+    box-shadow: none;
+  }
+
+  &[data-variant="subtle"]:disabled,
+  &[data-variant="ghost"]:disabled,
+  &[data-variant="subtle"]:disabled:hover,
+  &[data-variant="ghost"]:disabled:hover {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  /* Sizes */
+  &[data-size="xs"] {
+    height: 28px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+
+  &[data-size="sm"] {
+    height: 34px;
+    padding-inline: 12px;
+    font-size: 13px;
   }
 
   &[data-size="md"] {
     height: 40px;
-    padding: 10px 12px;
-    border-radius: 100px;
-
-    .label {
-      font-size: 14px;
-      font-weight: 500;
-      /* font-family: Inter; */
-      margin-inline: 6px;
-    }
+    padding-inline: 16px;
+    font-size: 14px;
   }
 
-  &[data-size="sm"] {
-    padding: 6px 10px;
-    border-radius: 100px;
-
-    .label {
-      font-size: 14px;
-      font-weight: 500;
-      font-family: Inter;
-      margin-inline: 6px;
-    }
+  &[data-size="lg"] {
+    height: 44px;
+    padding-inline: 18px;
+    font-size: 15px;
   }
 
-  /* General disabled style */
-  &[data-disabled] {
-    &:focus {
-      border: none;
-      cursor: not-allowed;
-    }
-    & .section[data-position="left"] {
-      opacity: 0.6;
-    }
-    & .section[data-position="right"] {
-      opacity: 0.6;
-    }
+  .inner {
+    display: flex;
+    align-items: center;
+    gap: 2px;
   }
-
-  /* Styles for the left and right section */
 
   .section[data-position="left"] {
-    margin: 4px;
+    margin-inline-end: 6px;
   }
+
   .section[data-position="right"] {
-    margin: 4px;
+    margin-inline-start: 6px;
   }
+}
+
+/* Loading: spinner in the button's own text colour, no white wash. */
+.root[data-loading] {
+  cursor: progress;
+}
+
+.root[data-loading]::before {
+  display: none;
+}
+
+.loader {
+  color: inherit;
+  --loader-color: currentColor;
+}
+
+.root[data-variant="primary"][data-loading] {
+  color: #fff;
+  background: var(--color-brand-700);
 }

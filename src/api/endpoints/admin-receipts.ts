@@ -7,6 +7,7 @@ import {
   AdminReceiptListResponse,
   AdminReceiptStatsResponse,
   ApproveReceiptPayload,
+  PendingApprovalsParams,
   RejectReceiptPayload,
 } from "../types/admin-receipts";
 import {
@@ -30,9 +31,12 @@ export const adminReceiptRoutes = {
   reject: (id: string, data: RejectReceiptPayload) =>
     api.post<ApiResponse<AdminReceipt>>(`/admin/receipts/${id}/reject`, data),
 
-  pendingApprovals: () =>
-    api.get<ApiResponse<AdminReceipt[] | { data: AdminReceipt[] }>>(
-      "/admin/receipts/pending-approvals"
+  /** Only what a tenant admin acts on (deposits, and withdrawals and loans
+   *  holding goods), oldest first, a page at a time (B-19). */
+  pendingApprovals: (params?: PendingApprovalsParams) =>
+    api.get<ApiResponse<AdminReceiptListResponse>>(
+      "/admin/receipts/pending-approvals",
+      { params: sanitizeParams(params) }
     ),
 
   stats: () =>

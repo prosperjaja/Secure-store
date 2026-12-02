@@ -7,6 +7,7 @@ import {
   CommodityBreakdownPeriod,
   CommodityBreakdownResponse,
   DashboardSummary,
+  SetupStatus,
 } from "../types/dashboard";
 import { WmDashboard } from "../types/wm";
 
@@ -31,4 +32,8 @@ export const dashboardRoutes = {
     api.get<ApiResponse<ActivityTrendResponse>>("/dashboard/activity-trend", {
       params: sanitizeParams(params),
     }),
+
+  /** Tenant admins: what the organisation still has to set up, step by
+   *  step, with what's missing (R-38). */
+  setupStatus: () => api.get<ApiResponse<SetupStatus>>("/admin/setup-status"),
 };

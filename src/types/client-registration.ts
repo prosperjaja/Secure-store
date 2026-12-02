@@ -81,7 +81,7 @@ export interface ClientRegistrationFormData {
   occupation?: string;
   occupationDescription?: string;
   description?: string;
-  /** Client classification — FARMER | TRADER | PROCESSOR. */
+  /** Client classification: FARMER | TRADER | COMPANY | OTHER. */
   type?: string;
 
   /* ── ORGANIZATION mode — Step 1: Company + Bank ─────────────────────── */

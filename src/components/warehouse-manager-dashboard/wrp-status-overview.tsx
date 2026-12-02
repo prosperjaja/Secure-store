@@ -1,9 +1,11 @@
 "use client";
 
-import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 
 import { WmDashboard } from "../../api/types/wm";
 import { EmptyState } from "../shared/empty-state";
+import { Card } from "../ui/page";
+import { chartPalette, gray } from "../ui/tokens";
 
 interface Props {
   data?: WmDashboard["receiptStatusOverview"];
@@ -11,13 +13,10 @@ interface Props {
 }
 
 const ROWS = [
-  { key: "active" as const, label: "Active", color: "#12B76A" },
-  { key: "liened" as const, label: "Liened", color: "#F79009" },
-  { key: "cancelled" as const, label: "Cancelled", color: "#F04438" },
+  { key: "active" as const, label: "Active", color: chartPalette[0] },
+  { key: "liened" as const, label: "Under lien", color: chartPalette[4] },
+  { key: "cancelled" as const, label: "Cancelled", color: gray[400] },
 ];
-
-const CARD =
-  "bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] p-6 h-full flex flex-col";
 
 export const WRPStatusOverview = ({ data, loading }: Props) => {
   const total =
@@ -30,15 +29,16 @@ export const WRPStatusOverview = ({ data, loading }: Props) => {
   })).filter((d) => d.value > 0);
 
   return (
-    <div className={CARD}>
-      <h3 className="text-sm font-semibold text-[#101828] mb-1">
-        Receipt status overview
-      </h3>
-
+    <Card
+      title="Receipt status"
+      description="Warehouse receipts by current state"
+      className="flex h-full flex-col"
+      bodyClassName="flex flex-1 flex-col"
+    >
       {loading ? (
-        <div className="flex-1 rounded-xl bg-gray-50 animate-pulse min-h-[220px]" />
+        <div className="min-h-[220px] flex-1 animate-pulse rounded-lg bg-gray-50" />
       ) : total === 0 ? (
-        <div className="flex-1 flex items-center justify-center">
+        <div className="flex flex-1 items-center justify-center">
           <EmptyState
             compact
             title="No receipts yet"
@@ -46,19 +46,19 @@ export const WRPStatusOverview = ({ data, loading }: Props) => {
           />
         </div>
       ) : (
-        <div className="flex-1 flex flex-col gap-4">
-          {/* Donut */}
-          <div className="relative flex-1 min-h-[200px]">
+        <div className="flex flex-1 flex-col gap-5">
+          <div className="relative min-h-[200px] flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={pieData}
                   dataKey="value"
                   nameKey="name"
-                  innerRadius="64%"
-                  outerRadius="88%"
-                  paddingAngle={pieData.length > 1 ? 3 : 0}
-                  stroke="none"
+                  innerRadius="66%"
+                  outerRadius="90%"
+                  paddingAngle={pieData.length > 1 ? 2 : 0}
+                  stroke="#fff"
+                  strokeWidth={2}
                   startAngle={90}
                   endAngle={-270}
                 >
@@ -66,47 +66,52 @@ export const WRPStatusOverview = ({ data, loading }: Props) => {
                     <Cell key={d.name} fill={d.color} />
                   ))}
                 </Pie>
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 8,
+                    border: `1px solid ${gray[200]}`,
+                    fontSize: 12,
+                  }}
+                />
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-extrabold tracking-tight text-[#101828] tabular-nums">
+              <span className="text-2xl font-semibold tracking-tight text-gray-900 tabular-nums">
                 {total.toLocaleString()}
               </span>
-              <span className="text-xs text-[#667085]">total receipts</span>
+              <span className="text-xs text-gray-500">receipts</span>
             </div>
           </div>
 
-          {/* Legend */}
-          <div className="flex flex-col gap-2.5">
+          <ul className="flex flex-col gap-2.5">
             {ROWS.map((r) => {
               const v = data?.[r.key] ?? 0;
               const pct = total ? Math.round((v / total) * 100) : 0;
               return (
-                <div
+                <li
                   key={r.key}
                   className="flex items-center justify-between text-sm"
                 >
-                  <span className="flex items-center gap-2 text-[#475467]">
+                  <span className="flex items-center gap-2 text-gray-600">
                     <span
-                      className="w-2.5 h-2.5 rounded-[4px]"
+                      aria-hidden
+                      className="h-2.5 w-2.5 rounded-sm"
                       style={{ backgroundColor: r.color }}
                     />
                     {r.label}
                   </span>
-                  <span className="flex items-center gap-2">
-                    <span className="text-xs text-[#98A2B3] tabular-nums">
-                      {pct}%
-                    </span>
-                    <span className="font-semibold text-[#101828] tabular-nums w-6 text-right">
+                  <span className="flex items-center gap-3 tabular-nums">
+                    <span className="text-xs text-gray-400">{pct}%</span>
+                    <span className="w-8 text-right font-medium text-gray-900">
                       {v.toLocaleString()}
                     </span>
                   </span>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
       )}
-    </div>
+    </Card>
   );
 };

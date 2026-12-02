@@ -21,7 +21,10 @@ interface NormalisedList {
   stats?: ManagerListStats;
 }
 
-export const useManagers = (params?: ManagerListParams) => {
+export const useManagers = (
+  params?: ManagerListParams,
+  options?: { enabled?: boolean }
+) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<NormalisedList>({
@@ -42,7 +45,7 @@ export const useManagers = (params?: ManagerListParams) => {
         stats: raw?.stats,
       };
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 };

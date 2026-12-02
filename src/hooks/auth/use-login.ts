@@ -4,8 +4,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { authRoutes } from "../../api";
 import { LoginPayload } from "../../api/types/auth";
-import { notifyError, notifySuccess } from "../../lib/notifications";
+import { errorCode, notifyError, notifySuccess } from "../../lib/notifications";
+import {
+  ACCOUNT_BLOCKED_CODES,
+  isWrongCredentials,
+} from "../../lib/account-status";
 import { useAuth } from "../../contexts/auth-context";
+import { postLoginPath } from "../../lib/session";
 
 export const useLogin = () => {
   const router = useRouter();
@@ -28,16 +33,23 @@ export const useLogin = () => {
         return;
       }
 
+      // The server's idle limit for this session drives the idle sign-out.
       setSession({
-        user,
+        user: {
+          ...user,
+          idleTimeoutSeconds: data.responseData.session?.idleTimeoutSeconds,
+        },
         token,
-        refreshToken: data.responseData.refresh_token,
       });
 
       notifySuccess(data.responseMessage ?? "Welcome back!", "Signed in");
-      router.push("/dashboard");
+      router.push(postLoginPath());
     },
     onError: (error) => {
+      // Sign-in shows these on the page itself: offboarded, suspended or
+      // disabled (403 with a code), and a wrong email or password (401).
+      if (ACCOUNT_BLOCKED_CODES.has(errorCode(error) ?? "")) return;
+      if (isWrongCredentials(error)) return;
       notifyError(error, "Sign-in failed");
     },
   });

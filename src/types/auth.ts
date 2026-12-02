@@ -29,7 +29,10 @@ export interface User {
   /** Every role available to this user. Always at least one entry. */
   roles?: UserRole[];
   tenantId?: string; // For multi-tenant isolation
-  warehouseId?: string; // For warehouse managers
+  /** Set only for a warehouse-desk session. */
+  warehouseId?: string;
+  /** The warehouse a desk session is signed in at. */
+  warehouse?: { id: string; name: string; code?: string | null } | null;
   avatarUrl?: string;
   phoneNumber?: string | null;
   /**
@@ -47,6 +50,8 @@ export interface User {
   twoFactorEnabledAt?: string | null;
   /** Boolean projection — the PIN hash itself never reaches the FE. */
   transactionPinSet?: boolean;
+  /** The signed-in session's idle limit, from sign-in (batch 3B). */
+  idleTimeoutSeconds?: number;
   transactionPinUpdatedAt?: string | null;
 
   /** Real `/files/<key>` URL from the storage service. `null` when unset.

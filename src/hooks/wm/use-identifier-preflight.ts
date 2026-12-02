@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AxiosError } from "axios";
 
 import { wmRoutes } from "../../api";
+import { useAuth } from "../../contexts/auth-context";
 import { WmClientLookupResponse } from "../../api/types/wm";
 import { notifyInfo } from "../../lib/notifications";
 
@@ -23,13 +24,14 @@ const COMPLETE_LEN = 11;
 
 /**
  * Pre-flight duplicate check for the Add Client form. As the WM finishes
- * typing a NIN or BVN we hit GET /manager/clients/lookup so they learn
+ * typing a NIN or BVN we hit POST /manager/clients/lookup so they learn
  * *before* filling the whole form whether the person already exists — in
  * their own scope (block) or elsewhere in the tenant (offer attach).
  *
- * Best-effort by design: any non-403 error resolves to "no result" so a
- * flaky lookup never blocks onboarding — the submit-time 409 is the real
- * correctness backstop. A 403 (10/min rate limit) surfaces a soft toast.
+ * Best-effort by design: any error resolves to "no result" so a flaky
+ * lookup never blocks onboarding — the submit-time 409 is the real
+ * correctness backstop. Its limit (10 a minute, 429 `RATE_LIMITED`)
+ * surfaces a soft toast.
  *
  * When both NIN and BVN are complete we check NIN; the person is matched by
  * either column server-side, and the 409 backstop catches the rare
@@ -49,6 +51,9 @@ export const useIdentifierPreflight = (
       ? (bvn as string)
       : "";
   const kind: IdentifierKind = ninComplete ? "NIN" : "BVN";
+  // A desk session's lookup defaults to the desk's warehouse (AUTH-03).
+  const deskSession = Boolean(useAuth().user?.warehouseId);
+  const lookupWarehouseId = deskSession ? undefined : warehouseId;
 
   const [state, setState] = useState<IdentifierPreflight | null>(null);
   const reqId = useRef(0);
@@ -64,7 +69,10 @@ export const useIdentifierPreflight = (
 
     const timer = setTimeout(async () => {
       try {
-        const { data } = await wmRoutes.lookupClient(identifier, warehouseId);
+        const { data } = await wmRoutes.lookupClient(
+          identifier,
+          lookupWarehouseId
+        );
         if (reqId.current !== current) return;
         setState({
           loading: false,
@@ -76,7 +84,7 @@ export const useIdentifierPreflight = (
         if (reqId.current !== current) return;
         const status =
           err instanceof AxiosError ? err.response?.status : undefined;
-        if (status === 403) {
+        if (status === 429) {
           notifyInfo(
             "Too many checks in the last minute — please wait a moment.",
           );
@@ -88,7 +96,7 @@ export const useIdentifierPreflight = (
     }, DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [enabled, identifier, kind, warehouseId]);
+  }, [enabled, identifier, kind, lookupWarehouseId]);
 
   return state;
 };

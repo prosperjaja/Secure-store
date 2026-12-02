@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@mantine/core";
-import { Add, Buildings2, Warning2 } from "iconsax-reactjs";
+import { Add, Warning2 } from "iconsax-reactjs";
 
 import {
   WarehouseLink,
@@ -13,21 +13,20 @@ import {
   useFinancierWarehouses,
   useOffboardWarehouse,
 } from "@/src/hooks/financier/use-financier-warehouses";
+import { formatDate } from "@/src/lib/format";
+import { LIST_PAGE_SIZE } from "@/src/api/types/common";
 import { useDrawerContext } from "../providers/drawer-provider";
-import {
-  ActionButton,
-  ListState,
-  PILL,
-  PageHeader,
-  PillStyle,
-  PillTabs,
-  StatusPill,
-  TableShell,
-  cellClass,
-  cellMuted,
-  rowClass,
-} from "../shared/collateral-ui";
+import { PillTabs } from "../shared/collateral-ui";
+import { formatNaira } from "../financier-dashboard/money";
+import { Column, DataTable } from "../ui/data-table";
+import { Button } from "../ui/mantine/button";
+import { Page, PageHeader } from "../ui/page";
+import { StatusBadge } from "../ui/status-badge";
+import { semantic } from "../ui/tokens";
 import { OnboardWarehouseForm } from "./onboard-warehouse-form";
+import { PausedWhileSuspended } from "../providers/org-suspended-gate";
+import { useOrgSuspended } from "@/src/contexts/org-suspended-context";
+import { useUrlAction } from "@/src/hooks/use-url-action";
 
 /** The BE has no REJECTED literal — a TA rejection arrives as OFFBOARDED with
  *  a decisionReason and no signedAt. */
@@ -36,26 +35,20 @@ const isRejected = (link: WarehouseLink) =>
   Boolean(link.decisionReason) &&
   !link.signedAt;
 
-const pillFor = (link: WarehouseLink): PillStyle => {
-  if (isRejected(link)) return PILL.red("Rejected");
-  if (link.status === "PENDING") return PILL.amber("Awaiting Approval");
-  if (link.status === "ACTIVE") return PILL.green("Active");
-  return PILL.gray("Offboarded");
-};
-
-const formatNaira = (value?: string | null) => {
-  const n = Number(value);
-  if (!value || Number.isNaN(n)) return "—";
-  if (n >= 1_000_000_000) return `₦${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(1)}M`;
-  return `₦${n.toLocaleString()}`;
-};
+const LinkStatus = ({ link }: { link: WarehouseLink }) =>
+  isRejected(link) ? (
+    <StatusBadge status="REJECTED" />
+  ) : link.status === "PENDING" ? (
+    <StatusBadge status="PENDING" label="Awaiting approval" />
+  ) : (
+    <StatusBadge status={link.status} />
+  );
 
 const STATUS_TABS: { key: WarehouseLinkStatus | "ALL"; label: string }[] = [
   { key: "ALL", label: "All" },
   { key: "ACTIVE", label: "Active" },
-  { key: "PENDING", label: "Awaiting Approval" },
-  { key: "OFFBOARDED", label: "Offboarded / Rejected" },
+  { key: "PENDING", label: "Awaiting approval" },
+  { key: "OFFBOARDED", label: "Offboarded or rejected" },
 ];
 
 export const FinancierWarehouses = () => {
@@ -63,19 +56,27 @@ export const FinancierWarehouses = () => {
   const router = useRouter();
   const [status, setStatus] = useState<WarehouseLinkStatus | "ALL">("ALL");
 
-  const linksQuery = useFinancierWarehouses(
-    status === "ALL" ? undefined : status,
-  );
+  const [page, setPage] = useState(1);
+  const linksQuery = useFinancierWarehouses({
+    ...(status === "ALL" ? {} : { status }),
+    page,
+    limit: LIST_PAGE_SIZE,
+  });
   const offboard = useOffboardWarehouse();
   const [offboarding, setOffboarding] = useState<WarehouseLink | null>(null);
-
-  const links = linksQuery.data?.items ?? [];
+  // A suspended bank can't onboard or offboard warehouses (batch 2C, D-3).
+  const { suspended } = useOrgSuspended();
 
   const openOnboard = () =>
     openDrawer({
+      title: "Request a warehouse link",
       component: <OnboardWarehouseForm onClose={closeDrawer} />,
-      size: "45%",
+      size: "md",
     });
+  // Not while suspended: the form would only be refused.
+  useUrlAction("onboard", () => {
+    if (!suspended) openOnboard();
+  });
 
   /** Outstanding collateral blocks offboarding — the BE refuses it too. */
   const blockedByLiens = (link: WarehouseLink | null) =>
@@ -88,132 +89,174 @@ export const FinancierWarehouses = () => {
     });
   };
 
-  return (
-    <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
-      <PageHeader
-        eyebrow="Coverage"
-        title="Warehouses"
-        subtitle="Warehouses you've onboarded — clients storing here can pledge their receipts to you for financing."
-        icon={<Buildings2 size={20} color="#fff" variant="Bold" />}
-        actions={
-          <ActionButton
-            variant="primary"
-            onClick={openOnboard}
-            className="!bg-white !bg-none !text-[#3850d9] !shadow-[0_6px_20px_-6px_rgba(0,0,0,0.25)] hover:!bg-white/95"
+  const columns: Column<WarehouseLink>[] = [
+    {
+      key: "warehouse",
+      header: "Warehouse",
+      className: "whitespace-nowrap",
+      cell: (link) => (
+        <div className="flex min-w-0 flex-col">
+          <span className="font-medium text-gray-900">
+            {link.warehouse.name}
+          </span>
+          {/* Banks work with every organisation's warehouses, and names
+              can repeat across them. */}
+          {link.warehouse.location || link.warehouse.tenantName ? (
+            <span className="text-xs text-gray-500">
+              {[link.warehouse.location, link.warehouse.tenantName]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "clients",
+      header: "Clients",
+      align: "right",
+      hideOnMobile: true,
+      cell: (link) => link.clientCount?.toLocaleString() ?? "—",
+    },
+    {
+      key: "stock",
+      header: "Total stock value",
+      className: "whitespace-nowrap",
+      align: "right",
+      hideOnMobile: true,
+      cell: (link) => formatNaira(link.totalStockValue),
+    },
+    {
+      key: "liened",
+      header: "Liened to you",
+      className: "whitespace-nowrap",
+      align: "right",
+      cell: (link) => (
+        <span className="font-medium text-gray-900">
+          {formatNaira(link.lienedValue)}
+        </span>
+      ),
+    },
+    {
+      key: "signed",
+      header: "Signed",
+      className: "whitespace-nowrap",
+      hideOnMobile: true,
+      cell: (link) => (
+        <span className="text-gray-500">{formatDate(link.signedAt)}</span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (link) => <LinkStatus link={link} />,
+    },
+    {
+      key: "actions",
+      header: (
+        // `relative` keeps the absolutely-positioned sr-only label inside
+        // the table's scroll box so it can't widen the page.
+        <span className="relative">
+          <span className="sr-only">Actions</span>
+        </span>
+      ),
+      align: "right",
+      // `relative` contains the sr-only header so it can't widen the page.
+      className: "relative",
+      cell: (link) =>
+        // Always offered on an active link — the modal explains why it's
+        // blocked when liens are outstanding, so the capability stays
+        // discoverable instead of silently disappearing.
+        link.status === "ACTIVE" ? (
+          <PausedWhileSuspended paused={suspended}>
+            <Button
+              variant="subtle"
+              size="sm"
+              className="!text-danger-700 hover:!bg-danger-50"
+              disabled={offboard.isPending || suspended}
+              onClick={() => setOffboarding(link)}
+            >
+              Offboard
+            </Button>
+          </PausedWhileSuspended>
+        ) : isRejected(link) ? (
+          <span
+            className="inline-block max-w-[200px] truncate text-xs text-gray-500"
+            title={link.decisionReason ?? undefined}
           >
-            <Add size={16} color="#3850d9" />
-            Onboard Warehouse
-          </ActionButton>
+            {link.decisionReason}
+          </span>
+        ) : (
+          <span className="text-gray-400">—</span>
+        ),
+    },
+  ];
+
+  const blocked = blockedByLiens(offboarding);
+
+  return (
+    <Page>
+      <PageHeader
+        eyebrow="Financier"
+        title="Warehouses"
+        description="Warehouses you've onboarded. Clients storing there can pledge their receipts to you for financing."
+        actions={
+          <PausedWhileSuspended paused={suspended}>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={openOnboard}
+              disabled={suspended}
+              leftSection={<Add size={16} color="currentColor" />}
+            >
+              Onboard warehouse
+            </Button>
+          </PausedWhileSuspended>
         }
       />
 
-      <PillTabs
-        layoutId="financier-warehouse-status"
-        tabs={STATUS_TABS}
-        active={status}
-        onChange={setStatus}
-      />
+      <section className="flex flex-col gap-3">
+        <PillTabs
+          layoutId="financier-warehouse-status"
+          tabs={STATUS_TABS}
+          active={status}
+          onChange={(next) => {
+            setStatus(next);
+            setPage(1);
+          }}
+        />
 
-      <ListState
-        loading={linksQuery.isLoading}
-        error={linksQuery.isError}
-        empty={links.length === 0}
-        emptyTitle="No warehouses in this view"
-        emptyMessage="Onboard a warehouse to start receiving pledges from its clients."
-        emptyIcon={<Buildings2 size={22} color="#4A3AFF" variant="Bold" />}
-        emptyAction={
-          <ActionButton variant="primary" size="sm" onClick={openOnboard}>
-            <Add size={14} color="#fff" />
-            Onboard Warehouse
-          </ActionButton>
-        }
-        onRetry={() => linksQuery.refetch()}
-      />
-
-      {!linksQuery.isLoading && !linksQuery.isError && links.length > 0 ? (
-        <TableShell
-          minWidth={920}
-          headers={[
-            "Warehouse",
-            "Clients",
-            "Total Stock Value",
-            "Liened to You",
-            "Signed",
-            "Status",
-            "",
-          ]}
-        >
-          {links.map((link) => (
-            <tr key={link.id} className={rowClass}>
-              <td className={cellClass}>
-                <span className="inline-flex items-center gap-2.5">
-                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#EFF8FF] flex-shrink-0">
-                    <Buildings2 size={15} color="#175CD3" variant="Bold" />
-                  </span>
-                  <span>
-                    <span className="font-semibold">{link.warehouse.name}</span>
-                    {link.warehouse.location ? (
-                      <span className="text-[#667085]">
-                        {" "}
-                        · {link.warehouse.location}
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-              </td>
-              <td className={`${cellClass} tabular-nums`}>
-                {link.clientCount ?? "—"}
-              </td>
-              <td className={`${cellClass} tabular-nums`}>
-                {formatNaira(link.totalStockValue)}
-              </td>
-              <td className={`${cellClass} tabular-nums font-semibold`}>
-                {formatNaira(link.lienedValue)}
-              </td>
-              <td className={cellMuted}>
-                {link.signedAt
-                  ? new Date(link.signedAt).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })
-                  : "—"}
-              </td>
-              <td className="py-3.5 px-4">
-                <StatusPill style={pillFor(link)} />
-              </td>
-              <td className="py-3.5 px-4">
-                <div className="flex items-center justify-end">
-                  {/*
-                    Always offered on an active link — the modal explains why
-                    it's blocked when liens are outstanding, so the capability
-                    stays discoverable instead of silently disappearing.
-                  */}
-                  {link.status === "ACTIVE" ? (
-                    <ActionButton
-                      variant="ghostDanger"
-                      size="sm"
-                      disabled={offboard.isPending}
-                      onClick={() => setOffboarding(link)}
-                    >
-                      Offboard
-                    </ActionButton>
-                  ) : isRejected(link) ? (
-                    <span
-                      className="text-xs text-[#667085] max-w-[200px] truncate inline-block"
-                      title={link.decisionReason ?? undefined}
-                    >
-                      {link.decisionReason}
-                    </span>
-                  ) : (
-                    <span className="text-sm text-[#98A2B3]">—</span>
-                  )}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </TableShell>
-      ) : null}
+        <DataTable
+          columns={columns}
+          rows={linksQuery.data?.items}
+          getRowId={(l) => l.id}
+          loading={linksQuery.isLoading}
+          error={linksQuery.isError}
+          onRetry={() => linksQuery.refetch()}
+          minWidth={560}
+          pagination={{
+            page,
+            totalPages: linksQuery.data?.totalPages ?? 1,
+            total: linksQuery.data?.total,
+            onChange: setPage,
+          }}
+          empty={{
+            title: "No warehouses in this view",
+            description:
+              "Onboard a warehouse to start receiving pledges from its clients.",
+            action: suspended ? undefined : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={openOnboard}
+                leftSection={<Add size={14} color="#fff" />}
+              >
+                Onboard warehouse
+              </Button>
+            ),
+          }}
+        />
+      </section>
 
       {/* Offboarding ends the relationship with that facility — confirm first. */}
       <Modal
@@ -222,26 +265,24 @@ export const FinancierWarehouses = () => {
         centered
         radius="lg"
         size="md"
-        overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
         title={
-          <span className="text-base font-semibold tracking-tight text-[#101828]">
-            {blockedByLiens(offboarding)
-              ? "Can't offboard yet"
-              : "Offboard warehouse"}
+          <span className="text-base font-semibold text-gray-900">
+            {blocked ? "Can't offboard yet" : "Offboard warehouse"}
           </span>
         }
-        classNames={{ header: "!pb-2", content: "!shadow-2xl" }}
       >
-        {blockedByLiens(offboarding) ? (
+        {blocked ? (
           /* Blocked — collateral is still sitting in this warehouse. */
           <div className="flex flex-col gap-4">
-            <div className="flex items-start gap-3 rounded-xl ring-1 ring-[#FEDF89]/70 bg-[radial-gradient(120%_120%_at_100%_0%,#FFF6E1_0%,#FFFFFF_55%)] p-3.5">
-              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FEDF89] flex-shrink-0">
-                <Warning2 size={16} color="#B54708" variant="Bold" />
-              </span>
-              <p className="text-sm text-[#B54708] leading-relaxed">
+            <div className="flex items-start gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3.5">
+              <Warning2
+                size={18}
+                color={semantic.warning[700]}
+                className="mt-0.5 shrink-0"
+              />
+              <p className="text-sm text-warning-700">
                 You still hold{" "}
-                <span className="font-bold">
+                <span className="font-semibold tabular-nums">
                   {formatNaira(offboarding?.lienedValue)}
                 </span>{" "}
                 of collateral at{" "}
@@ -251,19 +292,16 @@ export const FinancierWarehouses = () => {
                 .
               </p>
             </div>
-            <p className="text-sm text-[#667085] leading-relaxed">
+            <p className="text-sm text-gray-500">
               A warehouse can only be offboarded once none of your liens remain
               there. Those liens clear as the clients repay and you approve
               their release requests.
             </p>
-            <div className="flex items-center justify-end gap-3">
-              <ActionButton
-                variant="subtle"
-                onClick={() => setOffboarding(null)}
-              >
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="default" onClick={() => setOffboarding(null)}>
                 Close
-              </ActionButton>
-              <ActionButton
+              </Button>
+              <Button
                 variant="primary"
                 onClick={() => {
                   setOffboarding(null);
@@ -271,15 +309,15 @@ export const FinancierWarehouses = () => {
                 }}
               >
                 View lien portfolio
-              </ActionButton>
+              </Button>
             </div>
           </div>
         ) : (
           /* Clear to offboard — confirm. */
           <div className="flex flex-col gap-4">
-            <p className="text-sm text-[#667085] leading-relaxed">
+            <p className="text-sm text-gray-500">
               Stop financing at{" "}
-              <span className="font-semibold text-[#101828]">
+              <span className="font-medium text-gray-900">
                 {offboarding?.warehouse.name}
               </span>
               {offboarding?.warehouse.location
@@ -287,38 +325,39 @@ export const FinancierWarehouses = () => {
                 : ""}
               ?
             </p>
-            <div className="rounded-xl border border-gray-100 bg-[#FCFCFD] divide-y divide-gray-100 text-xs">
-              <div className="px-3.5 py-2.5 text-[#475467]">
-                Clients storing there will{" "}
-                <span className="font-semibold">
-                  no longer be able to pledge
-                </span>{" "}
-                receipts to you.
-              </div>
-              <div className="px-3.5 py-2.5 text-[#475467]">
+            <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm text-gray-600">
+              <li className="px-3.5 py-2.5">
+                Clients storing there will no longer be able to pledge receipts
+                to you.
+              </li>
+              <li className="px-3.5 py-2.5">
+                Pending pledges at this warehouse will be rejected, and the
+                clients notified.
+              </li>
+              <li className="px-3.5 py-2.5">
                 Liens you hold elsewhere are unaffected. You can onboard this
                 warehouse again later.
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-3">
-              <ActionButton
-                variant="subtle"
+              </li>
+            </ul>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                variant="default"
                 onClick={() => setOffboarding(null)}
                 disabled={offboard.isPending}
               >
                 Cancel
-              </ActionButton>
-              <ActionButton
+              </Button>
+              <Button
                 variant="danger"
                 onClick={confirmOffboard}
-                disabled={offboard.isPending}
+                loading={offboard.isPending}
               >
-                {offboard.isPending ? "Offboarding…" : "Offboard warehouse"}
-              </ActionButton>
+                Offboard warehouse
+              </Button>
             </div>
           </div>
         )}
       </Modal>
-    </div>
+    </Page>
   );
 };

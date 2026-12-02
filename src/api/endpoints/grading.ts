@@ -4,6 +4,7 @@ import {
   ApplyToWarehousesPayload,
   CreateGradingCommodityPayload,
   CreateGradingParameterPayload,
+  UpdateGradingCommodityPayload,
   GradingCommodity,
   GradingParameter,
   ScoreGradingPayload,
@@ -17,6 +18,12 @@ export const gradingRoutes = {
 
   createCommodity: (data: CreateGradingCommodityPayload) =>
     api.post<ApiResponse<GradingCommodity>>("/admin/grading/commodities", data),
+
+  updateCommodity: (id: string, data: UpdateGradingCommodityPayload) =>
+    api.patch<ApiResponse<GradingCommodity>>(
+      `/admin/grading/commodities/${id}`,
+      data
+    ),
 
   parameters: (commodityId: string) =>
     api.get<ApiResponse<GradingParameter[]>>(

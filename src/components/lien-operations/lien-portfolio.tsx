@@ -1,49 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Money, ReceiptItem } from "iconsax-reactjs";
+import { useState } from "react";
+import { useDebouncedValue } from "@mantine/hooks";
 
 import { Lien, LienStatus } from "@/src/api/types/collateral";
-import { useFinancierLiens } from "@/src/hooks/financier/use-financier-liens";
-import { useDrawerContext } from "../providers/drawer-provider";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-import { LienDetailDrawer } from "./lien-detail-drawer";
 import {
-  ListState,
-  PILL,
-  PageHeader,
-  PillStyle,
-  PillTabs,
-  SearchInput,
-  StatusPill,
-  TableShell,
-  cellClass,
-  cellMuted,
-  rowClass,
-} from "../shared/collateral-ui";
-
-const STATUS_PILLS: Record<LienStatus, PillStyle> = {
-  ACTIVE: PILL.green("Active"),
-  PARTIALLY_RELEASED: PILL.amber("Partially Released"),
-  RELEASED: PILL.gray("Released"),
-  FORCE_RELEASED: PILL.red("Force Released"),
-};
+  useFinancierLien,
+  useFinancierLiens,
+} from "@/src/hooks/financier/use-financier-liens";
+import { useLinkedDrawer } from "@/src/hooks/use-linked-drawer";
+import { formatDate, formatQtyUnit } from "@/src/lib/format";
+import { LIST_PAGE_SIZE } from "@/src/api/types/common";
+import { PillTabs } from "../shared/collateral-ui";
+import { Column, DataTable } from "../ui/data-table";
+import { SearchField } from "../ui/filters";
+import { Page, PageHeader, Toolbar } from "../ui/page";
+import { StatusBadge } from "../ui/status-badge";
+import { LienDetailDrawer } from "./lien-detail-drawer";
+import { Term } from "../shared/term";
 
 const STATUS_TABS: { key: LienStatus | "ALL"; label: string }[] = [
   { key: "ALL", label: "All" },
   { key: "ACTIVE", label: "Active" },
-  { key: "PARTIALLY_RELEASED", label: "Partially Released" },
+  { key: "PARTIALLY_RELEASED", label: "Partially released" },
   { key: "RELEASED", label: "Released" },
 ];
-
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 const formatNaira = (value?: string | null) => {
   const n = Number(value);
@@ -51,137 +32,181 @@ const formatNaira = (value?: string | null) => {
   return `₦${n.toLocaleString()}`;
 };
 
+const columns: Column<Lien>[] = [
+  {
+    key: "receipt",
+    header: "Receipt",
+    className: "whitespace-nowrap",
+    cell: (l) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-gray-900 tabular-nums">
+          {l.receipt.receiptNumber}
+        </span>
+        <span className="text-xs text-gray-500">
+          {l.receipt.commodity}
+          {l.receipt.grade ? ` · ${l.receipt.grade}` : ""}
+        </span>
+      </div>
+    ),
+  },
+  {
+    key: "client",
+    header: "Client",
+    className: "whitespace-nowrap",
+    cell: (l) => (
+      <div className="flex flex-col">
+        <span className="text-gray-900">{l.client.name}</span>
+        <span className="text-xs text-gray-500">{l.warehouse.name}</span>
+      </div>
+    ),
+  },
+  {
+    key: "original",
+    header: "Original qty",
+    className: "whitespace-nowrap",
+    align: "right",
+    hideOnMobile: true,
+    cell: (l) => formatQtyUnit(l.quantity, l.receipt.unit),
+  },
+  {
+    key: "remaining",
+    header: "Remaining",
+    className: "whitespace-nowrap",
+    align: "right",
+    cell: (l) => (
+      <span className="font-medium text-gray-900">
+        {formatQtyUnit(l.remainingQuantity, l.receipt.unit)}
+      </span>
+    ),
+  },
+  {
+    key: "valuation",
+    header: "Current value",
+    className: "whitespace-nowrap",
+    align: "right",
+    cell: (l) => (
+      <span className="font-medium text-gray-900">
+        {formatNaira(l.currentValuation)}
+      </span>
+    ),
+  },
+  {
+    key: "placed",
+    header: "Placed",
+    className: "whitespace-nowrap",
+    hideOnMobile: true,
+    cell: (l) => <span className="text-gray-500">{formatDate(l.placedAt)}</span>,
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (l) => <StatusBadge status={l.status} />,
+  },
+];
+
 /**
  * The financier's live book of liens. Liens are created automatically when a
  * pledge is accepted and lifted through approved release requests — there is
  * no manual "place lien" operation.
  */
 export const LienPortfolio = () => {
-  const { openDrawer, closeDrawer } = useDrawerContext();
   const [status, setStatus] = useState<LienStatus | "ALL">("ACTIVE");
   const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebouncedValue(search.trim(), 300);
+  const [page, setPage] = useState(1);
 
-  const openDetail = (lien: Lien) =>
-    openDrawer({
-      component: <LienDetailDrawer lien={lien} onClose={closeDrawer} />,
-      size: "42%",
-    });
-
-  const liensQuery = useFinancierLiens(
-    status === "ALL" ? undefined : { status },
+  // `?lien=<id>` opens a lien: notifications and shared links land here.
+  const { open: openDetail } = useLinkedDrawer<Lien>(
+    "lien",
+    useFinancierLien,
+    (lien, close) => ({
+      title: "Lien details",
+      component: <LienDetailDrawer lien={lien} onClose={close} />,
+      size: "md",
+    }),
   );
 
-  const liens = useMemo(() => {
-    const items = liensQuery.data?.items ?? [];
-    if (!search.trim()) return items;
-    const q = search.trim().toLowerCase();
-    return items.filter(
-      (l) =>
-        l.client.name.toLowerCase().includes(q) ||
-        l.receipt.receiptNumber.toLowerCase().includes(q) ||
-        l.warehouse.name.toLowerCase().includes(q) ||
-        l.receipt.commodity.toLowerCase().includes(q),
-    );
-  }, [liensQuery.data, search]);
+  // A page at a time (R-03), searched on the server (R-17).
+  const liensQuery = useFinancierLiens({
+    ...(status === "ALL" ? {} : { status }),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    page,
+    limit: LIST_PAGE_SIZE,
+  });
+  const liens = liensQuery.data?.items ?? [];
+
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setPage(1);
+  };
 
   return (
-    <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
+    <Page>
       <PageHeader
-        eyebrow="Collateral book"
-        title="Lien Portfolio"
-        subtitle="Every commodity currently pledged to you as collateral — what you're holding, for whom, and what it's worth today. A lien appears when you accept a pledge and clears when you approve the client's release request."
-        icon={<Money size={20} color="#fff" variant="Bold" />}
+        eyebrow="Financier"
+        title="Lien portfolio"
+        description={
+          <>
+            Every commodity pledged to you as collateral: what you hold, for
+            whom, and what it&apos;s worth today. A{" "}
+            <Term name="lien">lien</Term> appears when you accept a pledge and
+            clears when you approve the client&apos;s{" "}
+            <Term name="release">release request</Term>.
+          </>
+        }
       />
 
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <PillTabs
-          layoutId="lien-portfolio-status"
-          tabs={STATUS_TABS}
-          active={status}
-          onChange={setStatus}
-        />
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder="Search client, receipt, warehouse, commodity…"
-          className="w-80"
-        />
-      </div>
-
-      <ListState
-        loading={liensQuery.isLoading}
-        error={liensQuery.isError}
-        empty={liens.length === 0}
-        emptyTitle="No liens in this view"
-        emptyMessage="When you accept a client's pledge, the collateral it secures is listed here."
-        emptyIcon={<ReceiptItem size={22} color="#4A3AFF" variant="Bold" />}
-        onRetry={() => liensQuery.refetch()}
-      />
-
-      {!liensQuery.isLoading && !liensQuery.isError && liens.length > 0 ? (
-        <TableShell
-          minWidth={1020}
-          headers={[
-            "Receipt",
-            "Client",
-            "Warehouse",
-            "Commodity",
-            "Original Qty",
-            "Remaining",
-            "Current Valuation",
-            "Placed",
-            "Status",
-            "",
-          ]}
+      <section className="flex flex-col gap-3">
+        <Toolbar
+          actions={
+            <PillTabs
+              layoutId="lien-portfolio-status"
+              tabs={STATUS_TABS}
+              active={status}
+              onChange={(next) => {
+                setStatus(next);
+                setPage(1);
+              }}
+            />
+          }
         >
-          {liens.map((lien) => (
-            <tr
-              key={lien.id}
-              onClick={() => openDetail(lien)}
-              className={`${rowClass} cursor-pointer group`}
-            >
-              <td className={cellClass}>
-                <span className="inline-flex items-center gap-2">
-                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#F4F3FF] flex-shrink-0">
-                    <ReceiptItem size={14} color="#5925DC" variant="Bold" />
-                  </span>
-                  <span className="font-mono font-semibold text-xs tracking-wide group-hover:text-[#5925DC] transition-colors">
-                    {lien.receipt.receiptNumber}
-                  </span>
-                </span>
-              </td>
-              <td className={`${cellClass} font-medium`}>{lien.client.name}</td>
-              <td className={cellMuted}>{lien.warehouse.name}</td>
-              <td className={cellClass}>
-                {lien.receipt.commodity}
-                {lien.receipt.grade ? (
-                  <span className="text-[#667085]"> · {lien.receipt.grade}</span>
-                ) : null}
-              </td>
-              <td className={`${cellClass} tabular-nums`}>
-                {lien.quantity} {formatUnit(lien.receipt.unit)}
-              </td>
-              <td className={`${cellClass} tabular-nums font-medium`}>
-                {lien.remainingQuantity} {formatUnit(lien.receipt.unit)}
-              </td>
-              <td className={`${cellClass} tabular-nums font-semibold`}>
-                {formatNaira(lien.currentValuation)}
-              </td>
-              <td className={cellMuted}>{formatDate(lien.placedAt)}</td>
-              <td className="py-3.5 px-4">
-                <StatusPill
-                  style={STATUS_PILLS[lien.status] ?? STATUS_PILLS.ACTIVE}
-                />
-              </td>
-              <td className="py-3.5 px-4 text-right">
-                <span className="text-xs font-semibold text-[#5925DC] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                  View
-                </span>
-              </td>
-            </tr>
-          ))}
-        </TableShell>
-      ) : null}
-    </div>
+          <SearchField
+            value={search}
+            onChange={changeSearch}
+            placeholder="Search client, receipt or warehouse"
+            className="sm:w-96"
+          />
+        </Toolbar>
+
+        <DataTable
+          columns={columns}
+          rows={liens}
+          getRowId={(l) => l.id}
+          loading={liensQuery.isLoading}
+          error={liensQuery.isError}
+          onRetry={() => liensQuery.refetch()}
+          onRowClick={openDetail}
+          minWidth={720}
+          pagination={{
+            page,
+            totalPages: liensQuery.data?.totalPages ?? 1,
+            total: liensQuery.data?.total,
+            onChange: setPage,
+          }}
+          empty={
+            search.trim()
+              ? {
+                  title: "No liens match your search",
+                  description: "Try a different client, receipt or warehouse.",
+                }
+              : {
+                  title: "No liens in this view",
+                  description:
+                    "When you accept a client's pledge, the collateral it secures is listed here.",
+                }
+          }
+        />
+      </section>
+    </Page>
   );
 };

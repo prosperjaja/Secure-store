@@ -11,6 +11,7 @@ import {
 import { Paginated } from "../../api/types/common";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
+import { useIdempotencyKeys } from "../../lib/idempotency";
 
 export const myReleaseRequestsKey = (params?: ReleaseRequestListParams) =>
   ["release-requests", "mine", params ?? {}] as const;
@@ -30,13 +31,19 @@ export const useMyReleaseRequests = (params?: ReleaseRequestListParams) => {
 
 export const useCreateReleaseRequest = () => {
   const queryClient = useQueryClient();
+  // A re-sent request (a dropped connection) isn't made twice.
+  const keys = useIdempotencyKeys();
 
   return useMutation({
     mutationFn: async (payload: CreateReleaseRequestPayload) => {
-      const { data } = await collateralRoutes.createReleaseRequest(payload);
+      const { data } = await collateralRoutes.createReleaseRequest(
+        payload,
+        keys.keyFor(payload),
+      );
       return data.responseData;
     },
     onSuccess: () => {
+      keys.renew();
       notifySuccess(
         "Release request sent — your financier will review it.",
         "Release requested",
