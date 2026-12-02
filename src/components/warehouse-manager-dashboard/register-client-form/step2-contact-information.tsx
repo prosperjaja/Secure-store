@@ -8,11 +8,14 @@ import { Select } from "../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../types/client-registration";
 import { useNigerianStates } from "../../../hooks/reference/use-nigerian-states";
 import { useLgas } from "../../../hooks/reference/use-lgas";
-import { SectionHeading } from "./ui";
+import { FieldErrors, SectionHeading } from "./ui";
+import { gray, semantic } from "../../ui/tokens";
 
 interface Step2Props {
   formData: ClientRegistrationFormData;
   onFormDataChange: (data: ClientRegistrationFormData) => void;
+  /** Inline errors from Continue, keyed by field. */
+  errors?: FieldErrors;
   /**
    * BE-generated login alias (e.g. `firstname.lastname@securestore.com`).
    * Surfaced as a read-only hint under the editable Email Address field
@@ -26,6 +29,7 @@ interface Step2Props {
 export const Step2ContactInformation = ({
   formData,
   onFormDataChange,
+  errors,
   loginAlias,
 }: Step2Props) => {
   const states = useNigerianStates();
@@ -78,83 +82,72 @@ export const Step2ContactInformation = ({
         icon={Call}
         title="Contact information"
         subtitle="How can we reach the depositor?"
-        grad="from-[#12B76A] to-[#3CCB7F]"
+        grad="from-success-500 to-success-400"
       />
 
-      <div className="grid grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-white p-5 sm:grid-cols-2">
         {/* Phone Number — digits-only, optional leading + for the dial code */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Phone Number
-          </label>
-          <TextInput
-            placeholder="+234"
-            value={formData.phoneNumber || ""}
-            onChange={(e) => {
-              const raw = e.target.value;
-              // Allow a single leading "+" then digits only; reject everything else.
-              const hasPlus = raw.startsWith("+");
-              const digits = raw.replace(/\D/g, "");
-              handleChange("phoneNumber", hasPlus ? `+${digits}` : digits);
-            }}
-            inputMode="tel"
-            type="tel"
-            maxLength={16}
-          />
-        </div>
+        <TextInput
+          label="Phone number"
+          withAsterisk
+          placeholder="+234"
+          value={formData.phoneNumber || ""}
+          onChange={(e) => {
+            const raw = e.target.value;
+            // Allow a single leading "+" then digits only; reject everything else.
+            const hasPlus = raw.startsWith("+");
+            const digits = raw.replace(/\D/g, "");
+            handleChange("phoneNumber", hasPlus ? `+${digits}` : digits);
+          }}
+          inputMode="tel"
+          type="tel"
+          maxLength={16}
+          error={errors?.phoneNumber}
+        />
 
         {/* Email Address — the client's real inbox (BE field: contactEmail).
             Distinct from the @securestore.com login alias the BE generates,
             which is shown below as a read-only hint in edit mode. */}
         <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Email Address
-          </label>
           <TextInput
+            label="Email address"
+            withAsterisk
             placeholder="Johndoe@gmail.com"
             type="email"
             value={formData.email || ""}
             onChange={(e) => handleChange("email", e.target.value)}
+            error={errors?.email}
           />
           {loginAlias && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#667085]">
-              <InfoCircle size={12} color="#667085" variant="Bold" />
+            <span className="inline-flex items-center gap-1 text-xs text-gray-500">
+              <InfoCircle size={12} color={gray[500]} variant="Bold" />
               Login username:{" "}
-              <span className="font-mono text-[#475467]">{loginAlias}</span>
+              <span className="font-mono text-gray-600">{loginAlias}</span>
               &nbsp;· auto-generated, cannot be changed
             </span>
           )}
         </div>
 
         {/* State of Origin — sourced from /reference/nigerian-states */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            State of origin
-          </label>
-          <Select
-            placeholder={
-              states.isLoading ? "Loading states…" : "Select state here"
-            }
-            value={formData.stateOfOrigin || ""}
-            onChange={(value) => handleChange("stateOfOrigin", value)}
-            data={stateOptions}
-            searchable
-            disabled={states.isLoading}
-            nothingFoundMessage={
-              states.isError ? "Couldn't load states" : "No matches"
-            }
-            styles={{
-              dropdown: { color: "#000" },
-            }}
-          />
-        </div>
+        <Select
+          label="State of origin"
+          placeholder={
+            states.isLoading ? "Loading states…" : "Select state here"
+          }
+          value={formData.stateOfOrigin || ""}
+          onChange={(value) => handleChange("stateOfOrigin", value)}
+          data={stateOptions}
+          searchable
+          disabled={states.isLoading}
+          nothingFoundMessage={
+            states.isError ? "Couldn't load states" : "No matches"
+          }
+        />
 
         {/* Local Government Area — cascaded by state */}
         <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Local Government Area
-          </label>
           <Select
+            label="Local government area"
             placeholder={
               !formData.stateOfOrigin
                 ? "Pick a state first"
@@ -172,41 +165,30 @@ export const Step2ContactInformation = ({
             nothingFoundMessage={
               lgas.isError ? "Couldn't load LGAs" : "No matches"
             }
-            styles={{
-              dropdown: { color: "#000" },
-            }}
           />
           {noLgasForState && lgaProvenanceNote && (
-            <span className="inline-flex items-start gap-1 text-[11px] text-[#B54708]">
-              <InfoCircle size={12} color="#B54708" variant="Bold" />
+            <span className="inline-flex items-start gap-1 text-xs text-warning-700">
+              <InfoCircle size={12} color={semantic.warning[700]} variant="Bold" />
               {lgaProvenanceNote}
             </span>
           )}
         </div>
 
         {/* Residential Address */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Residential Address
-          </label>
-          <TextInput
-            placeholder="Enter address here"
-            value={formData.residentialAddress || ""}
-            onChange={(e) => handleChange("residentialAddress", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Residential address"
+          placeholder="Enter address here"
+          value={formData.residentialAddress || ""}
+          onChange={(e) => handleChange("residentialAddress", e.target.value)}
+        />
 
         {/* National ID / BVN */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            National ID / BVN (Optional)
-          </label>
-          <TextInput
-            placeholder="Enter ID Number"
-            value={formData.nationalId || ""}
-            onChange={(e) => handleChange("nationalId", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="National ID or BVN (optional)"
+          placeholder="Enter ID Number"
+          value={formData.nationalId || ""}
+          onChange={(e) => handleChange("nationalId", e.target.value)}
+        />
       </div>
     </div>
   );

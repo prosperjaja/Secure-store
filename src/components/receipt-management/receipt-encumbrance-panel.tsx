@@ -1,19 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { Skeleton } from "@mantine/core";
-import { Bank, Coin } from "iconsax-reactjs";
 
 import { ReceiptEncumbranceDetail } from "@/src/api/types/collateral";
 import { useCancelPledge } from "@/src/hooks/collateral/use-pledges";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-import { ActionButton } from "../shared/collateral-ui";
-
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+import { Button } from "../ui/mantine/button";
+import { GlossaryTerm, Term } from "../shared/term";
+import { StatusBadge } from "../ui/status-badge";
+import { formatDate, formatQty, formatUnit } from "../../lib/format";
 
 type ReceiptEncumbrancePanelProps = {
   detail?: ReceiptEncumbranceDetail;
@@ -30,6 +25,8 @@ export const ReceiptEncumbrancePanel = ({
   loading,
 }: ReceiptEncumbrancePanelProps) => {
   const cancelPledge = useCancelPledge();
+  // Cancelling asks first, in the row (R-34).
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   if (loading) {
     return (
@@ -46,108 +43,128 @@ export const ReceiptEncumbrancePanel = ({
   const hasAny =
     Number(encumbrance.pledgePending) > 0 || Number(encumbrance.liened) > 0;
 
+  const strip: {
+    label: string;
+    term: GlossaryTerm;
+    value: string | number | null | undefined;
+    note?: string;
+  }[] = [
+    { label: "Free", term: "free", value: encumbrance.available },
+    { label: "Pledge pending", term: "pledge", value: encumbrance.pledgePending },
+    {
+      label: "Under lien",
+      term: "lien",
+      value: encumbrance.liened,
+      note:
+        Number(encumbrance.releasePending) > 0
+          ? `${formatQty(encumbrance.releasePending)} release pending`
+          : undefined,
+    },
+  ];
+
   return (
-    <section className="flex flex-col gap-2">
-      <h4 className="text-sm font-semibold text-[#101828] flex items-center gap-2">
-        <Coin size={14} color="#667085" variant="Bold" />
+    <section className="flex flex-col gap-3">
+      <h4 className="text-sm font-semibold text-gray-900">
         Collateral position
       </h4>
 
-      {/* Free / pledge-pending / liened strip */}
-      <div className="rounded-xl border border-gray-100 bg-white grid grid-cols-3 divide-x divide-gray-100 overflow-hidden">
-        <div className="p-3.5 flex flex-col gap-0.5 bg-[radial-gradient(120%_120%_at_0%_0%,#ECFDF3_0%,#FFFFFF_60%)]">
-          <span className="text-[10px] font-semibold text-[#067647] uppercase tracking-wider">
-            Free
-          </span>
-          <span className="text-base font-bold text-[#067647] tabular-nums">
-            {encumbrance.available}{" "}
-            <span className="text-xs font-semibold">{unit}</span>
-          </span>
-        </div>
-        <div className="p-3.5 flex flex-col gap-0.5 bg-[radial-gradient(120%_120%_at_50%_0%,#FFFAEB_0%,#FFFFFF_60%)]">
-          <span className="text-[10px] font-semibold text-[#B54708] uppercase tracking-wider">
-            Pledge Pending
-          </span>
-          <span className="text-base font-bold text-[#B54708] tabular-nums">
-            {encumbrance.pledgePending}{" "}
-            <span className="text-xs font-semibold">{unit}</span>
-          </span>
-        </div>
-        <div className="p-3.5 flex flex-col gap-0.5 bg-[radial-gradient(120%_120%_at_100%_0%,#FEF3F2_0%,#FFFFFF_60%)]">
-          <span className="text-[10px] font-semibold text-[#B42318] uppercase tracking-wider">
-            Under Lien
-          </span>
-          <span className="text-base font-bold text-[#B42318] tabular-nums">
-            {encumbrance.liened}{" "}
-            <span className="text-xs font-semibold">{unit}</span>
-          </span>
-          {Number(encumbrance.releasePending) > 0 && (
-            <span className="text-[10px] text-[#667085]">
-              {encumbrance.releasePending} release pending
+      <div className="grid grid-cols-3 divide-x divide-gray-100 rounded-lg border border-gray-200">
+        {strip.map((c) => (
+          <div key={c.label} className="flex min-w-0 flex-col gap-0.5 p-3">
+            <span className="text-xs text-gray-500">
+              <Term name={c.term}>{c.label}</Term>
             </span>
-          )}
-        </div>
+            <span className="text-sm font-semibold text-gray-900 tabular-nums sm:text-base">
+              {formatQty(c.value)}{" "}
+              <span className="text-xs font-medium text-gray-500">{unit}</span>
+            </span>
+            {c.note && <span className="text-xs text-gray-500">{c.note}</span>}
+          </div>
+        ))}
       </div>
 
       {hasAny && (
-        <div className="flex flex-col gap-2">
+        <ul className="flex flex-col divide-y divide-gray-100 rounded-lg border border-gray-200">
           {liens.map((lien) => (
-            <div
+            <li
               key={lien.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3"
+              className="flex items-center justify-between gap-3 px-3.5 py-3"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#FEF3F2] flex-shrink-0">
-                  <Bank size={15} color="#B42318" variant="Bold" />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="truncate text-sm font-medium text-gray-900">
+                  {lien.financier.name}
                 </span>
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="text-sm font-semibold text-[#101828] truncate">
-                    {lien.financier.name}
-                  </span>
-                  <span className="text-xs text-[#667085]">
-                    {lien.quantity} {unit} under lien · since{" "}
-                    {fmtDate(lien.placedAt)}
-                  </span>
-                </div>
+                <span className="text-xs text-gray-500 tabular-nums">
+                  {formatQty(lien.quantity)} {unit} under lien since{" "}
+                  {formatDate(lien.placedAt)}
+                </span>
               </div>
-              <span className="text-[11px] font-semibold text-[#B42318] bg-[#FEF3F2] ring-1 ring-inset ring-[#B42318]/15 px-2.5 py-1 rounded-full shrink-0">
-                {lien.status === "PARTIALLY_RELEASED"
-                  ? "Partially released"
-                  : "Liened"}
-              </span>
-            </div>
+              <StatusBadge
+                status={lien.status === "PARTIALLY_RELEASED" ? lien.status : "LIEN"}
+              />
+            </li>
           ))}
 
           {pendingPledges.map((pledge) => (
-            <div
+            <li
               key={pledge.id}
-              className="flex items-center justify-between gap-3 rounded-xl ring-1 ring-[#FEDF89]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#FFF6E1_0%,#FFFFFF_55%)] px-3.5 py-3"
+              className="flex items-center justify-between gap-3 px-3.5 py-3"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#FEDF89] flex-shrink-0">
-                  <Bank size={15} color="#B54708" variant="Bold" />
-                </span>
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="text-sm font-semibold text-[#101828] truncate">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-sm font-medium text-gray-900">
                     {pledge.financierName}
                   </span>
-                  <span className="text-xs text-[#667085]">
-                    Pledge pending · {pledge.quantity} {unit} ·
-                    expires {fmtDate(pledge.expiresAt)}
+                  <StatusBadge status="HELD_PLEDGE_PENDING" />
+                </span>
+                <span className="text-xs text-gray-500 tabular-nums">
+                  {formatQty(pledge.quantity)} {unit} · expires{" "}
+                  {formatDate(pledge.expiresAt)}
+                </span>
+                {confirmingId === pledge.id && (
+                  <span className="text-xs text-gray-600">
+                    Cancel this pledge? The financier can no longer accept it,
+                    and the volume is free again.
                   </span>
-                </div>
+                )}
               </div>
-              <ActionButton
-                variant="ghostDanger"
-                size="sm"
-                disabled={cancelPledge.isPending}
-                onClick={() => cancelPledge.mutate(pledge.id)}
-              >
-                Cancel
-              </ActionButton>
-            </div>
+              {confirmingId === pledge.id ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    variant="subtle"
+                    size="xs"
+                    disabled={cancelPledge.isPending}
+                    onClick={() => setConfirmingId(null)}
+                  >
+                    Keep
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    loading={cancelPledge.isPending}
+                    onClick={() =>
+                      cancelPledge.mutate(pledge.id, {
+                        onSuccess: () => setConfirmingId(null),
+                      })
+                    }
+                  >
+                    Cancel pledge
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  className="shrink-0"
+                  disabled={cancelPledge.isPending}
+                  onClick={() => setConfirmingId(pledge.id)}
+                >
+                  Cancel
+                </Button>
+              )}
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </section>
   );

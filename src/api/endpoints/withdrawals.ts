@@ -4,7 +4,7 @@ import { ApiResponse } from "../types/common";
 import {
   CalculateWithdrawalPayload,
   CalculateWithdrawalResponse,
-  ConfirmPaymentPayload,
+  CancelWithdrawalPayload,
   ConfirmPaymentResponse,
   CreateWithdrawalPayload,
   CreateWithdrawalResponse,
@@ -18,6 +18,7 @@ import {
   WithdrawalPrefill,
   WithdrawalRecord,
 } from "../types/withdrawals";
+import { withIdempotencyKey } from "../../lib/idempotency";
 
 export const withdrawalRoutes = {
   eligibleReceipts: (params?: EligibleReceiptsParams) =>
@@ -36,17 +37,29 @@ export const withdrawalRoutes = {
       data
     ),
 
-  create: (data: CreateWithdrawalPayload) =>
-    api.post<ApiResponse<CreateWithdrawalResponse>>("/withdrawals", data),
+  create: (data: CreateWithdrawalPayload, idempotencyKey?: string) =>
+    api.post<ApiResponse<CreateWithdrawalResponse>>(
+      "/withdrawals",
+      data,
+      withIdempotencyKey(idempotencyKey),
+    ),
 
   /**
-   * Gated for the WM on-behalf flow — the body carries the OTP the WM read
-   * back from the client. Client-self callers pass an empty body and the
-   * backend's gate is a no-op.
+   * Records the payment and locks the fee (`paidAmount`, `paidAt`,
+   * `feeLockedThrough`). No code: the client confirmed the withdrawal when
+   * it was filed, even when a manager filed it for them (batch 2B).
    */
-  confirmPayment: (id: string, data?: ConfirmPaymentPayload) =>
+  confirmPayment: (id: string) =>
     api.post<ApiResponse<ConfirmPaymentResponse>>(
       `/withdrawals/${id}/confirm-payment`,
+      {}
+    ),
+
+  /** Cancel before payment is confirmed (the client, a tenant admin, or an
+   *  assigned manager). After payment it's 409; an admin rejects instead. */
+  cancel: (id: string, data?: CancelWithdrawalPayload) =>
+    api.post<ApiResponse<WithdrawalRecord>>(
+      `/withdrawals/${id}/cancel`,
       data ?? {}
     ),
 
@@ -54,17 +67,14 @@ export const withdrawalRoutes = {
     api.get<ApiResponse<WithdrawalDetail>>(`/withdrawals/${id}`),
 
   /**
-   * Live fee preview before dispatch. Returns the provisional fees on the
-   * row alongside what would be billed if dispatch fired right now (so the
-   * WM can show the client the storage that's accrued since the request).
+   * What dispatching right now would charge: the locked fee, plus a late
+   * fee when the goods leave after the paid-for period (`delta`).
    */
   feeQuote: (id: string) =>
     api.get<ApiResponse<WithdrawalFeeQuoteResponse>>(
       `/withdrawals/${id}/fee-quote`
     ),
 
-  summaryPdf: (id: string) =>
-    api.get<Blob>(`/withdrawals/${id}/summary.pdf`, { responseType: "blob" }),
 
   /**
    * TA approves a withdrawal that already has the client's payment

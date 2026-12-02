@@ -1,58 +1,42 @@
 "use client";
 
+import { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Buildings2,
-  Money,
-  People,
-  ReceiptItem,
-  Unlock,
-} from "iconsax-reactjs";
+import { CopyButton, Tooltip } from "@mantine/core";
+import { Copy, Money, TickCircle, Unlock } from "iconsax-reactjs";
 
 import { Lien } from "@/src/api/types/collateral";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-import {
-  ActionButton,
-  DrawerShell,
-  PILL,
-  PillStyle,
-  SectionCard,
-  StatusPill,
-} from "../shared/collateral-ui";
-import { StatTile } from "../shared/analytics-ui";
+import { formatDate, formatQty, formatUnit } from "@/src/lib/format";
+import { DrawerShell } from "../shared/collateral-ui";
+import { formatNaira } from "../financier-dashboard/money";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { brand, gray } from "../ui/tokens";
 
-const STATUS_PILLS: Record<string, PillStyle> = {
-  ACTIVE: PILL.green("Active"),
-  PARTIALLY_RELEASED: PILL.amber("Partially Released"),
-  RELEASED: PILL.gray("Released"),
-  FORCE_RELEASED: PILL.red("Force Released"),
-};
+const Row = ({ label, value }: { label: string; value: ReactNode }) => (
+  <div className="flex items-start justify-between gap-4 px-4 py-2.5">
+    <dt className="shrink-0 text-sm text-gray-500">{label}</dt>
+    <dd className="min-w-0 text-right text-sm font-medium text-gray-900">
+      {value}
+    </dd>
+  </div>
+);
 
-const naira = (v?: string | null) => {
-  const n = Number(v);
-  if (v == null || Number.isNaN(n)) return "—";
-  if (n >= 1_000_000_000) return `₦${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(1)}M`;
-  return `₦${n.toLocaleString()}`;
-};
-
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
-
-const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
-  <div className="flex items-start justify-between gap-4 px-3.5 py-2.5">
-    <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider pt-0.5">
-      {label}
-    </span>
-    <span className="text-sm font-medium text-[#101828] text-right min-w-0">
+const Figure = ({
+  label,
+  value,
+  caption,
+}: {
+  label: string;
+  value: string;
+  caption: string;
+}) => (
+  <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-4">
+    <span className="text-sm text-gray-500">{label}</span>
+    <span className="text-xl font-semibold text-gray-900 tabular-nums">
       {value}
     </span>
+    <span className="text-xs text-gray-500">{caption}</span>
   </div>
 );
 
@@ -83,91 +67,74 @@ export const LienDetailDrawer = ({
       title={lien.receipt.receiptNumber}
       subtitle={`${lien.receipt.commodity}${
         lien.receipt.grade ? ` · ${lien.receipt.grade}` : ""
-      } — held against ${lien.client.name}`}
-      icon={<Money size={20} color="#fff" variant="Bold" />}
+      }, held against ${lien.client.name}`}
+      icon={<Money size={20} color="#fff" />}
       onClose={onClose}
       footer={
         <>
-          <ActionButton variant="subtle" onClick={onClose}>
+          <Button variant="default" onClick={onClose}>
             Close
-          </ActionButton>
-          <ActionButton
+          </Button>
+          <Button
             variant="primary"
+            leftSection={<Unlock size={16} color="#fff" />}
             onClick={() => {
               onClose();
               router.push("/pledge-requests");
             }}
           >
-            <Unlock size={15} color="#fff" />
             Release requests
-          </ActionButton>
+          </Button>
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-2.5">
-        <StatTile
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Figure
           label="Still held"
-          value={`${lien.remainingQuantity} ${unit}`}
-          sub={`of ${lien.quantity} ${unit} originally`}
-          tone="violet"
-          icon={<ReceiptItem size={16} color="#fff" variant="Bold" />}
+          value={`${formatQty(lien.remainingQuantity)} ${unit}`}
+          caption={`of ${formatQty(lien.quantity)} ${unit} originally`}
         />
-        <StatTile
+        <Figure
           label="Current value"
-          value={naira(lien.currentValuation)}
-          sub="At today's market price"
-          tone="amber"
-          icon={<Money size={16} color="#fff" variant="Bold" />}
+          value={formatNaira(lien.currentValuation)}
+          caption="At today's market price"
         />
       </div>
 
-      {/* Release progress */}
       {released > 0 && (
-        <SectionCard
-          icon={<Unlock size={16} color="currentColor" variant="Bold" />}
-          iconColor="#0E9384"
-          iconBg="bg-[#F0FDF9]"
-          tint="bg-white"
-          ring="ring-[#E4E7EC]"
-          title="Released so far"
-          subtitle="Volume you've already let go through approved release requests."
-        >
-          <div className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between">
-              <span className="text-xl font-bold text-[#0E9384] tabular-nums">
-                {released.toLocaleString()} {unit}
-              </span>
-              <span className="text-xs text-[#667085]">
-                {releasedPct}% of the original lien
-              </span>
-            </div>
-            <span className="h-2 rounded-full bg-[#F2F4F7] overflow-hidden">
-              <span
-                className="block h-full rounded-full bg-[#0E9384]"
-                style={{ width: `${Math.min(100, releasedPct)}%` }}
-              />
+        <section className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="text-sm font-semibold text-gray-900">
+              Released so far
+            </h3>
+            <span className="text-xs text-gray-500">
+              {releasedPct}% of the original lien
             </span>
           </div>
-        </SectionCard>
+          <span className="text-lg font-semibold text-gray-900 tabular-nums">
+            {formatQty(released)} {unit}
+          </span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+            <span
+              className="block h-full rounded-full bg-brand-600"
+              style={{ width: `${Math.min(100, releasedPct)}%` }}
+            />
+          </span>
+          <p className="text-xs text-gray-500">
+            Volume already let go through approved release requests.
+          </p>
+        </section>
       )}
 
-      <SectionCard
-        icon={<People size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
-        tint="bg-white"
-        ring="ring-[#E4E7EC]"
-        title="Collateral"
-      >
-        <div className="rounded-xl border border-gray-100 bg-white divide-y divide-gray-100">
+      <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+        <h3 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-900">
+          Collateral
+        </h3>
+        <dl className="divide-y divide-gray-100">
           <Row label="Borrower" value={lien.client.name} />
           <Row
             label="Receipt"
-            value={
-              <span className="font-mono text-xs tracking-wide">
-                {lien.receipt.receiptNumber}
-              </span>
-            }
+            value={<span className="tabular-nums">{lien.receipt.receiptNumber}</span>}
           />
           <Row
             label="Commodity"
@@ -175,41 +142,51 @@ export const LienDetailDrawer = ({
               lien.receipt.grade ? ` · ${lien.receipt.grade}` : ""
             }`}
           />
-          <Row
-            label="Warehouse"
-            value={
-              <span className="inline-flex items-center gap-1.5">
-                <Buildings2 size={13} color="#98A2B3" />
-                {lien.warehouse.name}
-              </span>
-            }
-          />
+          <Row label="Warehouse" value={lien.warehouse.name} />
           <Row label="Lien placed" value={formatDate(lien.placedAt)} />
           {lien.releasedAt ? (
             <Row label="Fully released" value={formatDate(lien.releasedAt)} />
           ) : null}
+          <Row label="Status" value={<StatusBadge status={lien.status} />} />
           <Row
-            label="Status"
+            label="Lien ID"
             value={
-              <StatusPill
-                style={STATUS_PILLS[lien.status] ?? STATUS_PILLS.ACTIVE}
-              />
+              <span className="inline-flex items-center gap-1.5">
+                <span className="break-all font-mono text-xs text-gray-700">
+                  {lien.id}
+                </span>
+                <CopyButton value={lien.id} timeout={1500}>
+                  {({ copied, copy }) => (
+                    <Tooltip label={copied ? "Copied" : "Copy lien ID"} withArrow>
+                      <button
+                        type="button"
+                        onClick={copy}
+                        aria-label="Copy lien ID"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-gray-100"
+                      >
+                        {copied ? (
+                          <TickCircle size={14} color={brand[600]} />
+                        ) : (
+                          <Copy size={14} color={gray[500]} />
+                        )}
+                      </button>
+                    </Tooltip>
+                  )}
+                </CopyButton>
+              </span>
             }
           />
-        </div>
-      </SectionCard>
+        </dl>
+      </section>
 
-      {/* Where the next action lives */}
-      <div className="rounded-xl ring-1 ring-[#E0DDFF]/70 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] p-3.5">
-        <p className="text-xs text-[#475467] leading-relaxed">
-          <span className="font-semibold text-[#101828]">
-            A lien can&apos;t be lifted from here.
-          </span>{" "}
-          When {lien.client.name} repays, they raise a release request and it
-          lands in your Release Requests inbox for approval. That approval is
-          what frees the commodities.
-        </p>
-      </div>
+      <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-600">
+        <span className="font-medium text-gray-900">
+          A lien can&apos;t be lifted from here.
+        </span>{" "}
+        When {lien.client.name} repays, they raise a release request and it
+        lands in your release requests for approval. That approval is what
+        frees the commodities.
+      </p>
     </DrawerShell>
   );
 };

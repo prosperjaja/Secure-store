@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { adminFinancierRoutes } from "../../api";
 import {
@@ -11,21 +16,34 @@ import { Paginated } from "../../api/types/common";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
 
-export const adminWarehouseLinksKey = (status?: WarehouseLinkStatus) =>
-  ["admin", "warehouse-links", status ?? "all"] as const;
+export type AdminWarehouseLinksParams = {
+  status?: WarehouseLinkStatus;
+  page?: number;
+  limit?: number;
+  /** One bank's links only, for its "Linked warehouses" (R-17). */
+  financierOrgId?: string;
+  /** Every word must match the bank, the warehouse or its code. */
+  search?: string;
+};
 
-export const useAdminWarehouseLinks = (status?: WarehouseLinkStatus) => {
+export const adminWarehouseLinksKey = (params?: AdminWarehouseLinksParams) =>
+  ["admin", "warehouse-links", "list", params ?? {}] as const;
+
+export const useAdminWarehouseLinks = (
+  params?: AdminWarehouseLinksParams,
+  options?: { enabled?: boolean; refetchInterval?: number },
+) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<Paginated<AdminWarehouseLink>>({
-    queryKey: adminWarehouseLinksKey(status),
+    queryKey: adminWarehouseLinksKey(params),
     queryFn: async () => {
-      const { data } = await adminFinancierRoutes.warehouseLinks(
-        status ? { status } : undefined,
-      );
+      const { data } = await adminFinancierRoutes.warehouseLinks(params);
       return data.responseData;
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && (options?.enabled ?? true),
+    refetchInterval: options?.refetchInterval,
+    placeholderData: keepPreviousData,
   });
 };
 

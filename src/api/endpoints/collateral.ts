@@ -12,6 +12,7 @@ import {
   CreatePledgePayload,
   CreateReleaseRequestPayload,
   FinancierDashboardSummary,
+  FinancierMe,
   FinancierOrgAdminItem,
   FinancierOrgStatus,
   FinancierOtpResponse,
@@ -38,6 +39,7 @@ import {
   WarehouseLinkStatus,
 } from "../types/collateral";
 import { ApiResponse, Paginated } from "../types/common";
+import { withIdempotencyKey } from "../../lib/idempotency";
 
 /**
  * Client-side collateral routes (/me/*).
@@ -59,19 +61,34 @@ export const collateralRoutes = {
       params: { warehouseId },
     }),
 
-  createPledge: (data: CreatePledgePayload) =>
-    api.post<ApiResponse<Pledge>>("/me/pledges", data),
+  createPledge: (data: CreatePledgePayload, idempotencyKey?: string) =>
+    api.post<ApiResponse<Pledge>>(
+      "/me/pledges",
+      data,
+      withIdempotencyKey(idempotencyKey),
+    ),
 
   myPledges: (params?: PledgeListParams) =>
     api.get<ApiResponse<Paginated<Pledge>>>("/me/pledges", {
       params: sanitizeParams(params),
     }),
 
+  /** One of the client's own pledges; anyone else's answers 404. */
+  myPledge: (id: string) =>
+    api.get<ApiResponse<Pledge>>(`/me/pledges/${encodeURIComponent(id)}`),
+
   cancelPledge: (id: string) =>
     api.post<ApiResponse<Pledge>>(`/me/pledges/${id}/cancel`),
 
-  createReleaseRequest: (data: CreateReleaseRequestPayload) =>
-    api.post<ApiResponse<ReleaseRequest>>("/me/release-requests", data),
+  createReleaseRequest: (
+    data: CreateReleaseRequestPayload,
+    idempotencyKey?: string,
+  ) =>
+    api.post<ApiResponse<ReleaseRequest>>(
+      "/me/release-requests",
+      data,
+      withIdempotencyKey(idempotencyKey),
+    ),
 
   myReleaseRequests: (params?: ReleaseRequestListParams) =>
     api.get<ApiResponse<Paginated<ReleaseRequest>>>("/me/release-requests", {
@@ -87,10 +104,13 @@ export const collateralRoutes = {
  * Contract: docs/backend-spec-financier.md §3
  */
 export const financierRoutes = {
+  /** Answers for a suspended bank too, so the app can explain it. */
+  me: () => api.get<ApiResponse<FinancierMe>>("/financier/me"),
+
   dashboard: () =>
     api.get<ApiResponse<FinancierDashboardSummary>>("/financier/dashboard"),
 
-  warehouses: (params?: { status?: string }) =>
+  warehouses: (params?: { status?: string; page?: number; limit?: number }) =>
     api.get<ApiResponse<Paginated<WarehouseLink>>>("/financier/warehouses", {
       params: sanitizeParams(params),
     }),
@@ -197,7 +217,12 @@ export const adminFinancierRoutes = {
       data,
     ),
 
-  list: (params?: { status?: FinancierOrgStatus }) =>
+  list: (params?: {
+    status?: FinancierOrgStatus;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) =>
     api.get<ApiResponse<Paginated<FinancierOrgAdminItem>>>(
       "/admin/financiers",
       { params: sanitizeParams(params) },
@@ -225,7 +250,14 @@ export const adminFinancierRoutes = {
       data,
     ),
 
-  warehouseLinks: (params?: { status?: WarehouseLinkStatus }) =>
+  warehouseLinks: (params?: {
+    status?: WarehouseLinkStatus;
+    page?: number;
+    limit?: number;
+    /** One bank's links only (R-17). */
+    financierOrgId?: string;
+    search?: string;
+  }) =>
     api.get<ApiResponse<Paginated<AdminWarehouseLink>>>(
       "/admin/warehouse-links",
       { params: sanitizeParams(params) },

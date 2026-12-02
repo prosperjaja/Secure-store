@@ -8,7 +8,7 @@ import { useAuth } from "../../contexts/auth-context";
 
 export const GRADING_COMMODITIES_KEY = ["grading", "commodities"] as const;
 
-export const useGradingCommodities = () => {
+export const useGradingCommodities = (options?: { enabled?: boolean }) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<GradingCommodity[]>({
@@ -21,7 +21,7 @@ export const useGradingCommodities = () => {
       const obj = (raw ?? {}) as { items?: GradingCommodity[] };
       return Array.isArray(obj.items) ? obj.items : [];
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 };

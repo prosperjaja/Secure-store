@@ -1,3 +1,4 @@
+import type { SentLink } from "./auth";
 import { Unit } from "./common";
 
 /**
@@ -36,6 +37,27 @@ export interface FinancierSummary {
   id: string;
   name: string;
   logoUrl?: string | null;
+}
+
+/** `GET /financier/me`: the signed-in bank user and their bank. It still
+ *  answers for a suspended bank (so the app can say why), not for an
+ *  offboarded one (403 ORG_OFFBOARDED). */
+export interface FinancierMe {
+  user: {
+    id: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email: string;
+    status?: string;
+  };
+  financierOrg: {
+    id: string;
+    name: string;
+    licenseNumber?: string | null;
+    logoUrl?: string | null;
+    status: "ACTIVE" | "SUSPENDED" | "OFFBOARDED";
+    pledgeTtlDays?: number | null;
+  };
 }
 
 export interface ReceiptSummary {
@@ -182,6 +204,10 @@ export interface WarehouseLink {
   id: string;
   warehouse: WarehouseSummary & {
     location?: string | null;
+    /** The warehouse's organisation. Banks work with every organisation's
+     *  warehouses, and the global admin sees every organisation's links. */
+    tenantId?: string | null;
+    tenantName?: string | null;
   };
   status: WarehouseLinkStatus;
   agreementDocUrl?: string | null;
@@ -205,6 +231,7 @@ export interface AvailableWarehouse {
   id: string;
   name: string;
   location?: string | null;
+  tenantId?: string | null;
   tenantName?: string | null;
 }
 
@@ -224,8 +251,13 @@ export interface FinancierDashboardSummary {
     pledges: number;
     releaseRequests: number;
   };
+  /** One row per commodity per organisation: names can repeat across
+   *  organisations, so tell rows apart by id. */
   byCommodity: {
+    commodityId?: string;
     commodity: string;
+    tenantId?: string;
+    tenantName?: string;
     quantity: string;
     unit: Unit | string;
     value: string;
@@ -233,6 +265,8 @@ export interface FinancierDashboardSummary {
   byWarehouse: {
     warehouseId: string;
     name: string;
+    tenantId?: string;
+    tenantName?: string;
     lienedValue: string;
   }[];
   recentActivity: {
@@ -321,22 +355,29 @@ export interface FinancierOrgAdminItem {
   createdAt: string;
 }
 
-/** One-time credentials returned exactly once on user creation. */
+/** A new bank user's sign-in email. No password: they set their own from
+ *  an emailed link (SEC-09). */
 export interface FinancierUserCredentials {
+  /** The new person, for "Send link again". */
+  userId?: string;
   email: string;
-  temporaryPassword: string;
 }
 
 export interface CreateFinancierOrgResponse {
   financierOrg: FinancierOrgAdminItem;
   credentials: FinancierUserCredentials;
+  /** Where the first user's link to set a password went; null when the
+   *  email couldn't be sent. */
+  invite: SentLink | null;
 }
 
 export interface FinancierUserAdminItem {
   id: string;
   firstName: string;
   lastName: string;
-  email: string;
+  /** Global admins only: tenant admins get name, photo and status, without
+   *  email, contact email or phone (batch 2B, decision D-7). */
+  email?: string;
   contactEmail?: string | null;
   phoneNumber?: string | null;
   profilePhotoUrl?: string | null;
@@ -355,6 +396,9 @@ export interface CreateFinancierUserResponse {
     contactEmail?: string | null;
   };
   credentials: FinancierUserCredentials;
+  /** Where their link to set a password went; null when the email
+   *  couldn't be sent. */
+  invite: SentLink | null;
 }
 
 /* ───── Force release (GLOBAL_ADMIN, court-order path) ───── */
@@ -377,7 +421,13 @@ export interface ForceReleaseRecord {
 export interface AdminWarehouseLink {
   id: string;
   financier: FinancierSummary & { licenseNumber?: string | null };
-  warehouse: WarehouseSummary & { location?: string | null };
+  warehouse: WarehouseSummary & {
+    location?: string | null;
+    /** The warehouse's organisation: the global admin sees every
+     *  organisation's requests (batch 2D). */
+    tenantId?: string | null;
+    tenantName?: string | null;
+  };
   status: WarehouseLinkStatus;
   agreementDocUrl?: string | null;
   decisionReason?: string | null;
@@ -418,6 +468,9 @@ export interface PledgeListParams {
   status?: PledgeStatus;
   page?: number;
   limit?: number;
+  /** Words that must each match the client, the receipt number or the
+   *  warehouse (R-17). */
+  search?: string;
 }
 
 export interface LienListParams {
@@ -427,10 +480,16 @@ export interface LienListParams {
   commodity?: string;
   page?: number;
   limit?: number;
+  /** Words that must each match the client, the receipt number or the
+   *  warehouse (R-17). */
+  search?: string;
 }
 
 export interface ReleaseRequestListParams {
   status?: ReleaseRequestStatus;
   page?: number;
   limit?: number;
+  /** Words that must each match the client or a receipt number on the
+   *  request (R-17). */
+  search?: string;
 }

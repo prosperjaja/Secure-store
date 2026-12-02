@@ -1,21 +1,33 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Box1, SearchNormal } from "iconsax-reactjs";
 import { Skeleton } from "@mantine/core";
 import clsx from "clsx";
-import { motion } from "framer-motion";
 
-import { TextInput } from "../ui/mantine/TextInput";
+import { SearchField } from "../ui/filters";
 import { useMyCommodities } from "../../hooks/commodities/use-my-commodities";
 import { EmptyState } from "../shared/empty-state";
 import { ClientCommodity } from "../../api/types/commodities";
-import { formatUnit } from "../request-withdrawal/fee-utils";
+import { formatQty, formatUnit } from "../../lib/format";
 
 interface CommoditySidebarProps {
   selectedCommodityId: string | null;
   onSelectCommodity: (commodity: ClientCommodity) => void;
 }
+
+/** "12 / 20 MT available" when partly locked, otherwise just the total. */
+const quantityLine = (c: ClientCommodity) => {
+  const total = typeof c.totalQuantity === "number" ? c.totalQuantity : null;
+  const available =
+    typeof c.availableQuantity === "number" ? c.availableQuantity : null;
+  if (total === null && available === null) return null;
+  const unit = formatUnit(c.unit);
+  const partial = total !== null && available !== null && available !== total;
+  const figure = partial
+    ? `${formatQty(available)} / ${formatQty(total)}`
+    : formatQty(available ?? total);
+  return `${figure}${unit ? ` ${unit}` : ""}${partial ? " available" : ""}`;
+};
 
 export const CommoditySidebar = ({
   selectedCommodityId,
@@ -34,9 +46,9 @@ export const CommoditySidebar = ({
   const renderBody = () => {
     if (isLoading) {
       return (
-        <div className="flex flex-col gap-2">
-          {Array.from({ length: 5 }).map((_, idx) => (
-            <Skeleton key={idx} height={48} radius="md" />
+        <div className="flex flex-col gap-2 p-3">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <Skeleton key={idx} height={44} radius="md" />
           ))}
         </div>
       );
@@ -48,7 +60,7 @@ export const CommoditySidebar = ({
           tone="error"
           compact
           title="Couldn't load commodities"
-          description="We hit a snag fetching your commodities."
+          description="Something went wrong loading your commodities."
         />
       );
     }
@@ -60,127 +72,71 @@ export const CommoditySidebar = ({
           title={search ? "No matches" : "Nothing stored yet"}
           description={
             search
-              ? "Try a different keyword."
-              : "Commodities you've deposited will show up here."
+              ? "Try a different name."
+              : "Commodities you've deposited appear here."
           }
         />
       );
     }
 
     return (
-      <div className="flex flex-col gap-1">
+      <ul className="flex flex-col gap-0.5 p-2">
         {filtered.map((commodity) => {
           const active = selectedCommodityId === commodity.id;
+          const line = quantityLine(commodity);
           return (
-            <button
-              key={commodity.id}
-              type="button"
-              onClick={() => onSelectCommodity(commodity)}
-              className={clsx(
-                "relative px-3 py-2.5 text-left rounded-xl transition-all cursor-pointer flex items-center gap-2.5 group",
-                active
-                  ? "bg-white shadow-[0_2px_8px_-2px_rgba(56,80,217,0.18),0_1px_2px_rgba(16,24,40,0.04)] border border-[#E0DDFF]"
-                  : "border border-transparent hover:bg-white/60 hover:border-gray-100"
-              )}
-            >
-              {active && (
-                <motion.span
-                  layoutId="commodity-sidebar-accent"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 h-7 w-1 rounded-r-full bg-gradient-to-b from-[#3850d9] to-[#7a4cff]"
-                  transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                />
-              )}
-              <span
+            <li key={commodity.id}>
+              <button
+                type="button"
+                aria-current={active ? "true" : undefined}
+                onClick={() => onSelectCommodity(commodity)}
                 className={clsx(
-                  "inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors shrink-0",
-                  active
-                    ? "bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] text-[#3850d9]"
-                    : "bg-gray-100 text-[#667085] group-hover:bg-[#EEF2FF] group-hover:text-[#3850d9]"
+                  "flex w-full flex-col gap-0.5 rounded-lg px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/30",
+                  active ? "bg-brand-50" : "hover:bg-gray-50"
                 )}
               >
-                <Box1 size={16} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex-1 flex flex-col gap-0.5 min-w-0">
                 <span
                   className={clsx(
-                    "text-sm font-semibold truncate",
-                    active ? "text-[#101828]" : "text-[#344054]"
+                    "truncate text-sm font-medium",
+                    active ? "text-brand-800" : "text-gray-900"
                   )}
                 >
                   {commodity.name}
                 </span>
-                {(() => {
-                  const total =
-                    typeof commodity.totalQuantity === "number"
-                      ? commodity.totalQuantity
-                      : null;
-                  const available =
-                    typeof commodity.availableQuantity === "number"
-                      ? commodity.availableQuantity
-                      : null;
-                  const unit = formatUnit(commodity.unit);
-                  if (total === null && available === null) return null;
-                  const isPartial =
-                    total !== null &&
-                    available !== null &&
-                    available !== total;
-                  const primary = isPartial
-                    ? `${(available ?? 0).toLocaleString()} / ${total!.toLocaleString()}`
-                    : `${(available ?? total ?? 0).toLocaleString()}`;
-                  return (
-                    <span className="flex items-center gap-1.5 text-[11px] text-[#667085]">
-                      <span className="tabular-nums">{primary}</span>
-                      {unit && (
-                        <span
-                          className={clsx(
-                            "inline-flex items-center px-1 py-px rounded text-[9px] font-bold uppercase tracking-wider ring-1 ring-inset",
-                            active
-                              ? "bg-[#F4F3FF] text-[#5925DC] ring-[#E0DDFF]"
-                              : "bg-gray-50 text-[#475467] ring-gray-200"
-                          )}
-                        >
-                          {unit}
-                        </span>
-                      )}
-                      {isPartial && (
-                        <span className="text-[10px] text-[#98A2B3]">
-                          available
-                        </span>
-                      )}
-                    </span>
-                  );
-                })()}
-              </div>
-            </button>
+                {line && (
+                  <span
+                    className={clsx(
+                      "text-xs tabular-nums",
+                      active ? "text-brand-700" : "text-gray-500"
+                    )}
+                  >
+                    {line}
+                  </span>
+                )}
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ul>
     );
   };
 
   return (
-    <aside className="relative w-[280px] bg-gradient-to-b from-white via-[#FAFAFC] to-[#F4F3FF]/30 border-r border-gray-100 flex flex-col gap-4 p-5 z-10">
-      <div className="flex flex-col gap-1.5">
-        <h2 className="text-sm font-bold tracking-tight text-[#101828]">
-          Manage your commodities
+    <aside className="min-w-0 self-start rounded-xl border border-gray-200 bg-white shadow-xs">
+      <div className="flex flex-col gap-3 border-b border-gray-100 p-4">
+        <h2 className="text-base font-semibold tracking-tight text-gray-900">
+          Your commodities
         </h2>
-        <p className="text-xs text-[#667085] leading-relaxed">
-          Select a commodity to view its receipts and detailed information.
-        </p>
+        <SearchField
+          value={search}
+          onChange={setSearch}
+          placeholder="Search commodity"
+          className="sm:w-full"
+        />
       </div>
-
-      <TextInput
-        variant="default"
-        placeholder="Search commodity"
-        leftSection={<SearchNormal size={16} color="#667085" />}
-        value={search}
-        onChange={(e) => setSearch(e.currentTarget.value)}
-        classNames={{
-          input: "!h-10 !pl-10 !text-sm !bg-white",
-        }}
-      />
-
-      {renderBody()}
+      <div className="max-h-[320px] overflow-y-auto lg:max-h-[calc(100vh-280px)]">
+        {renderBody()}
+      </div>
     </aside>
   );
 };

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { adminWarehouseRoutes } from "../../api";
+import { adminWarehouseRoutes, managerRoutes } from "../../api";
 import {
   AssignWarehouseManagersPayload,
   WarehouseManagerAssignment,
@@ -10,6 +10,7 @@ import {
 } from "../../api/types/admin-warehouses";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
+import { DESK_PASSWORD_NOTE, notifyRosterError } from "../../lib/roster";
 
 import { adminWarehouseDetailKey } from "./use-admin-warehouse";
 
@@ -59,8 +60,29 @@ export const useWarehouseManagers = (id?: string | null) => {
   });
 };
 
-export const useAssignWarehouseManagers = (warehouseId?: string | null) => {
+/** A roster change touches the warehouse (detail, managers, desk password
+ *  state) and the managers on both sides. */
+const useInvalidateRoster = (warehouseId?: string | null) => {
   const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({
+      queryKey: warehouseManagersKey(warehouseId),
+    });
+    queryClient.invalidateQueries({
+      queryKey: adminWarehouseDetailKey(warehouseId),
+    });
+    queryClient.invalidateQueries({ queryKey: ["admin", "warehouses"] });
+    // Each manager's own warehouse list, and the managers table.
+    queryClient.invalidateQueries({ queryKey: ["admin", "manager"] });
+    queryClient.invalidateQueries({ queryKey: ["admin", "managers"] });
+  };
+};
+
+export const useAssignWarehouseManagers = (
+  warehouseId?: string | null,
+  options?: { nameOf?: (managerId: string) => string | null | undefined }
+) => {
+  const invalidate = useInvalidateRoster(warehouseId);
 
   return useMutation({
     mutationFn: async (payload: AssignWarehouseManagersPayload) => {
@@ -70,18 +92,32 @@ export const useAssignWarehouseManagers = (warehouseId?: string | null) => {
       );
       return data;
     },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({
-        queryKey: warehouseManagersKey(warehouseId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: adminWarehouseDetailKey(warehouseId),
-      });
-      queryClient.invalidateQueries({ queryKey: ["admin", "warehouses"] });
-      // A warehouse assignment shows up in the manager's warehouse list too.
-      queryClient.invalidateQueries({ queryKey: ["admin", "managers"] });
-      notifySuccess(data, "Managers assigned");
+    onSuccess: () => {
+      invalidate();
+      notifySuccess(DESK_PASSWORD_NOTE, "Managers assigned");
     },
-    onError: (error) => notifyError(error, "Could not assign managers"),
+    onError: (error) =>
+      notifyRosterError(error, "Could not assign managers", options?.nameOf),
+  });
+};
+
+/** Takes one manager off this warehouse's roster
+ *  (`DELETE /admin/managers/:managerId/warehouses/:warehouseId`). */
+export const useRemoveWarehouseManager = (warehouseId?: string | null) => {
+  const invalidate = useInvalidateRoster(warehouseId);
+
+  return useMutation({
+    mutationFn: async (managerId: string) => {
+      const { data } = await managerRoutes.unassignWarehouse(
+        managerId,
+        warehouseId as string
+      );
+      return data;
+    },
+    onSuccess: () => {
+      invalidate();
+      notifySuccess(DESK_PASSWORD_NOTE, "Manager removed");
+    },
+    onError: (error) => notifyError(error, "Could not remove manager"),
   });
 };

@@ -43,12 +43,12 @@ const initialsFromName = (name?: string | null): string => {
  * and dimmed table rows.
  */
 const TONES = [
-  { bg: "bg-[#EEF2FF]", text: "text-[#3850D9]" },
-  { bg: "bg-[#F4F3FF]", text: "text-[#5925DC]" },
-  { bg: "bg-[#FFF7ED]", text: "text-[#B54708]" },
-  { bg: "bg-[#FEF3F2]", text: "text-[#B42318]" },
-  { bg: "bg-[#ECFDF3]", text: "text-[#067647]" },
-  { bg: "bg-[#EFF8FF]", text: "text-[#175CD3]" },
+  // Calm, non-semantic tints only — an avatar must never read as a status.
+  { bg: "bg-brand-50", text: "text-brand-700" },
+  { bg: "bg-info-50", text: "text-info-700" },
+  { bg: "bg-gold-50", text: "text-gold-700" },
+  { bg: "bg-financed-50", text: "text-financed-700" },
+  { bg: "bg-gray-100", text: "text-gray-700" },
 ] as const;
 
 const pickTone = (key?: string | null) => {

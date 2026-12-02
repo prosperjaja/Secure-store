@@ -25,7 +25,10 @@ export const useRejectWithdrawal = () => {
       return data.responseData;
     },
     onSuccess: () => {
-      notifySuccess("Withdrawal rejected.", "Withdrawal updated");
+      notifySuccess(
+        "Withdrawal rejected. The client is told your reason.",
+        "Withdrawal updated"
+      );
       queryClient.invalidateQueries({ queryKey: ["withdrawals"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "receipts"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "transactions"] });

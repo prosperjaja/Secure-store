@@ -3,27 +3,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@mantine/core";
-import { ArrowRight, ReceiptItem, Unlock } from "iconsax-reactjs";
+import { ArrowRight2 } from "iconsax-reactjs";
 
 import { useFinancierPledges } from "../../hooks/financier/use-financier-pledges";
 import { useFinancierReleaseRequests } from "../../hooks/financier/use-financier-release-requests";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-import { ActionButton, PillTabs } from "../shared/collateral-ui";
-
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-      })
-    : "—";
-
-const formatNaira = (value?: string | null) => {
-  const n = Number(value);
-  if (!value || Number.isNaN(n)) return "—";
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(1)}M`;
-  return `₦${n.toLocaleString()}`;
-};
+import { formatDate, formatQtyUnit } from "../../lib/format";
+import { PillTabs } from "../shared/collateral-ui";
+import { EmptyState } from "../shared/empty-state";
+import { Button } from "../ui/mantine/button";
+import { Card } from "../ui/page";
+import { brand } from "../ui/tokens";
+import { formatNaira } from "./money";
 
 type QueueTab = "pledges" | "releases";
 
@@ -45,15 +35,15 @@ export const PendingQueuesCard = () => {
     tab === "pledges" ? pledgesQuery.isLoading : releasesQuery.isLoading;
   const empty = tab === "pledges" ? pledges.length === 0 : releases.length === 0;
 
+  const openDesk = () => router.push("/pledge-requests");
+
   return (
-    <div className="rounded-2xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(140%_140%_at_0%_0%,#F4F3FF_0%,#FFFFFF_45%)] shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] p-5 flex flex-col gap-4 h-full">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="text-sm font-semibold text-[#101828] flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-[#7a4cff] to-[#5925DC] shadow-[0_6px_14px_-6px_rgba(122,76,255,0.6)]">
-            <ReceiptItem size={15} color="#fff" variant="Bold" />
-          </span>
-          Awaiting your decision
-        </h3>
+    <Card
+      title="Awaiting your decision"
+      description="Pledges and release requests that need a response."
+      className="h-full"
+      flush
+      actions={
         <PillTabs
           layoutId="dashboard-queue-tabs"
           tabs={[
@@ -71,114 +61,97 @@ export const PendingQueuesCard = () => {
           active={tab}
           onChange={setTab}
         />
-      </div>
-
+      }
+    >
       {loading ? (
-        <div className="flex flex-col gap-2">
+        <ul className="divide-y divide-gray-100">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-3 rounded-xl border border-gray-100 px-3.5 py-3"
-            >
-              <Skeleton height={32} width={32} radius="md" />
-              <div className="flex flex-col gap-1.5 flex-1">
+            <li key={i} className="flex items-center gap-3 px-5 py-3.5">
+              <div className="flex flex-1 flex-col gap-1.5">
                 <Skeleton height={11} width="40%" radius="xl" />
                 <Skeleton height={9} width="60%" radius="xl" />
               </div>
-              <Skeleton height={26} width={70} radius="md" />
-            </div>
+              <Skeleton height={28} width={70} radius="md" />
+            </li>
           ))}
-        </div>
+        </ul>
       ) : empty ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-          <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-[#EEF2FF] ring-1 ring-inset ring-[#E0E7FF]">
-            {tab === "pledges" ? (
-              <ReceiptItem size={20} color="#4A3AFF" variant="Bold" />
-            ) : (
-              <Unlock size={20} color="#4A3AFF" variant="Bold" />
-            )}
-          </span>
-          <p className="text-sm font-semibold text-[#101828]">All clear</p>
-          <p className="text-xs text-[#667085] max-w-xs">
-            {tab === "pledges"
+        <EmptyState
+          title="All clear"
+          description={
+            tab === "pledges"
               ? "New pledges from clients in your onboarded warehouses will land here."
-              : "Client requests to lift liens will land here."}
-          </p>
-        </div>
+              : "Client requests to lift liens will land here."
+          }
+        />
       ) : (
-        <div className="flex flex-col gap-2">
-          {tab === "pledges"
-            ? pledges.slice(0, 5).map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3 hover:border-[#E0DDFF] hover:shadow-[0_4px_12px_-6px_rgba(122,76,255,0.25)] transition-all"
-                >
-                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F4F3FF] flex-shrink-0">
-                    <ReceiptItem size={15} color="#5925DC" variant="Bold" />
-                  </span>
-                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                    <span className="text-sm font-semibold text-[#101828] truncate">
-                      {p.client.name}
-                    </span>
-                    <span className="text-xs text-[#667085] truncate">
-                      <span className="font-mono">
-                        {p.receipt.receiptNumber}
-                      </span>{" "}
-                      · {p.quantity} {formatUnit(p.receipt.unit)} ·{" "}
-                      <span className="font-semibold text-[#101828]">
-                        {formatNaira(p.valuationAtPledge)}
+        <>
+          <ul className="divide-y divide-gray-100">
+            {tab === "pledges"
+              ? pledges.slice(0, 5).map((p) => (
+                  <li
+                    key={p.id}
+                    className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-sm font-medium text-gray-900">
+                        {p.client.name}
                       </span>
+                      <span className="truncate text-xs text-gray-500">
+                        <span className="tabular-nums">
+                          {p.receipt.receiptNumber}
+                        </span>{" "}
+                        · {formatQtyUnit(p.quantity, p.receipt.unit)} ·{" "}
+                        <span className="font-medium text-gray-700 tabular-nums">
+                          {formatNaira(p.valuationAtPledge)}
+                        </span>
+                        <span className="sm:hidden">
+                          {" "}
+                          · expires {formatDate(p.expiresAt)}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="hidden shrink-0 whitespace-nowrap text-xs text-gray-500 sm:inline">
+                      Expires {formatDate(p.expiresAt)}
                     </span>
-                  </div>
-                  <span className="text-[11px] text-[#98A2B3] whitespace-nowrap shrink-0">
-                    exp. {formatDate(p.expiresAt)}
-                  </span>
-                  <ActionButton
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => router.push("/pledge-requests")}
+                    <Button variant="default" size="sm" onClick={openDesk}>
+                      Review
+                    </Button>
+                  </li>
+                ))
+              : releases.slice(0, 5).map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50"
                   >
-                    Review
-                  </ActionButton>
-                </div>
-              ))
-            : releases.slice(0, 5).map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3 hover:border-[#FEDF89] hover:shadow-[0_4px_12px_-6px_rgba(220,104,3,0.25)] transition-all"
-                >
-                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#FFFAEB] flex-shrink-0">
-                    <Unlock size={15} color="#B54708" variant="Bold" />
-                  </span>
-                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                    <span className="text-sm font-semibold text-[#101828] truncate">
-                      {r.client.name}
-                    </span>
-                    <span className="text-xs text-[#667085] truncate">
-                      {r.lines.length} receipt{r.lines.length === 1 ? "" : "s"}{" "}
-                      · wants release by {formatDate(r.requestedDate)}
-                    </span>
-                  </div>
-                  <ActionButton
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => router.push("/pledge-requests")}
-                  >
-                    Review
-                  </ActionButton>
-                </div>
-              ))}
-
-          <button
-            type="button"
-            onClick={() => router.push("/pledge-requests")}
-            className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-[#5925DC] hover:bg-[#F4F3FF] transition-colors cursor-pointer"
-          >
-            Open the review desk
-            <ArrowRight size={14} color="#5925DC" />
-          </button>
-        </div>
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-sm font-medium text-gray-900">
+                        {r.client.name}
+                      </span>
+                      <span className="truncate text-xs text-gray-500">
+                        {r.lines.length} receipt
+                        {r.lines.length === 1 ? "" : "s"} · wants release by{" "}
+                        {formatDate(r.requestedDate)}
+                      </span>
+                    </div>
+                    <Button variant="default" size="sm" onClick={openDesk}>
+                      Review
+                    </Button>
+                  </li>
+                ))}
+          </ul>
+          <div className="border-t border-gray-100 px-5 py-3">
+            <button
+              type="button"
+              onClick={openDesk}
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"
+            >
+              Open the review desk
+              <ArrowRight2 size={14} color={brand[700]} />
+            </button>
+          </div>
+        </>
       )}
-    </div>
+    </Card>
   );
 };

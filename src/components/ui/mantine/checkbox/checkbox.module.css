@@ -1,9 +1,59 @@
+/* Calm checkbox: gray hairline box, solid pine when checked. */
 .input {
-  box-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.12), 0px 0px 0px 1px #0f49d8;
+  border: 1px solid var(--color-gray-300);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: var(--shadow-xs);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+
+  &:hover:not(:checked):not(:disabled) {
+    border-color: var(--color-gray-400);
+  }
+
+  &:checked,
+  &[data-indeterminate] {
+    background: var(--color-brand-600);
+    border-color: var(--color-brand-600);
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--color-brand-400);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand-600) 15%, transparent);
+  }
+
+  &[data-error] {
+    border-color: var(--color-danger-500);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    background: var(--color-gray-100);
+    border-color: var(--color-gray-200);
+    box-shadow: none;
+  }
 }
 
-.input:focus-within {
-  box-shadow: 0px 0px 0px 1px var(--color-border-input-selected, #0f49d8) inset,
-    0px 1px 2px 0px rgba(18, 18, 23, 0.05),
-    0px 0px 0px 3px var(--color-violet-100, #0f49d8);
+.icon {
+  color: #fff;
+}
+
+.label {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-gray-700);
+}
+
+.description {
+  font-size: 13px;
+  color: var(--color-gray-500);
+}
+
+.error {
+  font-size: 13px;
+  color: var(--color-danger-600);
 }

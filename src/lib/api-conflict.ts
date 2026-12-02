@@ -39,7 +39,3 @@ export const extractApiConflict = (error: unknown): ApiConflict | null => {
         : undefined,
   };
 };
-
-/** True when the BE blamed a specific input the form can highlight. */
-export const isFieldConflict = (error: unknown): boolean =>
-  Boolean(extractApiConflict(error)?.field);

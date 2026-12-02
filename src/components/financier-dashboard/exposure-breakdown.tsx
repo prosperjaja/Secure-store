@@ -2,18 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@mantine/core";
-import { ArrowRight, Box1, Buildings2 } from "iconsax-reactjs";
+import { ArrowRight } from "iconsax-reactjs";
 
 import { FinancierDashboardSummary } from "../../api/types/collateral";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-
-const formatNaira = (value?: string | null) => {
-  const n = Number(value);
-  if (!value || Number.isNaN(n)) return "—";
-  if (n >= 1_000_000_000) return `₦${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(1)}M`;
-  return `₦${n.toLocaleString()}`;
-};
+import { formatQtyUnit } from "../../lib/format";
+import { Card } from "../ui/page";
+import { formatNaira } from "./money";
 
 type ExposureBreakdownProps = {
   summary?: FinancierDashboardSummary;
@@ -29,6 +23,14 @@ export const ExposureBreakdown = ({
 
   const commodities = summary?.byCommodity ?? [];
   const warehouses = summary?.byWarehouse ?? [];
+  // Name the organisation only when the exposure spans more than one:
+  // two of them can each have a "Maize" or a "Kano Central".
+  const multiOrg =
+    new Set(
+      [...commodities, ...warehouses]
+        .map((r) => r.tenantId)
+        .filter(Boolean)
+    ).size > 1;
 
   const maxCommodity = Math.max(
     1,
@@ -36,74 +38,65 @@ export const ExposureBreakdown = ({
   );
 
   return (
-    <div className="rounded-2xl ring-1 ring-[#B2DDFF]/50 bg-[radial-gradient(140%_140%_at_100%_0%,#EFF8FF_0%,#FFFFFF_45%)] shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] p-5 flex flex-col gap-5 h-full">
-      <div className="flex flex-col gap-3">
-        <div className="flex items-start gap-2.5">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-[#53B1FD] to-[#175CD3] shadow-[0_6px_14px_-6px_rgba(23,92,211,0.55)] flex-shrink-0">
-            <Box1 size={15} color="#fff" variant="Bold" />
-          </span>
-          <div className="flex flex-col">
-            <h3 className="text-sm font-semibold text-[#101828]">
-              Exposure by commodity
-            </h3>
-            <p className="text-[11px] text-[#667085]">
-              What your liened collateral is worth at today&apos;s prices.
-            </p>
-          </div>
+    <Card
+      title="Exposure by commodity"
+      description="What your liened collateral is worth at today's prices."
+      className="h-full"
+      bodyClassName="flex flex-col gap-5"
+    >
+      {loading ? (
+        <div className="flex flex-col gap-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="flex flex-col gap-1.5">
+              <Skeleton height={10} width="55%" radius="xl" />
+              <Skeleton height={6} radius="xl" />
+            </div>
+          ))}
         </div>
-        {loading ? (
-          <div className="flex flex-col gap-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex flex-col gap-1.5">
-                <Skeleton height={10} width="55%" radius="xl" />
-                <Skeleton height={6} radius="xl" />
-              </div>
-            ))}
-          </div>
-        ) : commodities.length === 0 ? (
-          <p className="text-xs text-[#667085]">
-            Accept a pledge to see your exposure split.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {commodities.map((c) => {
-              const share = (Number(c.value) || 0) / maxCommodity;
-              return (
-                <div key={c.commodity} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-semibold text-[#344054]">
+      ) : commodities.length === 0 ? (
+        <p className="text-sm text-gray-500">
+          Accept a pledge to see your exposure split.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-3.5">
+          {commodities.map((c, i) => {
+            const share = (Number(c.value) || 0) / maxCommodity;
+            return (
+              // Rows are per commodity per organisation; names can repeat,
+              // so never key by name.
+              <li
+                key={c.commodityId ?? `${i}-${c.commodity}`}
+                className="flex flex-col gap-1.5"
+              >
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-gray-700">
+                    <span className="font-medium text-gray-900">
                       {c.commodity}
-                      <span className="font-normal text-[#98A2B3]">
-                        {" "}
-                        · {c.quantity} {formatUnit(c.unit)}
-                      </span>
                     </span>
-                    <span className="text-xs font-bold text-[#101828] tabular-nums">
-                      {formatNaira(c.value)}
+                    <span className="text-gray-500">
+                      {" "}
+                      · {formatQtyUnit(c.quantity, c.unit)}
+                      {multiOrg && c.tenantName ? ` · ${c.tenantName}` : ""}
                     </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-white ring-1 ring-inset ring-gray-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#3850d9] to-[#6d2ee8] shadow-[0_0_8px_rgba(109,46,232,0.35)]"
-                      style={{ width: `${Math.max(share * 100, 4)}%` }}
-                    />
-                  </div>
+                  </span>
+                  <span className="shrink-0 font-medium text-gray-900 tabular-nums">
+                    {formatNaira(c.value)}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+                  <div
+                    className="h-full rounded-full bg-brand-600"
+                    style={{ width: `${Math.max(share * 100, 4)}%` }}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      <div className="h-px bg-gray-100" />
-
-      <div className="flex flex-col gap-3">
-        <h3 className="text-sm font-semibold text-[#101828] flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-[#32D583] to-[#067647] shadow-[0_6px_14px_-6px_rgba(6,118,71,0.5)]">
-            <Buildings2 size={15} color="#fff" variant="Bold" />
-          </span>
-          By warehouse
-        </h3>
+      <div className="flex flex-col gap-2 border-t border-gray-100 pt-5">
+        <h3 className="text-sm font-semibold text-gray-900">By warehouse</h3>
         {loading ? (
           <div className="flex flex-col gap-2">
             <Skeleton height={12} radius="xl" />
@@ -113,29 +106,32 @@ export const ExposureBreakdown = ({
           <button
             type="button"
             onClick={() => router.push("/warehouse-management")}
-            className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-[#D0D5DD] px-3.5 py-3 text-xs font-medium text-[#667085] hover:border-[#7a4cff] hover:text-[#5925DC] transition-colors cursor-pointer"
+            className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 px-3.5 py-3 text-left text-sm text-gray-600 transition-colors hover:border-brand-400 hover:text-brand-700"
           >
             Onboard a warehouse to start building coverage
             <ArrowRight size={14} color="currentColor" />
           </button>
         ) : (
-          <div className="flex flex-col gap-1.5">
+          <ul className="flex flex-col divide-y divide-gray-100">
             {warehouses.map((w) => (
-              <div
+              <li
                 key={w.warehouseId}
-                className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 hover:bg-[#FBFAFF] transition-colors"
+                className="flex items-center justify-between gap-3 py-2 text-sm"
               >
-                <span className="text-xs font-medium text-[#344054] truncate">
+                <span className="min-w-0 truncate text-gray-700">
                   {w.name}
+                  {multiOrg && w.tenantName && (
+                    <span className="text-gray-500"> · {w.tenantName}</span>
+                  )}
                 </span>
-                <span className="text-xs font-bold text-[#101828] tabular-nums shrink-0">
+                <span className="shrink-0 font-medium text-gray-900 tabular-nums">
                   {formatNaira(w.lienedValue)}
                 </span>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
-    </div>
+    </Card>
   );
 };

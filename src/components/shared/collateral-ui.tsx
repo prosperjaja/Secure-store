@@ -1,32 +1,45 @@
 "use client";
 
 import { ReactNode } from "react";
-import { Menu, Skeleton } from "@mantine/core";
+import { CloseButton, Menu, Skeleton } from "@mantine/core";
 import clsx from "clsx";
+import { PageHeader as KitPageHeader } from "../ui/page";
 import { motion } from "framer-motion";
-import { More, SearchNormal1 } from "iconsax-reactjs";
+import {
+  ArrowLeft,
+  More,
+  SearchNormal1,
+  TickCircle,
+  Warning2,
+} from "iconsax-reactjs";
 
+import type { SentLink, SentPasswordLink } from "../../api/types/auth";
+import { formatDateTime } from "../../lib/format";
+import { Button } from "../ui/mantine/button";
+import { gray, semantic } from "../ui/tokens";
 import { EmptyState } from "./empty-state";
 
 /* ────────────────────────────────────────────────────────────────────────
- * Shared UI kit for the collateral / financier surfaces. Mirrors the design
- * language of the warehouse-management + receipt-detail screens: gray-100
- * borders, layered card shadows, violet gradient accents, #344054 labels.
+ * Shared UI pieces for the collateral / financier surfaces: form field
+ * classes, buttons, row menus, drawer + section shells. Calm fintech look:
+ * white surfaces, gray hairlines, pine used sparingly.
  * ──────────────────────────────────────────────────────────────────────── */
 
-/** Mantine input classNames — fixes label/placeholder contrast app-wide. */
+/** Mantine input classNames, matching the themed inputs (40px, rounded-lg,
+ *  gray-300 border, pine focus ring). Useful on inputs the theme doesn't
+ *  reach (e.g. dates) and to keep older call sites consistent. */
 export const fieldClasses = {
-  label: "!text-[12px] !font-semibold !text-[#344054] !mb-1",
-  description: "!text-[11px] !text-[#667085]",
+  label: "!text-sm !font-medium !text-gray-700 !mb-1.5",
+  description: "!text-[13px] !text-gray-500",
   input:
-    "!h-10 !rounded-lg !border-[#E4E7EC] !text-[#101828] placeholder:!text-[#98A2B3] focus:!border-[#7a4cff] focus:!ring-2 focus:!ring-[#7a4cff]/15 !bg-white transition-shadow",
-  required: "!text-[#D92D20]",
+    "!h-10 !rounded-lg !border-gray-300 !bg-white !text-sm !text-gray-900 placeholder:!text-gray-400 focus:!border-brand-400 focus:!ring-[3px] focus:!ring-brand-600/12 transition-shadow",
+  required: "!text-danger-600",
 } as const;
 
 export const textareaClasses = {
   ...fieldClasses,
   input:
-    "!rounded-lg !border-[#E4E7EC] !text-[#101828] placeholder:!text-[#98A2B3] focus:!border-[#7a4cff] focus:!ring-2 focus:!ring-[#7a4cff]/15 !bg-white transition-shadow",
+    "!rounded-lg !border-gray-300 !bg-white !text-sm !text-gray-900 placeholder:!text-gray-400 focus:!border-brand-400 focus:!ring-[3px] focus:!ring-brand-600/12 transition-shadow",
 } as const;
 
 /* ───── Buttons ───── */
@@ -40,24 +53,27 @@ type ButtonVariant =
   | "ghostDanger";
 type ButtonSize = "sm" | "md";
 
+/* Mirrors the variants of `ui/mantine/button` so plain-button call sites
+   look identical to the Mantine Button. */
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "text-white bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)] hover:opacity-95 disabled:opacity-40",
+    "text-white bg-brand-600 border border-brand-700 shadow-xs hover:bg-brand-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:shadow-none",
   subtle:
-    "text-[#344054] bg-white border border-[#D0D5DD] hover:bg-[#F9FAFB] disabled:opacity-40",
+    "text-gray-800 bg-white border border-gray-300 shadow-xs hover:bg-gray-50 hover:border-gray-400 disabled:text-gray-400 disabled:bg-gray-100 disabled:border-gray-200 disabled:shadow-none",
   danger:
-    "text-[#D92D20] bg-white border border-[#FDA29B] hover:bg-[#FEF3F2] disabled:opacity-40",
+    "text-danger-700 bg-white border border-gray-300 shadow-xs hover:bg-danger-50 hover:border-danger-300 disabled:text-gray-400 disabled:bg-gray-100 disabled:border-gray-200 disabled:shadow-none",
   dangerSolid:
-    "text-white bg-[#D92D20] hover:bg-[#B42318] shadow-[0_4px_12px_-4px_rgba(217,45,32,0.4)] disabled:opacity-40",
-  // Borderless row actions — tinted pill appears only on hover.
+    "text-white bg-danger-600 border border-danger-700 shadow-xs hover:bg-danger-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:shadow-none",
+  // Borderless row actions — tinted background appears only on hover.
   ghost:
-    "text-[#475467] hover:text-[#5925DC] hover:bg-[#F4F3FF] disabled:opacity-40",
-  ghostDanger: "text-[#D92D20] hover:bg-[#FEF3F2] disabled:opacity-40",
+    "text-gray-700 border border-transparent hover:bg-gray-100 hover:text-gray-900 disabled:text-gray-400",
+  ghostDanger:
+    "text-danger-700 border border-transparent hover:bg-danger-50 disabled:text-gray-400",
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: "px-2.5 py-1 text-xs rounded-md",
-  md: "px-3.5 py-1.5 text-[13px] rounded-lg",
+  sm: "h-8 px-3 text-[13px] rounded-lg",
+  md: "h-10 px-4 text-sm rounded-lg",
 };
 
 export const ActionButton = ({
@@ -73,7 +89,7 @@ export const ActionButton = ({
   <button
     type="button"
     className={clsx(
-      "inline-flex items-center justify-center gap-2 font-semibold transition-all cursor-pointer disabled:cursor-not-allowed whitespace-nowrap",
+      "inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 focus-visible:ring-offset-2",
       BUTTON_VARIANTS[variant],
       BUTTON_SIZES[size],
       className,
@@ -98,21 +114,18 @@ export interface RowMenuItem {
 export const RowMenu = ({ items }: { items: RowMenuItem[] }) => (
   <Menu
     position="bottom-end"
-    shadow="md"
-    radius="md"
-    width={190}
-    transitionProps={{ transition: "pop-top-right", duration: 150 }}
+    width={200}
   >
     <Menu.Target>
       <button
         type="button"
         aria-label="Row actions"
-        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#98A2B3] hover:text-[#344054] hover:bg-[#F2F4F7] transition-colors cursor-pointer"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
       >
         <More size={18} color="currentColor" className="rotate-90" />
       </button>
     </Menu.Target>
-    <Menu.Dropdown className="!border-gray-100 !shadow-[0_12px_32px_-12px_rgba(16,24,40,0.2)]">
+    <Menu.Dropdown>
       {items.map((item) => (
         <Menu.Item
           key={item.label}
@@ -120,10 +133,10 @@ export const RowMenu = ({ items }: { items: RowMenuItem[] }) => (
           disabled={item.disabled}
           onClick={item.onClick}
           className={clsx(
-            "!text-sm !font-medium !rounded-md",
+            "!text-sm !rounded-md",
             item.danger
-              ? "!text-[#D92D20] hover:!bg-[#FEF3F2]"
-              : "!text-[#344054] hover:!bg-[#F4F3FF]",
+              ? "!text-danger-700 hover:!bg-danger-50"
+              : "!text-gray-800 hover:!bg-gray-100",
           )}
         >
           {item.label}
@@ -163,23 +176,23 @@ export const StatusPill = ({ style }: { style: PillStyle }) => (
 export const PILL = {
   green: (label: string): PillStyle => ({
     color: "#067647",
-    bg: "#ECFDF3",
+    bg: "#ecfdf3",
     label,
   }),
   amber: (label: string): PillStyle => ({
-    color: "#B54708",
-    bg: "#FFFAEB",
+    color: "#b54708",
+    bg: "#fffaeb",
     label,
   }),
-  red: (label: string): PillStyle => ({ color: "#B42318", bg: "#FEF3F2", label }),
+  red: (label: string): PillStyle => ({ color: "#b42318", bg: "#fef3f2", label }),
   gray: (label: string): PillStyle => ({
-    color: "#475467",
-    bg: "#F9FAFB",
+    color: "#4f5853",
+    bg: "#f7f8f7",
     label,
   }),
   violet: (label: string): PillStyle => ({
-    color: "#5925DC",
-    bg: "#F4F3FF",
+    color: "#125b4a",
+    bg: "#eff8f5",
     label,
   }),
 };
@@ -198,7 +211,7 @@ export function PillTabs<K extends string>({
   layoutId: string;
 }) {
   return (
-    <div className="flex items-center gap-0.5 bg-white border border-gray-200/70 rounded-lg p-0.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] w-fit overflow-x-auto">
+    <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5 w-fit max-w-full overflow-x-auto">
       {tabs.map((tab) => {
         const isActive = active === tab.key;
         return (
@@ -207,14 +220,14 @@ export function PillTabs<K extends string>({
             type="button"
             onClick={() => onChange(tab.key)}
             className={clsx(
-              "relative px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors duration-200 cursor-pointer whitespace-nowrap",
-              isActive ? "text-white" : "text-[#667085] hover:text-[#344054]",
+              "relative px-3 py-1.5 text-xs font-medium rounded-md transition-colors duration-200 cursor-pointer whitespace-nowrap",
+              isActive ? "text-gray-900" : "text-gray-500 hover:text-gray-700",
             )}
           >
             {isActive && (
               <motion.span
                 layoutId={layoutId}
-                className="absolute inset-0 rounded-md bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_3px_10px_-4px_rgba(74,58,255,0.45)]"
+                className="absolute inset-0 rounded-md bg-white shadow-xs"
                 transition={{ type: "spring", stiffness: 400, damping: 32 }}
               />
             )}
@@ -225,8 +238,8 @@ export function PillTabs<K extends string>({
                   className={clsx(
                     "ml-1 inline-flex items-center justify-center px-1 rounded text-[10px] font-bold tabular-nums",
                     isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-[#F2F4F7] text-[#475467]",
+                      ? "bg-brand-50 text-brand-700"
+                      : "bg-gray-200/70 text-gray-600",
                   )}
                 >
                   {tab.count}
@@ -255,14 +268,14 @@ export const SearchInput = ({
 }) => (
   <div className={clsx("relative", className)}>
     <span className="absolute inset-y-0 left-3 inline-flex items-center pointer-events-none">
-      <SearchNormal1 size={14} color="#667085" />
+      <SearchNormal1 size={14} color="#6b756f" />
     </span>
     <input
       type="text"
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full h-10 pl-9 pr-3 text-sm rounded-lg border border-[#E5E7EB] bg-white text-[#101828] placeholder:text-[#98A2B3] outline-none transition-all duration-150 focus:border-[#A5B4FC] focus:ring-4 focus:ring-[#4F46E5]/10"
+      className="w-full h-10 pl-9 pr-3 text-sm rounded-lg border border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 outline-none transition-all duration-150 focus:border-brand-300 focus:ring-4 focus:ring-brand-600/10"
     />
   </div>
 );
@@ -280,15 +293,15 @@ export const TableShell = ({
   children: ReactNode;
   footer?: ReactNode;
 }) => (
-  <div className="w-full min-w-0 bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] overflow-hidden">
+  <div className="w-full min-w-0 bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
     <div className="w-full min-w-0 overflow-x-auto">
       <table className="w-full" style={{ minWidth }}>
         <thead>
-          <tr className="bg-gradient-to-r from-[#FBFAFF] via-[#F9FAFB] to-[#FBFAFF] border-b border-gray-100">
+          <tr className="bg-gray-50 border-b border-gray-200">
             {headers.map((h, i) => (
               <th
                 key={i}
-                className="py-3 px-4 text-left text-[11px] font-semibold uppercase tracking-wider text-[#667085] whitespace-nowrap"
+                className="py-2.5 px-4 text-left text-xs font-medium text-gray-500 whitespace-nowrap"
               >
                 {h}
               </th>
@@ -304,15 +317,15 @@ export const TableShell = ({
 
 /** Standard row hover + divider treatment. */
 export const rowClass =
-  "border-b border-gray-100 last:border-b-0 hover:bg-[#FBFAFF]/70 transition-colors";
-export const cellClass = "py-3.5 px-4 text-sm text-[#101828]";
-export const cellMuted = "py-3.5 px-4 text-sm text-[#667085]";
+  "border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors";
+export const cellClass = "py-3 px-4 text-sm text-gray-800";
+export const cellMuted = "py-3 px-4 text-sm text-gray-500";
 
 /* ───── Loading / error / empty states ───── */
 
 const SkeletonRows = ({ rows = 4 }: { rows?: number }) => (
   <div className="flex flex-col">
-    <div className="flex items-center gap-6 px-5 py-3.5 bg-[#F9FAFB] border-b border-gray-100">
+    <div className="flex items-center gap-6 px-5 py-3.5 bg-gray-50 border-b border-gray-100">
       {Array.from({ length: 5 }).map((_, i) => (
         <Skeleton key={i} height={10} width={i === 0 ? 120 : 80} radius="xl" />
       ))}
@@ -355,13 +368,13 @@ export const ListState = ({
 }) => {
   if (loading)
     return (
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
         <SkeletonRows rows={rows} />
       </div>
     );
   if (error)
     return (
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] py-10">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs py-10">
         <EmptyState
           tone="error"
           title="Couldn't load this list"
@@ -376,7 +389,7 @@ export const ListState = ({
     );
   if (empty)
     return (
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] py-10">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs py-10">
         <EmptyState
           title={emptyTitle}
           description={emptyMessage}
@@ -390,70 +403,40 @@ export const ListState = ({
 
 /* ───── Page header ───── */
 
+/** Legacy signature kept for existing screens; renders the calm kit header.
+ *  `icon` is accepted but no longer drawn — titles carry the page. */
 export const PageHeader = ({
   eyebrow,
   title,
   subtitle,
-  icon,
   actions,
 }: {
   eyebrow: string;
   title: string;
   subtitle: string;
-  icon: ReactNode;
+  icon?: ReactNode;
   actions?: ReactNode;
 }) => (
-  <motion.section
-    initial={{ opacity: 0, y: 8 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-    className="relative overflow-hidden rounded-2xl p-5 text-white shadow-[0_14px_38px_-18px_rgba(40,30,160,0.45)]"
-    style={{
-      backgroundImage:
-        "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-    }}
-  >
-    <div className="pointer-events-none absolute -top-20 -right-12 w-64 h-64 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 opacity-[0.06]"
-      style={{
-        backgroundImage:
-          "linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)",
-        backgroundSize: "32px 32px",
-      }}
-    />
-    <div className="relative flex items-start justify-between gap-4 flex-wrap">
-      <div className="flex items-start gap-3">
-        <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/15 border border-white/20 backdrop-blur flex-shrink-0">
-          {icon}
-        </span>
-        <div className="flex flex-col gap-1.5">
-          <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2.5 py-0.5 rounded-full text-white/95">
-            {eyebrow}
-          </span>
-          <h1 className="text-xl md:text-2xl font-bold tracking-tight">
-            {title}
-          </h1>
-          <p className="text-xs text-white/75 max-w-lg">{subtitle}</p>
-        </div>
-      </div>
-      {actions && (
-        <div className="flex items-center gap-3 flex-wrap">{actions}</div>
-      )}
-    </div>
-  </motion.section>
+  <KitPageHeader
+    eyebrow={eyebrow}
+    title={title}
+    description={subtitle}
+    actions={actions}
+  />
 );
 
-/* ───── Drawer shell (gradient header + scrollable body + sticky footer) ───── */
+/* ───── Drawer shell (white header + scrollable body + sticky footer) ───── */
 
+/** `icon` is accepted for compatibility but no longer drawn; the title
+ *  carries the drawer. */
 export const DrawerShell = ({
   eyebrow,
   title,
   subtitle,
-  icon,
   onClose,
   closeDisabled,
+  onBack,
+  backLabel = "Back",
   children,
   footer,
 }: {
@@ -463,65 +446,151 @@ export const DrawerShell = ({
   icon: ReactNode;
   onClose: () => void;
   closeDisabled?: boolean;
+  /** A step back inside the drawer, e.g. to the receipt opened before. */
+  onBack?: () => void;
+  backLabel?: string;
   children: ReactNode;
   footer?: ReactNode;
 }) => (
-  <div className="flex flex-col h-full bg-[#FAFAFC]">
-    <div
-      className="relative px-4 py-4 text-white overflow-hidden flex-shrink-0"
-      style={{
-        backgroundImage:
-          "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-      }}
-    >
-      <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-      <div className="relative flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/15 border border-white/20 backdrop-blur flex-shrink-0">
-            {icon}
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2 py-0.5 rounded-full text-white/95">
+  <div className="flex h-full flex-col bg-gray-50">
+    <header className="flex flex-shrink-0 items-start justify-between gap-3 border-b border-gray-200 bg-white px-4 py-4 sm:px-5">
+      <div className="flex min-w-0 items-start gap-2">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={backLabel}
+            className="-ml-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/30"
+          >
+            <ArrowLeft size={16} color={gray[600]} />
+          </button>
+        )}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {eyebrow && (
+            <span className="text-xs font-medium text-brand-700">
               {eyebrow}
             </span>
-            <h1 className="text-lg font-bold tracking-tight">{title}</h1>
-            <p className="text-xs text-white/70 max-w-md leading-relaxed">
-              {subtitle}
-            </p>
-          </div>
+          )}
+          <h2 className="text-base font-semibold tracking-tight text-gray-900">
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="max-w-md text-sm text-gray-500">{subtitle}</p>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={closeDisabled}
-          aria-label="Close"
-          className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer transition-colors disabled:opacity-60 text-white text-lg leading-none font-light"
-        >
-          ✕
-        </button>
       </div>
-    </div>
+      <CloseButton
+        onClick={onClose}
+        disabled={closeDisabled}
+        aria-label="Close"
+        size="md"
+        radius="md"
+        className="-mr-1 flex-shrink-0 !text-gray-500 hover:!bg-gray-100 hover:!text-gray-800"
+      />
+    </header>
 
     <div className="flex-1 overflow-y-auto">
-      <div className="px-3 py-3 flex flex-col gap-3">{children}</div>
+      <div className="flex flex-col gap-4 px-4 py-4 sm:px-5 sm:py-5">
+        {children}
+      </div>
     </div>
 
     {footer && (
-      <div className="flex-shrink-0 px-3 py-3 bg-white border-t border-gray-100 flex items-center justify-end gap-3">
+      <footer className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:px-5">
         {footer}
-      </div>
+      </footer>
     )}
+  </div>
+);
+
+/* ───── Modal header / footer (for `padding={0}` Mantine modals) ───── */
+
+/** White modal header: optional eyebrow, title, description, close button
+ *  and a hairline divider. Sticks to the top while the body scrolls. */
+export const ModalHeader = ({
+  eyebrow,
+  title,
+  description,
+  onClose,
+  closeDisabled,
+  closeLabel = "Close",
+}: {
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  onClose?: () => void;
+  closeDisabled?: boolean;
+  closeLabel?: string;
+}) => (
+  <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-gray-200 bg-white px-5 py-4">
+    <div className="flex min-w-0 flex-col gap-0.5">
+      {eyebrow && (
+        <span className="text-xs font-medium text-brand-700">{eyebrow}</span>
+      )}
+      <h2 className="text-base font-semibold tracking-tight text-gray-900">
+        {title}
+      </h2>
+      {description && <p className="text-sm text-gray-500">{description}</p>}
+    </div>
+    {onClose && (
+      <CloseButton
+        onClick={onClose}
+        disabled={closeDisabled}
+        aria-label={closeLabel}
+        size="md"
+        radius="md"
+        className="-mr-1 flex-shrink-0 !text-gray-500 hover:!bg-gray-100 hover:!text-gray-800"
+      />
+    )}
+  </header>
+);
+
+/** Sticky modal footer with right-aligned actions. */
+export const ModalFooter = ({ children }: { children: ReactNode }) => (
+  <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white px-5 py-4">
+    {children}
+  </footer>
+);
+
+/** Tinted inline notice (permission banners, warnings, hints). */
+export const Notice = ({
+  tone = "info",
+  icon,
+  title,
+  children,
+}: {
+  tone?: "info" | "success" | "warning" | "danger" | "neutral";
+  icon?: ReactNode;
+  title?: ReactNode;
+  children?: ReactNode;
+}) => (
+  <div
+    className={clsx(
+      "flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm",
+      tone === "info" && "border-info-200 bg-info-50 text-info-700",
+      tone === "success" && "border-success-200 bg-success-50 text-success-700",
+      tone === "warning" && "border-warning-200 bg-warning-50 text-warning-800",
+      tone === "danger" && "border-danger-200 bg-danger-50 text-danger-700",
+      tone === "neutral" && "border-gray-200 bg-gray-50 text-gray-700",
+    )}
+  >
+    {icon && <span className="mt-0.5 inline-flex flex-shrink-0">{icon}</span>}
+    <div className="flex min-w-0 flex-col gap-0.5">
+      {title && <span className="font-medium">{title}</span>}
+      {children && <div className="opacity-90">{children}</div>}
+    </div>
   </div>
 );
 
 /* ───── Section card (drawer/modal form grouping) ───── */
 
+/** Titled white group inside drawers and modals. `tint` and `ring` are
+ *  accepted for compatibility but ignored: every section uses the same
+ *  hairline card so drawers read as one surface. */
 export const SectionCard = ({
   icon,
   iconColor,
   iconBg,
-  tint,
-  ring,
   title,
   subtitle,
   children,
@@ -535,14 +604,8 @@ export const SectionCard = ({
   subtitle?: string;
   children: ReactNode;
 }) => (
-  <section
-    className={clsx(
-      "rounded-2xl ring-1 p-3.5 flex flex-col gap-3 bg-white",
-      tint,
-      ring,
-    )}
-  >
-    <div className="flex items-center gap-2.5">
+  <section className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-xs sm:p-5">
+    <div className="flex items-center gap-3">
       <span
         className={clsx(
           "inline-flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0",
@@ -553,50 +616,102 @@ export const SectionCard = ({
         {icon}
       </span>
       <div className="flex flex-col">
-        <h3 className="text-sm font-semibold text-[#101828]">{title}</h3>
-        {subtitle && <p className="text-xs text-[#667085]">{subtitle}</p>}
+        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+        {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
       </div>
     </div>
     {children}
   </section>
 );
 
-/* ───── One-time credentials card ───── */
+/* ───── Link to set a password ───── */
 
+/**
+ * Where the link to set a password went, for an account someone else made
+ * or reset (SEC-09): nobody but its owner sees a password. When the email
+ * couldn't be sent it says so, with "Send link again" where there's a way.
+ */
+export const PasswordLinkNotice = ({
+  link,
+  onResend,
+  resending,
+}: {
+  /** Null when the email couldn't be sent. */
+  link: SentLink | SentPasswordLink | null;
+  onResend?: () => void;
+  resending?: boolean;
+}) =>
+  link ? (
+    <Notice
+      tone="success"
+      icon={
+        <TickCircle size={16} color={semantic.success[700]} variant="Bold" />
+      }
+      title="Email sent"
+    >
+      We&apos;ve emailed them a link to set{" "}
+      {"purpose" in link && link.purpose === "RESET"
+        ? "a new password"
+        : "their password"}
+      , to <span className="break-words font-medium">{link.sentTo}</span>. It
+      works until {formatDateTime(link.expiresAt)}.
+    </Notice>
+  ) : (
+    <Notice
+      tone="warning"
+      icon={<Warning2 size={16} color={semantic.warning[700]} />}
+      title="The email couldn't be sent"
+    >
+      <div className="flex flex-col items-start gap-2">
+        They can&apos;t sign in until they get a link to set their password.
+        {onResend && (
+          <Button
+            variant="default"
+            size="xs"
+            loading={resending}
+            onClick={onResend}
+          >
+            Send link again
+          </Button>
+        )}
+      </div>
+    </Notice>
+  );
+
+/* ───── Sign-in details card ───── */
+
+/** The hand-off for an account someone else made: its sign-in email, and
+ *  where the link to set its password went. Nothing here is secret. */
 export const CredentialsCard = ({
   email,
-  temporaryPassword,
+  link,
+  onResend,
+  resending,
   copyControl,
 }: {
   email: string;
-  temporaryPassword: string;
+  /** Null when the email couldn't be sent. */
+  link: SentLink | null;
+  onResend?: () => void;
+  resending?: boolean;
   copyControl: ReactNode;
 }) => (
-  <div className="rounded-2xl ring-1 ring-[#FEDF89]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#FFF6E1_0%,#FFFFFF_55%)] p-4 flex flex-col gap-3">
-    <p className="text-sm font-semibold text-[#B54708]">
-      One-time login credentials
-    </p>
-    <p className="text-xs text-[#667085] -mt-2">
-      Shown only once — share them securely with the user.
-    </p>
-    <div className="rounded-xl border border-gray-100 bg-white divide-y divide-gray-100">
-      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-        <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-          Email
-        </span>
-        <span className="text-sm font-mono text-[#101828] truncate">
-          {email}
-        </span>
-      </div>
-      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-        <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-          Password
-        </span>
-        <span className="text-sm font-mono text-[#101828]">
-          {temporaryPassword}
-        </span>
-      </div>
+  <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+    <div className="flex flex-col gap-0.5">
+      <p className="text-sm font-semibold text-gray-900">Sign-in details</p>
+      <p className="text-sm text-gray-600">
+        They sign in with this email once they&apos;ve set their password.
+      </p>
     </div>
+    <dl className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
+      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+        <dt className="text-xs font-medium text-gray-500">Login email</dt>
+        <dd className="min-w-0 break-all font-mono text-sm text-gray-900">
+          {email}
+        </dd>
+      </div>
+    </dl>
     <div className="flex items-center justify-end">{copyControl}</div>
+    <PasswordLinkNotice link={link} onResend={onResend} resending={resending} />
   </div>
 );

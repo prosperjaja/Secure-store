@@ -1,113 +1,171 @@
 "use client";
 
-import { Avatar, Menu } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
-import { ArrowDown2, LogoutCurve, User } from "iconsax-reactjs";
 import Link from "next/link";
-import { useAuth } from "../../contexts/auth-context";
-import { getUserFullName } from "../../types/auth";
 import { useRouter } from "next/navigation";
+import { Menu } from "@mantine/core";
+import {
+  ArrowDown2,
+  LogoutCurve,
+  Notification,
+  ShieldTick,
+  TickCircle,
+  UserEdit,
+} from "iconsax-reactjs";
+
+import { useAuth } from "../../contexts/auth-context";
+import { getRoleDisplayName, getUserFullName } from "../../types/auth";
+import { PersonAvatar } from "./person-avatar";
+import { RoleBadge, useRoleSwitch } from "./role-switcher";
+import { brand, gray, semantic } from "../ui/tokens";
+
+const LINKS = [
+  {
+    href: "/settings?tab=profile",
+    label: "Profile",
+    hint: "Name, photo and contact details",
+    icon: UserEdit,
+  },
+  {
+    href: "/settings?tab=security",
+    label: "Security",
+    hint: "Password, PIN and two-factor",
+    icon: ShieldTick,
+  },
+  {
+    href: "/settings?tab=notifications",
+    label: "Notifications",
+    hint: "Choose what you hear about",
+    icon: Notification,
+  },
+];
 
 export const HeaderMenu = () => {
-  const [opened, { toggle }] = useDisclosure(false);
   const { user, logout } = useAuth();
   const router = useRouter();
+  const { roles, switchTo } = useRoleSwitch();
+
+  if (!user) return null;
+  const name = getUserFullName(user);
 
   const handleLogout = () => {
     logout();
     router.push("/sign-in");
   };
 
-  // Default values if user is not loaded
-  const displayName = user ? getUserFullName(user) : "Guest User";
-  const displayEmail = user?.email || "guest@example.com";
-
   return (
     <Menu
-      opened={opened}
-      width={240}
-      onChange={toggle}
       position="bottom-end"
+      width={296}
       offset={8}
-      classNames={{
-        dropdown:
-          "!p-0 !rounded-xl !overflow-hidden !shadow-[0_24px_60px_-20px_rgba(16,24,40,0.25),0_4px_12px_rgba(16,24,40,0.04)] !border !border-gray-100",
-        item: "!px-3 !py-2.5 hover:!bg-[#F4F3FF] !rounded-lg !mx-1 !my-0.5 transition-colors",
-      }}
-      transitionProps={{ transition: "pop", duration: 180 }}
+      radius="lg"
+      transitionProps={{ transition: "pop-top-right", duration: 160 }}
+      classNames={{ dropdown: "!p-0 !overflow-hidden" }}
     >
       <Menu.Target>
-        <div className="flex items-center gap-2 pl-3 pr-2 py-1.5 cursor-pointer rounded-xl border border-gray-100 bg-white hover:border-[#E0DDFF] hover:bg-gradient-to-br hover:from-[#FBFAFF] hover:to-white transition-all shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <Avatar
-            color="indigo"
-            size={28}
-            radius="xl"
-            className="ring-2 ring-white shadow-[0_2px_8px_-2px_rgba(56,80,217,0.4)]"
-          >
-            {(displayName?.[0] ?? "U").toUpperCase()}
-          </Avatar>
-          <div className="hidden md:flex flex-col leading-tight">
-            <span className="text-[13px] font-semibold text-[#101828] tracking-tight">
-              {displayName}
-            </span>
-            <span className="text-[11px] text-[#667085] truncate max-w-[160px]">
-              {displayEmail}
-            </span>
-          </div>
+        <button
+          type="button"
+          aria-label="Account menu"
+          className="group flex items-center gap-2 rounded-xl py-1 pl-1 pr-2 transition-colors hover:bg-gray-100 data-[expanded=true]:bg-gray-100"
+        >
+          <PersonAvatar src={user.profilePhotoUrl} name={name} size={32} />
+          <span className="hidden max-w-[140px] truncate text-sm font-medium text-gray-800 md:block">
+            {name}
+          </span>
           <ArrowDown2
             size={14}
-            color="#667085"
-            className="hidden md:block ml-1"
+            color={gray[500]}
+            className="hidden transition-transform duration-200 group-data-[expanded=true]:rotate-180 md:block"
           />
-        </div>
+        </button>
       </Menu.Target>
+
       <Menu.Dropdown>
-        {/* Header band */}
-        <div
-          className="relative px-4 py-3 text-white overflow-hidden"
-          style={{
-            backgroundImage:
-              "radial-gradient(at 18% 22%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 82% 78%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-          }}
-        >
-          <div className="pointer-events-none absolute -top-12 -right-8 w-32 h-32 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-          <div className="relative flex items-center gap-2.5">
-            <Avatar size={36} radius="xl" color="indigo">
-              {(displayName?.[0] ?? "U").toUpperCase()}
-            </Avatar>
-            <div className="flex flex-col min-w-0">
-              <span className="text-sm font-bold tracking-tight truncate">
-                {displayName}
-              </span>
-              <span className="text-[11px] text-white/75 truncate">
-                {displayEmail}
+        {/* Identity header */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-brand-50 via-white to-gold-50 px-4 py-4">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-brand-100/60 blur-2xl"
+          />
+          <div className="relative flex items-center gap-3">
+            <PersonAvatar
+              src={user.profilePhotoUrl}
+              name={name}
+              size={44}
+              className="ring-2 ring-white shadow-sm"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-gray-900">
+                {name}
+              </p>
+              <p className="truncate text-xs text-gray-500">{user.email}</p>
+              <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-medium text-brand-800 ring-1 ring-inset ring-brand-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
+                {getRoleDisplayName(user.role)}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="py-1">
-          <Menu.Item>
-            <Link
-              href="/profile"
-              className="flex items-center gap-2.5 w-full"
+        <div className="p-1.5">
+          {LINKS.map((l) => (
+            <Menu.Item
+              key={l.href}
+              component={Link}
+              href={l.href}
+              className="!rounded-xl !px-2.5 !py-2"
+              leftSection={
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50">
+                  <l.icon size={18} color={brand[700]} />
+                </span>
+              }
             >
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#F4F3FF] text-[#3850d9]">
-                <User size={16} color="currentColor" variant="Bold" />
+              <span className="block text-sm font-medium text-gray-900">
+                {l.label}
               </span>
-              <span className="text-[13px] font-semibold text-[#101828]">
-                Profile
+              <span className="block text-xs text-gray-500">{l.hint}</span>
+            </Menu.Item>
+          ))}
+        </div>
+
+        {/* The header's role chip is hidden on phones; switch here. */}
+        {roles.length > 1 && (
+          <div className="border-t border-gray-100 p-1.5 sm:hidden">
+            <Menu.Label>Act as</Menu.Label>
+            {roles.map((r) => (
+              <Menu.Item
+                key={r}
+                onClick={() => switchTo(r)}
+                className="!rounded-xl !px-2.5 !py-2"
+                leftSection={<RoleBadge role={r} size={28} />}
+                rightSection={
+                  r === user.role ? (
+                    <TickCircle size={16} color={brand[600]} variant="Bold" />
+                  ) : null
+                }
+              >
+                <span className="block text-sm font-medium text-gray-900">
+                  {getRoleDisplayName(r)}
+                </span>
+              </Menu.Item>
+            ))}
+          </div>
+        )}
+
+        <div className="border-t border-gray-100 p-1.5">
+          <Menu.Item
+            onClick={handleLogout}
+            className="!rounded-xl !px-2.5 !py-2 hover:!bg-danger-50"
+            leftSection={
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-danger-50">
+                <LogoutCurve size={18} color={semantic.danger[700]} />
               </span>
-            </Link>
-          </Menu.Item>
-          <Menu.Item onClick={handleLogout}>
-            <span className="flex items-center gap-2.5 w-full">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#FEF3F2] text-[#B42318]">
-                <LogoutCurve size={16} color="currentColor" variant="Bold" />
-              </span>
-              <span className="text-[13px] font-semibold text-[#101828]">
-                Logout
-              </span>
+            }
+          >
+            <span className="block text-sm font-medium text-danger-700">
+              Sign out
+            </span>
+            <span className="block text-xs text-gray-500">
+              End your session on this device
             </span>
           </Menu.Item>
         </div>

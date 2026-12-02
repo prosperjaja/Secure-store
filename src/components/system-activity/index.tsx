@@ -1,23 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Activity,
-  Buildings2,
-  Danger,
-  InfoCircle,
-  Warning2,
-} from "iconsax-reactjs";
+import { Skeleton } from "@mantine/core";
+import { Danger, InfoCircle, Warning2 } from "iconsax-reactjs";
 
 import { SystemActivitySeverity } from "@/src/api/types/admin-global";
 import { useSystemActivity } from "@/src/hooks/admin-global/use-platform";
-import {
-  ListState,
-  PageHeader,
-  PillTabs,
-} from "../shared/collateral-ui";
+import { formatDate, formatDateTime } from "@/src/lib/format";
+import { PillTabs } from "../shared/collateral-ui";
+import { EmptyState } from "../shared/empty-state";
+import { Pagination } from "../ui/data-table";
+import { Page, PageHeader } from "../ui/page";
+import { StatusBadge } from "../ui/status-badge";
+import { semantic } from "../ui/tokens";
 
 type SeverityTab = SystemActivitySeverity | "ALL";
+
+const PAGE_SIZE = 50;
 
 const relativeTime = (iso: string) => {
   const diff = Date.now() - new Date(iso).getTime();
@@ -28,33 +27,29 @@ const relativeTime = (iso: string) => {
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.round(hrs / 24);
   if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDate(iso);
 };
 
 /** Severity is a status encoding — icon + label, never colour alone. */
 const SEVERITY = {
   INFO: {
-    color: "#175CD3",
-    bg: "bg-[#EFF8FF]",
-    ring: "border-[#B2DDFF]",
+    tone: "info",
+    ink: semantic.info[700],
+    bg: "bg-info-50",
     Icon: InfoCircle,
     label: "Info",
   },
   WARNING: {
-    color: "#B54708",
-    bg: "bg-[#FFFAEB]",
-    ring: "border-[#FEDF89]",
+    tone: "warning",
+    ink: semantic.warning[700],
+    bg: "bg-warning-50",
     Icon: Warning2,
     label: "Warning",
   },
   CRITICAL: {
-    color: "#B42318",
-    bg: "bg-[#FEF3F2]",
-    ring: "border-[#FDA29B]",
+    tone: "danger",
+    ink: semantic.danger[700],
+    bg: "bg-danger-50",
     Icon: Danger,
     label: "Critical",
   },
@@ -73,24 +68,26 @@ const humanise = (type: string) => {
  */
 export const SystemActivity = () => {
   const [tab, setTab] = useState<SeverityTab>("ALL");
+  const [page, setPage] = useState(1);
 
   const query = useSystemActivity({
     ...(tab !== "ALL" ? { severity: tab } : {}),
-    limit: 50,
+    limit: PAGE_SIZE,
+    ...(page > 1 ? { page } : {}),
   });
 
   const items = query.data?.items ?? [];
+  const totalPages = query.data?.totalPages ?? 1;
 
   return (
-    <div className="relative flex-1 flex flex-col overflow-auto">
-      <div className="relative z-10 flex flex-col gap-5 p-6">
-        <PageHeader
-          eyebrow="Platform"
-          title="System Activity"
-          subtitle="A chronological audit of everything that changed across the platform — who did it, to which institution, and when."
-          icon={<Activity size={20} color="#fff" variant="Bold" />}
-        />
+    <Page>
+      <PageHeader
+        eyebrow="Platform"
+        title="System activity"
+        description="A chronological audit of everything that changed across the platform: who did it, to which institution, and when."
+      />
 
+      <section className="flex flex-col gap-3">
         <PillTabs
           layoutId="system-activity-tabs"
           tabs={[
@@ -100,82 +97,93 @@ export const SystemActivity = () => {
             { key: "CRITICAL" as SeverityTab, label: "Critical" },
           ]}
           active={tab}
-          onChange={setTab}
+          onChange={(v) => {
+            setTab(v);
+            setPage(1);
+          }}
         />
 
-        <ListState
-          loading={query.isLoading}
-          error={query.isError}
-          empty={items.length === 0}
-          emptyTitle="Nothing logged yet"
-          emptyMessage="Platform events will appear here as institutions and financiers operate."
-          emptyIcon={<Activity size={22} color="#5925DC" variant="Bold" />}
-          onRetry={() => query.refetch()}
-        />
-
-        {query.isLoading ? null : items.length > 0 ? (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] p-2">
-            <ol className="flex flex-col">
-              {items.map((item, i) => {
+        <div className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xs">
+          {query.isLoading ? (
+            <ul className="divide-y divide-gray-100">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <li key={i} className="flex gap-3 px-5 py-4">
+                  <Skeleton height={32} width={32} radius="md" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <Skeleton height={12} width="30%" radius="xl" />
+                    <Skeleton height={10} width="70%" radius="xl" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : query.isError ? (
+            <EmptyState
+              tone="error"
+              title="Couldn't load activity"
+              description="Something went wrong talking to the server."
+              action={
+                <button
+                  type="button"
+                  onClick={() => query.refetch()}
+                  className="text-sm font-medium text-brand-700 hover:underline"
+                >
+                  Try again
+                </button>
+              }
+            />
+          ) : items.length === 0 ? (
+            <EmptyState
+              title={tab === "ALL" ? "Nothing logged yet" : "No events at this severity"}
+              description="Platform events will appear here as institutions and financiers operate."
+            />
+          ) : (
+            <ol className="divide-y divide-gray-100">
+              {items.map((item) => {
                 const sev = SEVERITY[item.severity ?? "INFO"];
-                const isLast = i === items.length - 1;
                 return (
-                  <li key={item.id} className="flex gap-3 px-3 py-3">
-                    {/* Rail */}
-                    <div className="flex flex-col items-center flex-shrink-0">
-                      <span
-                        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border ${sev.bg} ${sev.ring}`}
-                      >
-                        <sev.Icon
-                          size={15}
-                          color={sev.color}
-                          variant="Bold"
-                        />
-                      </span>
-                      {!isLast && (
-                        <span className="w-px flex-1 mt-1.5 bg-gray-100" />
-                      )}
-                    </div>
+                  <li key={item.id} className="flex gap-3 px-5 py-4">
+                    <span
+                      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${sev.bg}`}
+                    >
+                      <sev.Icon size={16} color={sev.ink} />
+                    </span>
 
-                    <div className="flex flex-col gap-0.5 min-w-0 flex-1 pb-1">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-sm font-semibold text-[#101828] truncate">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="text-sm font-medium text-gray-900">
                           {humanise(item.type)}
                         </span>
-                        <span className="text-[11px] text-[#98A2B3] whitespace-nowrap shrink-0">
-                          {relativeTime(item.at)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#667085] leading-relaxed">
-                        {item.summary}
-                      </p>
-                      <div className="flex items-center gap-3 flex-wrap mt-0.5">
-                        {item.tenantName ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[#667085]">
-                            <Buildings2 size={11} color="#98A2B3" />
-                            {item.tenantName}
-                          </span>
-                        ) : null}
-                        {item.actorName ? (
-                          <span className="text-[11px] text-[#98A2B3]">
-                            by {item.actorName}
-                          </span>
-                        ) : null}
-                        <span
-                          className="text-[10px] font-bold uppercase tracking-wider"
-                          style={{ color: sev.color }}
+                        <time
+                          dateTime={item.at}
+                          title={formatDateTime(item.at)}
+                          className="shrink-0 whitespace-nowrap text-xs text-gray-500 tabular-nums"
                         >
-                          {sev.label}
-                        </span>
+                          {relativeTime(item.at)}
+                        </time>
+                      </div>
+                      <p className="text-sm text-gray-600">{item.summary}</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+                        <StatusBadge tone={sev.tone} label={sev.label} />
+                        {item.tenantName ? <span>{item.tenantName}</span> : null}
+                        {item.actorName ? <span>by {item.actorName}</span> : null}
                       </div>
                     </div>
                   </li>
                 );
               })}
             </ol>
-          </div>
-        ) : null}
-      </div>
-    </div>
+          )}
+
+          {!query.isError && totalPages > 1 && (
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              total={query.data?.total}
+              onChange={setPage}
+            />
+          )}
+        </div>
+      </section>
+    </Page>
   );
 };

@@ -17,6 +17,8 @@ export const useApproveLoan = () => {
     onSuccess: () => {
       notifySuccess("Loan approved.", "Loan updated");
       queryClient.invalidateQueries({ queryKey: ["loans"] });
+      // Loan rows surface as HELD_LOAN receipts in the TA receipt views.
+      queryClient.invalidateQueries({ queryKey: ["admin", "receipts"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "transactions"] });
       queryClient.invalidateQueries({ queryKey: tenantAdminDashboardKey });
     },

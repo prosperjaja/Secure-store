@@ -8,18 +8,25 @@ import {
   extractWmClientConflict,
 } from "../../api/types/wm";
 import { notifyError, notifySuccess } from "../../lib/notifications";
+import { useIdempotencyKeys } from "../../lib/idempotency";
 
 export { extractWmClientCredentials } from "../../api/types/wm";
 
 export const useCreateWmClient = () => {
   const queryClient = useQueryClient();
+  // A re-sent registration (a dropped connection) isn't made twice.
+  const keys = useIdempotencyKeys();
 
   return useMutation({
     mutationFn: async (payload: CreateWmClientPayload) => {
-      const { data } = await wmRoutes.createClient(payload);
+      const { data } = await wmRoutes.createClient(
+        payload,
+        keys.keyFor(payload),
+      );
       return data;
     },
     onSuccess: (data) => {
+      keys.renew();
       queryClient.invalidateQueries({ queryKey: ["wm", "clients"] });
       notifySuccess(data, "Client registered");
     },

@@ -2,18 +2,47 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Modal, NumberInput, Select, Skeleton, Textarea } from "@mantine/core";
-import { Unlock } from "iconsax-reactjs";
+import { AxiosError } from "axios";
 
 import { EncumbranceLien } from "@/src/api/types/collateral";
+import { API_ERR } from "@/src/api/types/common";
 import { useReceiptEncumbrance } from "@/src/hooks/collateral/use-receipt-encumbrance";
 import { useCreateReleaseRequest } from "@/src/hooks/collateral/use-release-requests";
 import { EmptyState } from "../shared/empty-state";
 import { formatUnit } from "../request-withdrawal/fee-utils";
+import { fieldClasses, textareaClasses } from "../shared/collateral-ui";
+import { Button } from "../ui/mantine/button";
+import { formatDate, formatQty } from "../../lib/format";
 import {
-  ActionButton,
-  fieldClasses,
-  textareaClasses,
-} from "../shared/collateral-ui";
+  quantityInputProps,
+  quantityPrecisionError,
+  toQuantityString,
+} from "../../lib/quantity";
+
+/** BE `CreateReleaseRequestDto.lines`: at most 20, each lien once. */
+const MAX_RELEASE_LINES = 20;
+
+/** Inline copy for a line the backend refused (the body names `lienId`). */
+const lineErrorFor = (
+  code: string | undefined,
+  available: string | undefined,
+  unit: string
+): string | null => {
+  const left = available ? `${formatQty(available)} ${unit}`.trim() : null;
+  switch (code) {
+    case API_ERR.RELEASE_ALREADY_PENDING:
+      return left
+        ? `Part of this lien is already in a pending request. ${left} left to request.`
+        : "Part of this lien is already in a pending request.";
+    case API_ERR.QUANTITY_EXCEEDS_LIEN:
+      return left ? `Only ${left} left on this lien.` : "More than is left on this lien.";
+    case API_ERR.LIEN_NOT_ACTIVE:
+    case API_ERR.LIEN_NOT_FOUND:
+      return "This lien has changed and can't be released.";
+    default:
+      return null;
+  }
+};
 
 type RequestReleaseModalProps = {
   receiptId: string | null;
@@ -41,6 +70,8 @@ export const RequestReleaseModal = ({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [requestedDate, setRequestedDate] = useState("");
   const [note, setNote] = useState("");
+  // Per-lien errors from the last submit, keyed by lien id.
+  const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!opened) {
@@ -48,6 +79,7 @@ export const RequestReleaseModal = ({
       setQuantities({});
       setRequestedDate("");
       setNote("");
+      setLineErrors({});
     }
   }, [opened]);
 
@@ -92,29 +124,64 @@ export const RequestReleaseModal = ({
     const q = Number(quantities[lien.id] ?? 0);
     return q > Number(lien.quantity);
   });
+  const rawUnit = data?.encumbrance.unit;
+  const unit = formatUnit(rawUnit);
+  const hasPrecisionError = lines.some((l) =>
+    Boolean(quantityPrecisionError(l.quantity, rawUnit))
+  );
+  // A client releasing more than 20 liens from one bank sends two requests.
+  const atLineCap = lines.length >= MAX_RELEASE_LINES;
 
   const canSubmit =
     Boolean(financierId) &&
     lines.length > 0 &&
+    lines.length <= MAX_RELEASE_LINES &&
     Boolean(requestedDate) &&
-    !overLimit;
+    !overLimit &&
+    !hasPrecisionError;
 
   const submit = () => {
     if (!financierId || !canSubmit) return;
+    setLineErrors({});
     createRequest.mutate(
       {
         financierId,
         requestedDate,
         note: note.trim() || undefined,
-        lines,
+        lines: lines.map((l) => ({
+          lienId: l.lienId,
+          quantity: toQuantityString(l.quantity),
+        })),
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: onClose,
+        // The hook toasts; a refusal that names a lien also shows on that
+        // line, next to the refreshed amounts.
+        onError: (err) => {
+          const body =
+            err instanceof AxiosError
+              ? (err.response?.data as
+                  | { code?: string; lienId?: string; available?: string }
+                  | undefined)
+              : undefined;
+          const message = lineErrorFor(body?.code, body?.available, unit);
+          if (body?.lienId && message) {
+            const lienId = body.lienId;
+            setLineErrors({ [lienId]: message });
+            // The line may be scrolled out of view in a long list.
+            requestAnimationFrame(() =>
+              document
+                .getElementById(`release-line-${lienId}`)
+                ?.scrollIntoView({ block: "center", behavior: "smooth" })
+            );
+          }
+        },
+      },
     );
   };
 
   // The encumbrance response's `quantity` is the lien's remaining amount.
   const maxFor = (lien: EncumbranceLien) => Number(lien.quantity);
-  const unit = formatUnit(data?.encumbrance.unit);
 
   return (
     <Modal
@@ -123,22 +190,19 @@ export const RequestReleaseModal = ({
       centered
       radius="lg"
       size="md"
-      overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-      transitionProps={{ transition: "pop", duration: 220 }}
       title={
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#FFFAEB] border border-[#FEDF89]">
-            <Unlock size={17} color="#B54708" variant="Bold" />
+        <div className="flex flex-col">
+          <span className="text-base font-semibold text-gray-900">
+            Request release
           </span>
-          <span className="text-base font-semibold tracking-tight text-[#101828]">
-            Request Release
+          <span className="text-sm font-normal text-gray-500">
+            Ask your financier to lift a lien on this receipt
           </span>
         </div>
       }
       classNames={{
-        header: "!border-b !border-gray-100 !pb-3",
+        header: "!border-b !border-gray-100",
         body: "!pt-4",
-        content: "!shadow-[0_24px_60px_-20px_rgba(16,24,40,0.25)]",
       }}
     >
       {isLoading ? (
@@ -162,9 +226,9 @@ export const RequestReleaseModal = ({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-[#667085] leading-relaxed">
-            Ask your financier to lift the lien on this receipt. They&apos;ll
-            be notified and can approve or reject the request.
+          <p className="text-sm text-gray-500">
+            Your financier is notified and can approve or reject the request.
+            You can follow and cancel it under Financing › Release requests.
           </p>
 
           {financierOptions.length > 1 && (
@@ -181,72 +245,108 @@ export const RequestReleaseModal = ({
 
           {financierId && (
             <div className="flex flex-col gap-2">
-              <span className="text-[12px] font-semibold text-[#344054]">
+              <span className="text-sm font-medium text-gray-700">
                 Quantity to release
               </span>
-              {selectableLiens.map((lien) => (
-                <div
-                  key={lien.id}
-                  className="rounded-xl border border-gray-100 bg-white p-3.5 flex items-center justify-between gap-3 hover:border-[#FEDF89] transition-colors"
-                >
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <span className="text-sm font-semibold text-[#101828] truncate">
-                      {lien.financier.name}
-                    </span>
-                    <span className="text-xs text-[#667085]">
-                      Under lien:{" "}
-                      <span className="font-semibold text-[#B42318] tabular-nums">
-                        {lien.quantity} {unit}
-                      </span>{" "}
-                      · since{" "}
-                      {new Date(lien.placedAt).toLocaleDateString("en-GB", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </span>
+              {selectableLiens.length > MAX_RELEASE_LINES && (
+                <p className="text-xs text-gray-500">
+                  A request can release up to {MAX_RELEASE_LINES} liens. Send
+                  the rest in another request.
+                </p>
+              )}
+              {selectableLiens.map((lien) => {
+                const value = quantities[lien.id] ?? "";
+                const lineError =
+                  lineErrors[lien.id] ??
+                  (Number(value || 0) > maxFor(lien)
+                    ? `Max ${formatQty(maxFor(lien))}`
+                    : quantityPrecisionError(value, rawUnit));
+                const picked = value.trim() !== "" && Number(value) > 0;
+                return (
+                  <div
+                    key={lien.id}
+                    id={`release-line-${lien.id}`}
+                    className={`flex flex-col gap-2 rounded-lg border bg-white p-3.5 ${
+                      lineError ? "border-danger-200" : "border-gray-200"
+                    }`}
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="truncate text-sm font-medium text-gray-900">
+                          {lien.financier.name}
+                        </span>
+                        <span className="text-xs text-gray-500">
+                          <span className="font-medium text-gray-900 tabular-nums">
+                            {formatQty(lien.quantity)} {unit}
+                          </span>{" "}
+                          under lien since {formatDate(lien.placedAt)}
+                        </span>
+                      </div>
+                      <NumberInput
+                        w={140}
+                        min={0}
+                        max={maxFor(lien)}
+                        placeholder="0"
+                        hideControls
+                        {...quantityInputProps(rawUnit)}
+                        // Once 20 liens are picked, the rest wait for another request.
+                        disabled={atLineCap && !picked}
+                        value={value}
+                        onChange={(v) => {
+                          setQuantities((prev) => ({
+                            ...prev,
+                            [lien.id]: v === "" ? "" : String(v),
+                          }));
+                          if (lineErrors[lien.id]) {
+                            setLineErrors((prev) => {
+                              const next = { ...prev };
+                              delete next[lien.id];
+                              return next;
+                            });
+                          }
+                        }}
+                        // Red border here; the message runs full width below.
+                        error={Boolean(lineError)}
+                        aria-describedby={
+                          lineError ? `release-line-error-${lien.id}` : undefined
+                        }
+                        rightSection={
+                          <span className="pr-2 text-xs font-medium text-gray-500">
+                            {unit}
+                          </span>
+                        }
+                        classNames={fieldClasses}
+                      />
+                    </div>
+                    {lineError && (
+                      <p
+                        id={`release-line-error-${lien.id}`}
+                        className="text-xs text-danger-700"
+                      >
+                        {lineError}
+                      </p>
+                    )}
                   </div>
-                  <NumberInput
-                    w={140}
-                    min={0}
-                    max={maxFor(lien)}
-                    placeholder="0"
-                    hideControls
-                    value={quantities[lien.id] ?? ""}
-                    onChange={(v) =>
-                      setQuantities((prev) => ({
-                        ...prev,
-                        [lien.id]: v === "" ? "" : String(v),
-                      }))
-                    }
-                    error={
-                      Number(quantities[lien.id] ?? 0) > maxFor(lien)
-                        ? `Max ${maxFor(lien)}`
-                        : undefined
-                    }
-                    rightSection={
-                      <span className="text-xs font-semibold text-[#667085] pr-2">
-                        {unit}
-                      </span>
-                    }
-                    classNames={fieldClasses}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           <div className="flex flex-col gap-1">
-            <label className="text-[12px] font-semibold text-[#344054]">
+            <label
+              htmlFor="release-requested-date"
+              className="text-sm font-medium text-gray-700"
+            >
               Requested release date{" "}
-              <span className="text-[#D92D20]">*</span>
+              <span className="text-danger-600">*</span>
             </label>
             <input
+              id="release-requested-date"
               type="date"
               value={requestedDate}
               min={new Date().toISOString().slice(0, 10)}
               onChange={(e) => setRequestedDate(e.target.value)}
-              className="h-10 rounded-lg border border-[#E4E7EC] px-3 text-sm text-[#101828] bg-white outline-none transition-shadow focus:border-[#7a4cff] focus:ring-2 focus:ring-[#7a4cff]/15"
+              className="h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 bg-white outline-none transition-shadow focus:border-brand-300 focus:ring-4 focus:ring-brand-600/10"
             />
           </div>
 
@@ -259,21 +359,22 @@ export const RequestReleaseModal = ({
             classNames={textareaClasses}
           />
 
-          <div className="flex items-center justify-end gap-3 pt-1">
-            <ActionButton
-              variant="subtle"
+          <div className="flex items-center justify-end gap-2 border-t border-gray-100 pt-4">
+            <Button
+              variant="default"
               onClick={onClose}
               disabled={createRequest.isPending}
             >
               Cancel
-            </ActionButton>
-            <ActionButton
+            </Button>
+            <Button
               variant="primary"
               onClick={submit}
-              disabled={!canSubmit || createRequest.isPending}
+              disabled={!canSubmit}
+              loading={createRequest.isPending}
             >
-              {createRequest.isPending ? "Sending…" : "Send Request"}
-            </ActionButton>
+              Send request
+            </Button>
           </div>
         </div>
       )}

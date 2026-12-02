@@ -1,17 +1,23 @@
-import { DefaultMantineColor, MantineColorsTuple } from "@mantine/core";
+import { MantineColorsTuple } from "@mantine/core";
 
-export const colors: Partial<Record<DefaultMantineColor, MantineColorsTuple>> =
-  {
-    blue: [
-      "#e7edfb",
-      "#dbe4f9",
-      "#b5c7f3",
-      "#0f49d8",
-      "#0e42c2",
-      "#0c3aad",
-      "#0b37a2",
-      "#092c82",
-      "#072161",
-      "#051a4c",
-    ],
-  };
+import { brand, gray } from "./tokens";
+
+const tuple = (r: Record<number, string>): MantineColorsTuple => [
+  r[50],
+  r[100],
+  r[200],
+  r[300],
+  r[400],
+  r[500],
+  r[600],
+  r[700],
+  r[800],
+  r[900],
+];
+
+/** Mantine palettes backed by the design tokens. `gray` overrides
+ *  Mantine's default so borders, placeholders and dividers match. */
+export const colors: Record<string, MantineColorsTuple> = {
+  brand: tuple(brand),
+  gray: tuple(gray),
+};

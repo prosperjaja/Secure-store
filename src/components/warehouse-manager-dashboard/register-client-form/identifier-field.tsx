@@ -13,16 +13,18 @@ import { TextInput } from "../../ui/mantine/TextInput";
  * `existingClientCode` from the BE's structured conflict payload) and a
  * link to switch into the attach-existing-client flow when the WM
  * realises they should be attaching instead of creating a duplicate.
+ * A plain string error is the step check's (e.g. a part-typed number).
  */
 export interface IdentifierFieldProps {
   label: "NIN" | "BVN";
   value: string;
   onChange: (next: string) => void;
-  error?: { message: string; existingClientCode?: string };
+  error?: string | { message: string; existingClientCode?: string };
   onSwitchToAttach?: (identifier: string) => void;
 }
 
-/** Digits-only, capped at 11 characters (NIN + BVN are both exactly 11). */
+/** Digits-only, capped at `maxLength`: 11 by default (NIN + BVN are both
+ *  exactly 11); bank account numbers pass 10. */
 export const clampToDigits = (raw: string, maxLength = 11): string =>
   raw.replace(/\D+/g, "").slice(0, maxLength);
 
@@ -33,15 +35,14 @@ export const IdentifierField = ({
   error,
   onSwitchToAttach,
 }: IdentifierFieldProps) => {
-  const hasError = Boolean(error);
-  const baseInput =
-    "!h-10 !rounded-lg !bg-white !text-[#101828] !font-mono !tracking-[0.15em] placeholder:!text-[#98A2B3] placeholder:!font-sans placeholder:!tracking-normal transition-shadow";
+  const message = typeof error === "string" ? error : error?.message;
+  const existingClientCode =
+    typeof error === "string" ? undefined : error?.existingClientCode;
+  const hasError = Boolean(message);
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="text-[12px] font-semibold text-[#344054]">
-        {label}
-      </label>
       <TextInput
+        label={label}
         placeholder={`Enter 11-digit ${label}`}
         value={value}
         inputMode="numeric"
@@ -49,32 +50,29 @@ export const IdentifierField = ({
         onChange={(e) => onChange(clampToDigits(e.target.value))}
         rightSection={
           <span
-            className={`text-[11px] font-mono font-semibold pr-1 tabular-nums ${
+            className={`text-xs font-mono font-semibold pr-1 tabular-nums ${
               value.length === 11
-                ? "text-[#067647]"
+                ? "text-success-700"
                 : value.length > 0
-                  ? "text-[#B54708]"
-                  : "text-[#98A2B3]"
+                  ? "text-warning-700"
+                  : "text-gray-400"
             }`}
           >
             {value.length}/11
           </span>
         }
         rightSectionWidth={48}
-        classNames={{
-          input: hasError
-            ? `${baseInput} !border-[#F04438] focus:!border-[#F04438] focus:!ring-2 focus:!ring-[#F04438]/20`
-            : `${baseInput} !border-[#E4E7EC] focus:!border-[#7a4cff] focus:!ring-2 focus:!ring-[#7a4cff]/15`,
-        }}
+        error={hasError}
+        classNames={{ input: "font-mono tabular-nums" }}
       />
       {hasError ? (
         <div className="flex flex-col gap-0.5">
-          <span className="text-[11px] text-[#B42318]">{error?.message}</span>
-          {error?.existingClientCode && (
-            <span className="text-[11px] text-[#667085]">
+          <span className="text-xs text-danger-700">{message}</span>
+          {existingClientCode && (
+            <span className="text-xs text-gray-500">
               Existing client:{" "}
-              <span className="font-mono font-semibold text-[#101828]">
-                {error.existingClientCode}
+              <span className="font-mono font-semibold text-gray-900">
+                {existingClientCode}
               </span>
               {onSwitchToAttach && (
                 <>
@@ -82,7 +80,7 @@ export const IdentifierField = ({
                   <button
                     type="button"
                     onClick={() => onSwitchToAttach(value)}
-                    className="text-[#5925DC] font-semibold hover:underline cursor-pointer"
+                    className="font-medium text-brand-700 hover:underline"
                   >
                     Attach the existing client instead
                   </button>
@@ -92,10 +90,10 @@ export const IdentifierField = ({
           )}
         </div>
       ) : (
-        <span className="text-[11px] text-[#98A2B3]">
+        <span className="text-xs text-gray-500">
           {label === "NIN"
-            ? "National Identification Number — 11 digits."
-            : "Bank Verification Number — 11 digits."}
+            ? "National identification number, 11 digits."
+            : "Bank verification number, 11 digits."}
         </span>
       )}
     </div>

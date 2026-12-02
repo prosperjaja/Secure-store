@@ -1,22 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { Skeleton, Tooltip } from "@mantine/core";
-import { Add, Building, CloseSquare, Refresh, Warning2 } from "iconsax-reactjs";
+import { Loader, Skeleton, Tooltip } from "@mantine/core";
+import { Add, CloseCircle } from "iconsax-reactjs";
 
-import { ManagerWarehouseRef } from "../../api/types/managers";
+import { ManagerStatus, ManagerWarehouseRef } from "../../api/types/managers";
 import {
   useManagerWarehouses,
   useUnassignManagerWarehouse,
 } from "../../hooks/managers/use-manager-warehouses";
+import { formatDate } from "../../lib/format";
+import { DESK_LOCKOUT_NOTE } from "../../lib/roster";
+import { EmptyState } from "../shared/empty-state";
+import { Button } from "../ui/mantine/button";
+import { Card } from "../ui/page";
+import { gray } from "../ui/tokens";
 import { AssignWarehousesModal } from "./assign-warehouses-modal";
 import { ConfirmActionModal } from "./confirm-action-modal";
 
 type Props = {
   managerId: string;
+  /** Only ACTIVE managers can be put on a warehouse roster. */
+  managerStatus?: ManagerStatus;
 };
 
-export const ManagerWarehousesPanel = ({ managerId }: Props) => {
+export const ManagerWarehousesPanel = ({ managerId, managerStatus }: Props) => {
   const warehouses = useManagerWarehouses(managerId);
   const unassign = useUnassignManagerWarehouse(managerId);
 
@@ -33,84 +41,91 @@ export const ManagerWarehousesPanel = ({ managerId }: Props) => {
 
   const items = warehouses.data ?? [];
   const assignedIds = items.map((w) => w.id);
+  const canAssign = !managerStatus || managerStatus === "ACTIVE";
+  const assignBlockedHint =
+    "Only active managers can be assigned to warehouses. Activate this manager first.";
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] overflow-hidden">
-      <div className="px-4 py-3 border-b border-gray-100 bg-gradient-to-r from-[#FBFAFF] via-white to-[#FBFAFF] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#EFF8FF] text-[#175CD3] flex-shrink-0">
-            <Building size={14} color="currentColor" variant="Bold" />
-          </span>
-          <h3 className="text-[13px] font-semibold text-[#101828] truncate">
-            Warehouses
-          </h3>
+    <Card
+      flush
+      title={
+        <span className="inline-flex items-baseline gap-2">
+          Warehouses
           {!warehouses.isLoading && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#F4F3FF] text-[#5925DC] ring-1 ring-inset ring-[#E0DDFF]">
+            <span className="text-sm font-normal text-gray-500 tabular-nums">
               {items.length}
             </span>
           )}
-        </div>
-        <Tooltip label="Assign warehouses" withArrow color="dark">
-          <button
-            type="button"
-            onClick={() => setIsAssignOpen(true)}
-            aria-label="Assign warehouses"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-gradient-to-br from-[#7A4CFF] via-[#5D3DEB] to-[#3850D9] rounded-lg shadow-[0_2px_6px_-1px_rgba(88,53,217,0.4)] ring-1 ring-inset ring-white/15 hover:shadow-[0_4px_12px_-2px_rgba(88,53,217,0.55)] hover:-translate-y-[1px] active:translate-y-0 cursor-pointer transition-all duration-150 flex-shrink-0"
-          >
-            <Add size={13} color="#fff" />
-            Assign
-          </button>
+        </span>
+      }
+      actions={
+        <Tooltip label={assignBlockedHint} disabled={canAssign} withArrow multiline w={240}>
+          <span className="inline-flex">
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setIsAssignOpen(true)}
+              disabled={!canAssign}
+              leftSection={<Add size={14} color={gray[600]} />}
+            >
+              Assign
+            </Button>
+          </span>
         </Tooltip>
-      </div>
-
+      }
+    >
       {warehouses.isLoading ? (
-        <div className="p-4 flex flex-col gap-2">
+        <div className="flex flex-col gap-3 p-5">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3">
-              <Skeleton height={36} width={36} radius="md" />
-              <div className="flex-1 flex flex-col gap-1.5">
-                <Skeleton height={12} width="40%" />
-                <Skeleton height={10} width="30%" />
-              </div>
-              <Skeleton height={24} width={24} radius="md" />
+            <div key={i} className="flex flex-col gap-1.5">
+              <Skeleton height={12} width="50%" />
+              <Skeleton height={10} width="35%" />
             </div>
           ))}
         </div>
       ) : warehouses.isError ? (
-        <div className="p-4">
-          <ErrorPanel
-            title="Couldn't load assigned warehouses"
-            onRetry={() => warehouses.refetch()}
-            isRetrying={warehouses.isFetching}
-          />
-        </div>
+        <EmptyState
+          compact
+          tone="error"
+          title="Couldn't load assigned warehouses"
+          action={
+            <button
+              type="button"
+              onClick={() => warehouses.refetch()}
+              className="text-sm font-medium text-brand-700 hover:underline"
+            >
+              Try again
+            </button>
+          }
+        />
       ) : items.length === 0 ? (
-        <div className="p-8 flex flex-col items-center text-center gap-2">
-          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#EFF8FF] text-[#175CD3]">
-            <Building size={16} color="currentColor" variant="Bold" />
-          </span>
-          <p className="text-sm font-semibold text-[#101828]">
-            No warehouses assigned
-          </p>
-          <p className="text-xs text-[#667085] max-w-xs">
-            Assign one or more warehouses so this manager can start managing
-            receipts and clients.
-          </p>
-          <button
-            type="button"
-            onClick={() => setIsAssignOpen(true)}
-            className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-br from-[#7A4CFF] via-[#5D3DEB] to-[#3850D9] rounded-lg shadow-[0_4px_10px_-2px_rgba(88,53,217,0.45)] ring-1 ring-inset ring-white/15 hover:shadow-[0_6px_16px_-3px_rgba(88,53,217,0.6)] hover:-translate-y-[1px] active:translate-y-0 cursor-pointer transition-all duration-150"
-          >
-            <Add size={14} color="#fff" />
-            Assign warehouses
-          </button>
-        </div>
+        <EmptyState
+          compact
+          title="No warehouses assigned"
+          description={
+            canAssign
+              ? "Assign one or more warehouses so this manager can start handling receipts and clients."
+              : assignBlockedHint
+          }
+          action={
+            canAssign ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsAssignOpen(true)}
+              >
+                Assign warehouses
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
-        <ul className="divide-y divide-[#F2F4F7]">
+        <ul className="divide-y divide-gray-100">
           {items.map((w) => {
             const isUnassigning =
               unassign.isPending && unassign.variables === w.id;
-            const meta = [
+            const facts = [
+              w.code,
               w.location,
               typeof w._count?.receipts === "number"
                 ? `${w._count.receipts} receipt${
@@ -123,48 +138,38 @@ export const ManagerWarehousesPanel = ({ managerId }: Props) => {
             return (
               <li
                 key={w.id}
-                className="group px-3 py-2.5 flex items-start gap-2.5 hover:bg-[#FBFAFF]/40 transition-colors"
+                className="flex items-start justify-between gap-3 px-5 py-3"
               >
-                <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#EFF8FF] text-[#175CD3] flex-shrink-0 mt-0.5">
-                  <Building size={13} color="currentColor" variant="Bold" />
-                </span>
-                <div className="flex-1 min-w-0 flex flex-col leading-tight gap-0.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
                   <span
-                    className="text-[13px] font-semibold text-[#101828] truncate"
+                    className="truncate text-sm font-medium text-gray-900"
                     title={w.name}
                   >
                     {w.name}
                   </span>
-                  <div className="flex items-center gap-1 flex-wrap">
-                    {w.code && (
-                      <span className="inline-flex items-center px-1 py-0 rounded text-[9px] font-bold font-mono bg-[#F2F4F7] text-[#475467] ring-1 ring-inset ring-[#E4E7EC]">
-                        {w.code}
-                      </span>
-                    )}
-                    {meta && (
-                      <span className="text-[11px] text-[#667085] truncate">
-                        {meta}
-                      </span>
-                    )}
-                  </div>
+                  {facts && (
+                    <span className="truncate text-xs text-gray-500">
+                      {facts}
+                    </span>
+                  )}
                   {w.assignedAt && (
-                    <span className="text-[10px] text-[#98A2B3]">
-                      Assigned {formatAssignedDate(w.assignedAt)}
+                    <span className="text-xs text-gray-400">
+                      Assigned {formatDate(w.assignedAt)}
                     </span>
                   )}
                 </div>
-                <Tooltip label="Unassign" withArrow color="dark">
+                <Tooltip label="Unassign" withArrow>
                   <button
                     type="button"
                     onClick={() => setPendingUnassign(w)}
                     disabled={isUnassigning}
                     aria-label={`Unassign ${w.name}`}
-                    className="inline-flex items-center justify-center w-6 h-6 rounded-md text-[#98A2B3] hover:text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-danger-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isUnassigning ? (
-                      <span className="inline-block w-3 h-3 rounded-full border-2 border-[#B42318]/30 border-t-[#B42318] animate-spin" />
+                      <Loader size={14} color="red" />
                     ) : (
-                      <CloseSquare size={13} color="currentColor" />
+                      <CloseCircle size={16} color={gray[400]} />
                     )}
                   </button>
                 </Tooltip>
@@ -186,14 +191,20 @@ export const ManagerWarehousesPanel = ({ managerId }: Props) => {
         title="Unassign warehouse?"
         description={
           pendingUnassign ? (
-            <>
-              Remove this manager from{" "}
-              <span className="font-semibold text-[#101828]">
-                {pendingUnassign.name}
-              </span>
-              . They&apos;ll lose access to receipts, clients, and reports for
-              this warehouse until reassigned.
-            </>
+            <div className="flex flex-col gap-2">
+              <p>
+                Remove this manager from{" "}
+                <span className="font-medium text-gray-900">
+                  {pendingUnassign.name}
+                </span>
+                . They&apos;ll lose access to receipts, clients and reports
+                for this warehouse until reassigned.
+              </p>
+              <p>
+                The warehouse desk will be asked for a new password at its
+                next sign-in. {DESK_LOCKOUT_NOTE}
+              </p>
+            </div>
           ) : (
             "This will remove the manager's access to the warehouse."
           )
@@ -208,54 +219,6 @@ export const ManagerWarehousesPanel = ({ managerId }: Props) => {
         }}
         onConfirm={handleConfirmUnassign}
       />
-    </div>
+    </Card>
   );
 };
-
-const formatAssignedDate = (iso: string): string => {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const diffMs = Date.now() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  if (diffDays === 0) return "today";
-  if (diffDays === 1) return "yesterday";
-  if (diffDays < 30) return `${diffDays}d ago`;
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-};
-
-const ErrorPanel = ({
-  title,
-  onRetry,
-  isRetrying,
-}: {
-  title: string;
-  onRetry: () => void;
-  isRetrying: boolean;
-}) => (
-  <div className="flex items-center gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3">
-    <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
-      <Warning2 size={16} color="currentColor" variant="Bold" />
-    </span>
-    <div className="flex-1 flex flex-col">
-      <span className="text-sm font-semibold text-[#B42318]">{title}</span>
-      <span className="text-xs text-[#B42318]/80">Please retry.</span>
-    </div>
-    <button
-      type="button"
-      onClick={onRetry}
-      disabled={isRetrying}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-    >
-      <Refresh
-        size={12}
-        color="currentColor"
-        className={isRetrying ? "animate-spin" : undefined}
-      />
-      {isRetrying ? "Retrying…" : "Retry"}
-    </button>
-  </div>
-);

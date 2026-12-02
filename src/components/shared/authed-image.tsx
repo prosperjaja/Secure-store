@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 
-import { TOKEN_STORAGE_KEY } from "../../lib/axios-config";
+import { TOKEN_STORAGE_KEY, apiFileUrl } from "../../lib/axios-config";
 
 interface Props
   extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> {
@@ -28,9 +28,11 @@ interface Props
  * Pattern: fetch with the token, build a blob, render the blob via
  * `URL.createObjectURL`.
  *
+ * Only links to our own storage endpoint are fetched, so the token never
+ * goes to another host (FE-1). Any other link, and any response that isn't
+ * an image, shows the fallback.
+ *
  * Cleans up the objectURL on src change / unmount so we don't leak.
- * If the BE later flips to public CDN URLs, we can fall back to plain
- * `<img src>` when the URL doesn't match the storage prefix.
  */
 export const AuthedImage = ({ src, fallback, className, ...rest }: Props) => {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -40,6 +42,12 @@ export const AuthedImage = ({ src, fallback, className, ...rest }: Props) => {
     if (!src) {
       setObjectUrl(null);
       setFailed(false);
+      return;
+    }
+    const fileUrl = apiFileUrl(src);
+    if (!fileUrl) {
+      setObjectUrl(null);
+      setFailed(true);
       return;
     }
     let active = true;
@@ -53,11 +61,14 @@ export const AuthedImage = ({ src, fallback, className, ...rest }: Props) => {
 
     (async () => {
       try {
-        const res = await fetch(src, {
+        const res = await fetch(fileUrl, {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
         if (!res.ok) throw new Error(`Failed to load ${res.status}`);
         const blob = await res.blob();
+        if (!blob.type.startsWith("image/")) {
+          throw new Error(`Not an image: ${blob.type || "unknown type"}`);
+        }
         if (!active) return;
         createdUrl = URL.createObjectURL(blob);
         setObjectUrl(createdUrl);
@@ -77,7 +88,7 @@ export const AuthedImage = ({ src, fallback, className, ...rest }: Props) => {
     return (
       <span
         className={clsx(
-          "inline-flex items-center justify-center bg-[#F2F4F7] text-[#98A2B3] text-[10px] font-semibold",
+          "inline-flex items-center justify-center bg-gray-100 text-gray-400 text-[10px] font-semibold",
           className
         )}
         aria-label={typeof rest.alt === "string" ? rest.alt : undefined}
@@ -91,7 +102,7 @@ export const AuthedImage = ({ src, fallback, className, ...rest }: Props) => {
     return (
       <span
         className={clsx(
-          "inline-flex items-center justify-center bg-[#F2F4F7] animate-pulse",
+          "inline-flex items-center justify-center bg-gray-100 animate-pulse",
           className
         )}
         aria-hidden

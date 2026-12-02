@@ -1,25 +1,54 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal, NumberInput, Select, Textarea, TextInput } from "@mantine/core";
-import clsx from "clsx";
-import { Box1, CloseCircle, InfoCircle } from "iconsax-reactjs";
 
-import { useCreateGradingCommodity } from "../../../hooks/grading/use-create-grading-commodity";
 import {
+  FormSection,
+  ModalFooter,
+  ModalHeader,
+  numberInputClassNames,
+} from "./panel-parts";
+import { Button } from "../../ui/mantine/button";
+import { useCreateGradingCommodity } from "../../../hooks/grading/use-create-grading-commodity";
+import { useUpdateGradingCommodity } from "../../../hooks/grading/use-update-grading-commodity";
+import {
+  COMMODITY_FIELD_MAX,
   CreateGradingCommodityPayload,
   GRADING_LOGIC_LABELS,
   GradingCommodity,
   GradingLogic,
+  MAX_GRADES,
+  MIN_BAG_WEIGHT_KG,
   UNIT_OF_MEASURE_LABELS,
   UnitOfMeasure,
+  UpdateGradingCommodityPayload,
 } from "../../../api/types/grading";
+import {
+  NumberInputValue,
+  isBlankNumberInput,
+  parseNumberInput,
+} from "../../../lib/number-input";
 
 type AddCommodityModalProps = {
   opened: boolean;
   onClose: () => void;
   onCreated?: (commodity: GradingCommodity) => void;
+  /** Edit this commodity instead of adding one: e.g. to give an existing
+   *  commodity the bag weight or density its storage fees need. */
+  commodity?: GradingCommodity | null;
 };
+
+const fromCommodity = (c: GradingCommodity): FormState => ({
+  name: c.name,
+  code: c.code,
+  unitOfMeasure: c.unitOfMeasure,
+  gradingLogic: c.gradingLogic,
+  numberOfGrades: c.numberOfGrades,
+  standardBagWeightKg: c.standardBagWeightKg ?? "",
+  standardDensityKgPerLitre: c.standardDensityKgPerLitre ?? "",
+  description: c.description ?? "",
+});
 
 type FormState = {
   name: string;
@@ -27,7 +56,8 @@ type FormState = {
   unitOfMeasure: UnitOfMeasure | "";
   gradingLogic: GradingLogic | "";
   numberOfGrades: number | "";
-  standardBagWeightKg: number | "";
+  standardBagWeightKg: NumberInputValue;
+  standardDensityKgPerLitre: NumberInputValue;
   description: string;
 };
 
@@ -38,6 +68,7 @@ const INITIAL_STATE: FormState = {
   gradingLogic: "",
   numberOfGrades: "",
   standardBagWeightKg: "",
+  standardDensityKgPerLitre: "",
   description: "",
 };
 
@@ -49,26 +80,51 @@ const gradingOptions = (
   Object.entries(GRADING_LOGIC_LABELS) as [GradingLogic, string][]
 ).map(([value, label]) => ({ value, label }));
 
-const FIELD_CLASS = "!h-11 !text-sm !rounded-lg !border-[#D0D5DD]";
-const LABEL_CLASS = "!text-sm !font-medium !text-[#344054] !mb-1.5";
-
-const SectionTitle = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex items-center gap-2 mt-1">
-    <span className="text-[10px] font-bold text-[#475467] uppercase tracking-[0.14em]">
-      {children}
-    </span>
-    <span className="flex-1 h-px bg-gradient-to-r from-[#E4E7EC] to-transparent" />
-  </div>
-);
+/**
+ * One grade is a pass/fail commodity: the backend scores every logic the
+ * same way (best grade whose thresholds a sample meets, else REJECTED), so a
+ * single grade means pass or fail. It accepts 1–10 for any logic; the form
+ * allows one grade for Pass / Fail and keeps percentage and score at 2+, so
+ * a one-grade commodity says what it is.
+ */
+const minGradesFor = (logic: GradingLogic | "") =>
+  logic === "PASS_FAIL" ? 1 : 2;
 
 export const AddCommodityModal = ({
   opened,
   onClose,
   onCreated,
+  commodity,
 }: AddCommodityModalProps) => {
   const [formData, setFormData] = useState<FormState>(INITIAL_STATE);
   const [touched, setTouched] = useState(false);
   const createCommodity = useCreateGradingCommodity();
+  const updateCommodity = useUpdateGradingCommodity();
+  const isEdit = Boolean(commodity);
+  const pending = createCommodity.isPending || updateCommodity.isPending;
+  // The backend refuses a new grading logic or grade count once the
+  // commodity has parameters (COMMODITY_GRADES_LOCKED).
+  const gradesLocked = isEdit && (commodity?.parameterCount ?? 0) > 0;
+
+  useEffect(() => {
+    if (!opened) return;
+    setFormData(commodity ? fromCommodity(commodity) : INITIAL_STATE);
+    setTouched(false);
+  }, [opened, commodity]);
+
+  const bagWeight = parseNumberInput(formData.standardBagWeightKg);
+  const bagWeightBlank = isBlankNumberInput(formData.standardBagWeightKg);
+  const bagWeightValid =
+    bagWeightBlank || (bagWeight !== null && bagWeight >= MIN_BAG_WEIGHT_KG);
+  // Only litres use a density.
+  const isLitre = formData.unitOfMeasure === "LITRE";
+  const density = isLitre
+    ? parseNumberInput(formData.standardDensityKgPerLitre)
+    : null;
+  const densityValid =
+    !isLitre ||
+    isBlankNumberInput(formData.standardDensityKgPerLitre) ||
+    (density !== null && density >= MIN_BAG_WEIGHT_KG);
 
   const isValid =
     formData.name.trim().length > 0 &&
@@ -76,7 +132,11 @@ export const AddCommodityModal = ({
     formData.unitOfMeasure !== "" &&
     formData.gradingLogic !== "" &&
     typeof formData.numberOfGrades === "number" &&
-    formData.numberOfGrades >= 2;
+    Number.isInteger(formData.numberOfGrades) &&
+    formData.numberOfGrades >= minGradesFor(formData.gradingLogic) &&
+    formData.numberOfGrades <= MAX_GRADES &&
+    bagWeightValid &&
+    densityValid;
 
   const reset = () => {
     setFormData(INITIAL_STATE);
@@ -84,14 +144,56 @@ export const AddCommodityModal = ({
   };
 
   const handleClose = () => {
-    if (createCommodity.isPending) return;
+    if (pending) return;
     reset();
     onClose();
+  };
+
+  /** Edit: only the fields that changed. */
+  const editDiff = (): UpdateGradingCommodityPayload => {
+    if (!commodity) return {};
+    const out: UpdateGradingCommodityPayload = {};
+    if (formData.name.trim() !== commodity.name) out.name = formData.name.trim();
+    if (formData.code.trim() !== commodity.code) out.code = formData.code.trim();
+    if (formData.unitOfMeasure && formData.unitOfMeasure !== commodity.unitOfMeasure)
+      out.unitOfMeasure = formData.unitOfMeasure;
+    if (formData.gradingLogic && formData.gradingLogic !== commodity.gradingLogic)
+      out.gradingLogic = formData.gradingLogic;
+    if (
+      typeof formData.numberOfGrades === "number" &&
+      formData.numberOfGrades !== commodity.numberOfGrades
+    )
+      out.numberOfGrades = formData.numberOfGrades;
+    if (bagWeight !== null && bagWeight !== (commodity.standardBagWeightKg ?? null))
+      out.standardBagWeightKg = bagWeight;
+    if (density !== null && density !== (commodity.standardDensityKgPerLitre ?? null))
+      out.standardDensityKgPerLitre = density;
+    if (formData.description.trim() !== (commodity.description ?? "").trim())
+      out.description = formData.description.trim();
+    return out;
   };
 
   const handleSubmit = () => {
     setTouched(true);
     if (!isValid) return;
+
+    if (commodity) {
+      const payload = editDiff();
+      if (Object.keys(payload).length === 0) {
+        handleClose();
+        return;
+      }
+      updateCommodity.mutate(
+        { id: commodity.id, payload },
+        {
+          onSuccess: () => {
+            reset();
+            onClose();
+          },
+        }
+      );
+      return;
+    }
 
     const payload: CreateGradingCommodityPayload = {
       name: formData.name.trim(),
@@ -99,9 +201,8 @@ export const AddCommodityModal = ({
       unitOfMeasure: formData.unitOfMeasure as UnitOfMeasure,
       gradingLogic: formData.gradingLogic as GradingLogic,
       numberOfGrades: Number(formData.numberOfGrades),
-      ...(typeof formData.standardBagWeightKg === "number"
-        ? { standardBagWeightKg: formData.standardBagWeightKg }
-        : {}),
+      ...(bagWeight !== null ? { standardBagWeightKg: bagWeight } : {}),
+      ...(density !== null ? { standardDensityKgPerLitre: density } : {}),
       ...(formData.description.trim()
         ? { description: formData.description.trim() }
         : {}),
@@ -124,104 +225,70 @@ export const AddCommodityModal = ({
     if (field === "gradingLogic" && !formData.gradingLogic) return "Required";
     if (field === "numberOfGrades") {
       if (typeof formData.numberOfGrades !== "number") return "Required";
-      if (formData.numberOfGrades < 2) return "Must be at least 2";
+      if (!Number.isInteger(formData.numberOfGrades)) {
+        return "Use a whole number";
+      }
+      if (formData.numberOfGrades < minGradesFor(formData.gradingLogic)) {
+        return formData.gradingLogic === "PASS_FAIL"
+          ? "Must be at least 1"
+          : "Must be at least 2. For a single grade, use Pass / Fail.";
+      }
+      if (formData.numberOfGrades > MAX_GRADES) {
+        return `At most ${MAX_GRADES}`;
+      }
+    }
+    if (field === "standardBagWeightKg" && !bagWeightValid) {
+      return "Enter a weight above 0, or leave it blank";
+    }
+    if (field === "standardDensityKgPerLitre" && !densityValid) {
+      return "Enter a density above 0, or leave it blank";
     }
     return undefined;
   };
-
-  const unitShort =
-    formData.unitOfMeasure && UNIT_OF_MEASURE_LABELS[formData.unitOfMeasure];
 
   return (
     <Modal
       opened={opened}
       onClose={handleClose}
-      title=""
       withCloseButton={false}
       centered
       size="lg"
       radius="lg"
       padding={0}
-      closeOnClickOutside={!createCommodity.isPending}
-      closeOnEscape={!createCommodity.isPending}
-      overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-      transitionProps={{ transition: "pop", duration: 220 }}
-      classNames={{
-        content: "!shadow-[0_24px_60px_-20px_rgba(16,24,40,0.25)]",
-      }}
+      closeOnClickOutside={!pending}
+      closeOnEscape={!pending}
     >
-      {/* Gradient hero header */}
-      <div
-        className="relative overflow-hidden p-5 text-white"
-        style={{
-          backgroundImage:
-            "radial-gradient(at 12% 28%, rgba(123,76,255,0.7) 0%, transparent 55%), radial-gradient(at 88% 72%, rgba(56,80,217,0.7) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-        }}
-      >
-        <div className="pointer-events-none absolute -top-12 -right-10 w-48 h-48 rounded-full bg-[#7a4cff]/30 blur-3xl" />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-[0.06]"
-          style={{
-            backgroundImage:
-              "linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)",
-            backgroundSize: "32px 32px",
-          }}
-        />
-        <button
-          type="button"
-          onClick={handleClose}
-          disabled={createCommodity.isPending}
-          aria-label="Close"
-          className="absolute top-4 right-4 inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 backdrop-blur cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <CloseCircle size={16} color="#fff" variant="Linear" />
-        </button>
+      <ModalHeader
+        title={isEdit ? `Edit ${commodity?.name ?? "commodity"}` : "Add commodity"}
+        description={
+          isEdit
+            ? "The unit can't change once the commodity has receipts, nor the grading once it has parameters."
+            : "Set the commodity’s storage unit, grading approach and number of grades. You add its parameters afterwards."
+        }
+        onClose={handleClose}
+        closeDisabled={pending}
+      />
 
-        <div className="relative flex items-start gap-3">
-          <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/15 border border-white/20 backdrop-blur shrink-0">
-            <Box1 size={20} color="#fff" variant="Bold" />
-          </span>
-          <div className="flex flex-col gap-1">
-            <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2.5 py-0.5 rounded-full text-white/95">
-              Grading setup
-            </span>
-            <h2 className="text-xl font-bold tracking-tight">
-              Add new commodity
-            </h2>
-            <p className="text-xs text-white/75 max-w-md">
-              Define a commodity&apos;s storage unit, grading approach and grade
-              count. Parameters are attached afterwards.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Body */}
-      <div className="p-6 flex flex-col gap-5">
-        <SectionTitle>Identity</SectionTitle>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className={LABEL_CLASS.replace(/^!/g, "")}>
-              Commodity name <span className="text-[#B42318]">*</span>
-            </label>
+      <div className="flex flex-col gap-6 px-5 py-5 sm:px-6">
+        <FormSection title="Identity">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
             <TextInput
+              label="Commodity name"
+              withAsterisk
               placeholder="e.g. Maize"
               value={formData.name}
+              maxLength={COMMODITY_FIELD_MAX.name}
               error={errorOf("name")}
               onChange={(e) =>
                 setFormData({ ...formData, name: e.target.value })
               }
-              classNames={{ input: FIELD_CLASS }}
             />
-          </div>
-          <div>
-            <label className={LABEL_CLASS.replace(/^!/g, "")}>
-              Commodity code <span className="text-[#B42318]">*</span>
-            </label>
             <TextInput
+              label="Commodity code"
+              withAsterisk
               placeholder="MAIZE-001"
               value={formData.code}
+              maxLength={COMMODITY_FIELD_MAX.code}
               error={errorOf("code")}
               onChange={(e) =>
                 setFormData({
@@ -229,20 +296,16 @@ export const AddCommodityModal = ({
                   code: e.target.value.toUpperCase(),
                 })
               }
-              classNames={{
-                input: clsx(FIELD_CLASS, "!font-mono !tracking-wider"),
-              }}
+              classNames={{ input: "font-mono tracking-wider" }}
             />
           </div>
-        </div>
+        </FormSection>
 
-        <SectionTitle>Storage</SectionTitle>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className={LABEL_CLASS.replace(/^!/g, "")}>
-              Unit of measurement <span className="text-[#B42318]">*</span>
-            </label>
+        <FormSection title="Storage">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
             <Select
+              label="Unit of measurement"
+              withAsterisk
               placeholder="Select unit"
               value={formData.unitOfMeasure || null}
               error={errorOf("unitOfMeasure")}
@@ -253,58 +316,80 @@ export const AddCommodityModal = ({
                 })
               }
               data={unitOptions}
-              classNames={{ input: FIELD_CLASS }}
             />
-          </div>
-          <div>
-            <label className={LABEL_CLASS.replace(/^!/g, "")}>
-              Standard bag weight{" "}
-              <span className="text-[11px] font-normal text-[#98A2B3]">
-                (kg, optional)
-              </span>
-            </label>
             <NumberInput
+              label="Standard bag weight (kg)"
+              description="Optional. Needed to price storage per bag, or per tonne for goods counted in bags."
+              inputWrapperOrder={["label", "input", "description", "error"]}
               placeholder="e.g. 50"
               value={formData.standardBagWeightKg}
+              error={errorOf("standardBagWeightKg")}
               onChange={(value) =>
-                setFormData({
-                  ...formData,
-                  standardBagWeightKg: typeof value === "number" ? value : "",
-                })
+                setFormData({ ...formData, standardBagWeightKg: value })
               }
               min={0}
-              step={1}
+              decimalScale={3}
+              allowNegative={false}
               hideControls
-              classNames={{ input: FIELD_CLASS }}
+              classNames={numberInputClassNames}
             />
+            {isLitre && (
+              <NumberInput
+                label="Standard density (kg per litre)"
+                description="Optional. Needed to price storage per tonne, e.g. 0.92 for vegetable oil."
+                inputWrapperOrder={["label", "input", "description", "error"]}
+                placeholder="e.g. 0.92"
+                value={formData.standardDensityKgPerLitre}
+                error={errorOf("standardDensityKgPerLitre")}
+                onChange={(value) =>
+                  setFormData({ ...formData, standardDensityKgPerLitre: value })
+                }
+                min={0}
+                decimalScale={3}
+                allowNegative={false}
+                hideControls
+                classNames={numberInputClassNames}
+              />
+            )}
           </div>
-        </div>
+        </FormSection>
 
-        <SectionTitle>Grading</SectionTitle>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className={LABEL_CLASS.replace(/^!/g, "")}>
-              Grading logic <span className="text-[#B42318]">*</span>
-            </label>
+        <FormSection title="Grading">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
             <Select
+              label="Grading logic"
+              withAsterisk
               placeholder="Select logic"
               value={formData.gradingLogic || null}
               error={errorOf("gradingLogic")}
-              onChange={(value) =>
+              disabled={gradesLocked}
+              onChange={(value) => {
+                const gradingLogic = (value ?? "") as GradingLogic | "";
                 setFormData({
                   ...formData,
-                  gradingLogic: (value ?? "") as GradingLogic | "",
-                })
-              }
+                  gradingLogic,
+                  // Pass / Fail is usually one grade: pre-fill it when empty.
+                  numberOfGrades:
+                    gradingLogic === "PASS_FAIL" &&
+                    formData.numberOfGrades === ""
+                      ? 1
+                      : formData.numberOfGrades,
+                });
+              }}
               data={gradingOptions}
-              classNames={{ input: FIELD_CLASS }}
             />
-          </div>
-          <div>
-            <label className={LABEL_CLASS.replace(/^!/g, "")}>
-              Number of grades <span className="text-[#B42318]">*</span>
-            </label>
             <NumberInput
+              label="Number of grades"
+              withAsterisk
+              disabled={gradesLocked}
+              description={
+                gradesLocked
+                  ? "Locked: this commodity has grading parameters."
+                  : formData.gradingLogic === "PASS_FAIL"
+                  ? `A whole number from 1 to ${MAX_GRADES}. One grade means pass or fail. You set thresholds per parameter next.`
+                  : `A whole number from 2 to ${MAX_GRADES}. For a single grade, choose Pass / Fail.`
+              }
+              inputWrapperOrder={["label", "input", "description", "error"]}
               placeholder="3"
               value={formData.numberOfGrades}
               error={errorOf("numberOfGrades")}
@@ -314,87 +399,46 @@ export const AddCommodityModal = ({
                   numberOfGrades: typeof value === "number" ? value : "",
                 })
               }
-              min={2}
-              max={10}
+              min={minGradesFor(formData.gradingLogic)}
+              max={MAX_GRADES}
+              // Say what's wrong instead of silently turning 1 into 2.
+              clampBehavior="none"
               step={1}
+              allowDecimal={false}
+              allowNegative={false}
               hideControls
-              classNames={{ input: FIELD_CLASS }}
+              classNames={numberInputClassNames}
             />
-            <p className="text-[11px] text-[#667085] mt-1">
-              2 – 10 grades. You&apos;ll set thresholds per parameter next.
-            </p>
           </div>
-        </div>
+        </FormSection>
 
-        <SectionTitle>Description</SectionTitle>
         <Textarea
+          label="Description"
           placeholder="Short note about this commodity (optional)"
           value={formData.description}
+          maxLength={COMMODITY_FIELD_MAX.description}
           onChange={(e) =>
             setFormData({ ...formData, description: e.target.value })
           }
           autosize
           minRows={2}
           maxRows={4}
-          classNames={{
-            input: "!text-sm !rounded-lg !border-[#D0D5DD]",
-          }}
         />
-
-        {/* Preview pill — gives confidence on what's about to be created */}
-        {(formData.name || formData.code || formData.unitOfMeasure) && (
-          <div className="relative overflow-hidden rounded-xl border border-[#E0DDFF] bg-gradient-to-br from-[#F4F3FF] via-white to-[#FBFAFF] p-3 flex items-start gap-3">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#E0DDFF] flex-shrink-0">
-              <InfoCircle size={16} color="#5925DC" variant="Bold" />
-            </span>
-            <div className="flex flex-col gap-0.5 text-xs">
-              <span className="font-semibold text-[#101828]">
-                {formData.name || "Untitled commodity"}
-              </span>
-              <span className="text-[#475467] flex items-center gap-1.5 flex-wrap">
-                {formData.code && (
-                  <span className="font-mono tracking-wider text-[#5925DC]">
-                    {formData.code}
-                  </span>
-                )}
-                {unitShort && (
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-white ring-1 ring-inset ring-[#E0DDFF] text-[#5925DC]">
-                    {unitShort}
-                  </span>
-                )}
-                {typeof formData.numberOfGrades === "number" && (
-                  <span className="text-[11px] text-[#667085]">
-                    · {formData.numberOfGrades} grades
-                  </span>
-                )}
-              </span>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Footer */}
-      <div className="px-6 py-4 border-t border-gray-100 bg-[#FAFAFC] flex items-center gap-3">
-        <button
-          type="button"
-          onClick={handleClose}
-          disabled={createCommodity.isPending}
-          className="flex-1 px-4 h-11 text-sm font-medium text-[#344054] border border-[#D0D5DD] bg-white rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-        >
+      <ModalFooter>
+        <Button variant="default" onClick={handleClose} disabled={pending}>
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
           onClick={handleSubmit}
-          disabled={createCommodity.isPending || (touched && !isValid)}
-          className="flex-1 inline-flex items-center justify-center gap-2 px-4 h-11 text-sm font-semibold text-white bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] hover:opacity-95 rounded-lg shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none transition-opacity"
+          loading={pending}
+          disabled={touched && !isValid}
         >
-          {createCommodity.isPending && (
-            <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-          )}
-          {createCommodity.isPending ? "Adding…" : "Add commodity"}
-        </button>
-      </div>
+          {isEdit ? "Save changes" : "Add commodity"}
+        </Button>
+      </ModalFooter>
     </Modal>
   );
 };

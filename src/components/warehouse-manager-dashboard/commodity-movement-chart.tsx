@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import clsx from "clsx";
-import { motion } from "framer-motion";
+import { bucketKeys, fillBuckets } from "../../lib/series";
 import { MultiSelect, Select } from "@mantine/core";
 import {
   Bar,
@@ -14,7 +13,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Chart2 } from "iconsax-reactjs";
 
 import {
   WmMovementBucket,
@@ -24,6 +22,10 @@ import {
 import { useWmMovement } from "../../hooks/wm/use-wm-movement";
 import { useWmCommodities } from "../../hooks/wm/use-wm-commodities";
 import { EmptyState } from "../shared/empty-state";
+import { PillTabs } from "../shared/collateral-ui";
+import { AXIS_INK, GRID_INK } from "../shared/analytics-ui";
+import { Card } from "../ui/page";
+import { chartPalette, gray } from "../ui/tokens";
 
 const PERIOD_OPTIONS: { value: WmMovementPeriod; label: string }[] = [
   { value: "7d", label: "7D" },
@@ -141,39 +143,6 @@ const formatBucketLong = (
   }
 };
 
-interface PeriodChipsProps {
-  value: WmMovementPeriod;
-  onChange: (value: WmMovementPeriod) => void;
-}
-
-const PeriodChips = ({ value, onChange }: PeriodChipsProps) => (
-  <div className="inline-flex items-center gap-0.5 rounded-xl p-1 bg-slate-100/80 border border-slate-200/60 w-fit">
-    {PERIOD_OPTIONS.map((option) => {
-      const active = value === option.value;
-      return (
-        <button
-          key={option.value}
-          type="button"
-          onClick={() => onChange(option.value)}
-          className={clsx(
-            "relative !text-[11px] font-semibold rounded-lg px-2.5 py-1 cursor-pointer transition-colors duration-200",
-            active ? "text-white" : "text-[#475467] hover:text-[#0E1C43]"
-          )}
-        >
-          {active && (
-            <motion.span
-              layoutId="wm-movement-period-pill"
-              className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
-              transition={{ type: "spring", stiffness: 400, damping: 32 }}
-            />
-          )}
-          <span className="relative z-10">{option.label}</span>
-        </button>
-      );
-    })}
-  </div>
-);
-
 export const CommodityMovementChart = () => {
   const [period, setPeriod] = useState<WmMovementPeriod>("6m");
   const [granularity, setGranularity] = useState<WmMovementGranularity>(
@@ -202,18 +171,29 @@ export const CommodityMovementChart = () => {
   );
 
   const { data, isLoading } = useWmMovement(params);
-  const buckets = data?.data ?? [];
-
-  const rows = useMemo(
-    () =>
-      buckets.map((b: WmMovementBucket) => ({
-        bucket: b.bucket,
-        label: formatBucketShort(b.bucket, granularity),
-        deposits: b.deposits ?? 0,
-        withdrawals: b.withdrawals ?? 0,
-      })),
-    [buckets, granularity]
-  );
+  const rows = useMemo(() => {
+    const raw = data?.data ?? [];
+    // The endpoint only returns buckets with movement; rebuild the full
+    // axis between the window bounds so quiet periods show as zero.
+    // `from` is null for period=all; then keep the backend's own buckets.
+    const from = data?.meta?.from ? new Date(data.meta.from) : null;
+    const to = data?.meta?.to ? new Date(data.meta.to) : new Date();
+    const keys =
+      from && !Number.isNaN(from.getTime())
+        ? bucketKeys(from, to, granularity)
+        : raw.map((b: WmMovementBucket) => b.bucket);
+    return fillBuckets(
+      raw,
+      (b: WmMovementBucket) => b.bucket,
+      keys,
+      (bucket) => ({ bucket, deposits: 0, withdrawals: 0 })
+    ).map((b: WmMovementBucket) => ({
+      bucket: b.bucket,
+      label: formatBucketShort(b.bucket, granularity),
+      deposits: b.deposits ?? 0,
+      withdrawals: b.withdrawals ?? 0,
+    }));
+  }, [data, granularity]);
 
   const handlePeriodChange = (next: WmMovementPeriod) => {
     setPeriod(next);
@@ -232,66 +212,48 @@ export const CommodityMovementChart = () => {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.06)] p-5 h-full">
-      {/* Header — title left, filters right; wraps cleanly on narrow widths */}
-      <div className="flex flex-col gap-3 mb-4">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-br from-[#3850d9] to-[#7a4cff] shadow-[0_8px_18px_-8px_rgba(56,80,217,0.6)] ring-1 ring-inset ring-white/30 shrink-0">
-              <Chart2 size={18} color="#fff" variant="Bold" />
-            </span>
-            <div className="flex flex-col min-w-0">
-              <h3 className="text-sm font-semibold text-[#101828]">
-                Commodity movement
-              </h3>
-              <p className="text-xs text-[#667085]">
-                Deposits vs withdrawals over time
-              </p>
-            </div>
-          </div>
-          <PeriodChips value={period} onChange={handlePeriodChange} />
-        </div>
-
-        {/* Secondary controls — granularity + commodity scope */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select
-            value={granularity}
-            onChange={(v) =>
-              handleGranularityChange(v as WmMovementGranularity | null)
-            }
-            data={GRANULARITY_OPTIONS}
-            allowDeselect={false}
-            size="xs"
-            classNames={{
-              root: "w-[120px]",
-              input:
-                "!h-8 !text-xs !rounded-lg !border-[#E4E7EC] !bg-white !font-semibold !text-[#344054]",
-            }}
-          />
-          <MultiSelect
-            value={commodityIds}
-            onChange={setCommodityIds}
-            data={commodityOptions}
-            placeholder={
-              commodityIds.length === 0 ? "All commodities" : undefined
-            }
-            disabled={commoditiesQuery.isLoading}
-            searchable
-            clearable
-            hidePickedOptions
-            size="xs"
-            classNames={{
-              root: "flex-1 min-w-[180px] max-w-[360px]",
-              input:
-                "!min-h-8 !text-xs !rounded-lg !border-[#E4E7EC] !bg-white !font-medium",
-              pill: "!bg-[#F4F3FF] !text-[#5925DC] !text-[11px] !font-semibold !rounded-full !px-2",
-            }}
-          />
-        </div>
+    <Card
+      title="Commodity movement"
+      description="Deposits vs withdrawals over time"
+      className="h-full"
+      actions={
+        <PillTabs
+          tabs={PERIOD_OPTIONS.map((o) => ({ key: o.value, label: o.label }))}
+          active={period}
+          onChange={handlePeriodChange}
+          layoutId="wm-movement-period"
+        />
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Select
+          aria-label="Granularity"
+          value={granularity}
+          onChange={(v) =>
+            handleGranularityChange(v as WmMovementGranularity | null)
+          }
+          data={GRANULARITY_OPTIONS}
+          allowDeselect={false}
+          size="sm"
+          w={140}
+        />
+        <MultiSelect
+          aria-label="Commodities"
+          value={commodityIds}
+          onChange={setCommodityIds}
+          data={commodityOptions}
+          placeholder={commodityIds.length === 0 ? "All commodities" : undefined}
+          disabled={commoditiesQuery.isLoading}
+          searchable
+          clearable
+          hidePickedOptions
+          size="sm"
+          className="min-w-[180px] max-w-[360px] flex-1"
+        />
       </div>
 
       {isLoading ? (
-        <div className="h-72 rounded-xl bg-gray-50 animate-pulse" />
+        <div className="h-72 animate-pulse rounded-lg bg-gray-50" />
       ) : rows.length === 0 ? (
         <EmptyState
           compact
@@ -303,66 +265,37 @@ export const CommodityMovementChart = () => {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={rows}
-              margin={{ top: 8, right: 12, bottom: 0, left: -8 }}
-              // Tight bar pairs per bucket, breathing room between buckets.
+              margin={{ top: 8, right: 8, bottom: 0, left: -8 }}
               barGap={3}
               barCategoryGap="22%"
             >
-              <defs>
-                {/* Vertical gradient on each series so the bars feel
-                    elevated rather than flat slabs. */}
-                <linearGradient
-                  id="wm-deposits-bar"
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop offset="0%" stopColor="#6366F1" stopOpacity={1} />
-                  <stop offset="100%" stopColor="#4F46E5" stopOpacity={0.78} />
-                </linearGradient>
-                <linearGradient
-                  id="wm-withdrawals-bar"
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop offset="0%" stopColor="#FDB022" stopOpacity={1} />
-                  <stop offset="100%" stopColor="#F79009" stopOpacity={0.85} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="#EAECF0"
-                vertical={false}
-              />
+              <CartesianGrid stroke={GRID_INK} vertical={false} />
               <XAxis
                 dataKey="label"
-                tick={{ fill: "#667085", fontSize: 12 }}
-                axisLine={{ stroke: "#EAECF0" }}
+                tick={{ fill: AXIS_INK, fontSize: 12 }}
+                axisLine={{ stroke: GRID_INK }}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fill: "#667085", fontSize: 12 }}
+                tick={{ fill: AXIS_INK, fontSize: 12 }}
                 axisLine={false}
                 tickLine={false}
                 width={44}
               />
               <Tooltip
-                cursor={{ fill: "rgba(16,24,40,0.04)" }}
+                cursor={{ fill: gray[50] }}
                 contentStyle={{
-                  borderRadius: 12,
-                  border: "1px solid #EAECF0",
-                  boxShadow: "0 12px 32px -12px rgba(16,24,40,0.18)",
+                  borderRadius: 8,
+                  border: `1px solid ${gray[200]}`,
+                  boxShadow: "0 4px 12px rgba(21,26,23,0.08)",
                   fontSize: 12,
                 }}
                 labelStyle={{
-                  color: "#101828",
-                  fontWeight: 700,
+                  color: gray[900],
+                  fontWeight: 600,
                   marginBottom: 4,
                 }}
-                itemStyle={{ color: "#344054", fontWeight: 600 }}
+                itemStyle={{ color: gray[700] }}
                 labelFormatter={(_label, payload) => {
                   const row = payload?.[0]?.payload as
                     | { bucket: string }
@@ -374,29 +307,30 @@ export const CommodityMovementChart = () => {
               />
               <Legend
                 iconType="circle"
+                iconSize={8}
                 wrapperStyle={{ fontSize: 12, paddingTop: 10 }}
                 formatter={(value) => (
-                  <span className="text-[#344054] font-medium">{value}</span>
+                  <span className="text-gray-700">{value}</span>
                 )}
               />
               <Bar
                 name="Deposits"
                 dataKey="deposits"
-                fill="url(#wm-deposits-bar)"
-                radius={[6, 6, 0, 0]}
-                maxBarSize={42}
+                fill={chartPalette[0]}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={36}
               />
               <Bar
                 name="Withdrawals"
                 dataKey="withdrawals"
-                fill="url(#wm-withdrawals-bar)"
-                radius={[6, 6, 0, 0]}
-                maxBarSize={42}
+                fill={chartPalette[1]}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={36}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
       )}
-    </div>
+    </Card>
   );
 };

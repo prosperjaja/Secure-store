@@ -1,80 +1,36 @@
 "use client";
 
-import { Skeleton, Tooltip } from "@mantine/core";
-import { People, Refresh, Warning2 } from "iconsax-reactjs";
 import { useRouter } from "next/navigation";
 
 import {
-  MANAGER_STATUS_LABELS,
   Manager,
-  ManagerStatus,
   managerAssignedWarehouses,
   managerFullName,
 } from "../../api/types/managers";
+import { formatDate, formatQty } from "../../lib/format";
 import { PersonAvatar } from "../shared/person-avatar";
+import { Column, DataTable } from "../ui/data-table";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
 
 type Props = {
   managers: Manager[];
   isLoading: boolean;
   isError: boolean;
-  isFetching: boolean;
   onRetry: () => void;
   onSeeAll: () => void;
-  /**
-   * When true, the table renders without its own card chrome — assumes it's
-   * nested inside an outer card.
-   */
-  flush?: boolean;
-};
-
-const STATUS_TONES: Record<
-  ManagerStatus,
-  { bg: string; text: string; ring: string; dot: string }
-> = {
-  ACTIVE: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#ABEFC6]",
-    dot: "bg-[#12B76A]",
-  },
-  INACTIVE: {
-    bg: "bg-[#F2F4F7]",
-    text: "text-[#475467]",
-    ring: "ring-[#E4E7EC]",
-    dot: "bg-[#98A2B3]",
-  },
-  SUSPENDED: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#FEDF89]",
-    dot: "bg-[#F79009]",
-  },
-  DEACTIVATED: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#FECDCA]",
-    dot: "bg-[#F04438]",
-  },
-};
-
-const formatDate = (d?: string | null) => {
-  if (!d) return "—";
-  const date = new Date(d);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  /** A search term is active — switches the empty-state copy. */
+  searching?: boolean;
 };
 
 const formatCapacity = (m: Manager): string => {
   const used = m.capacityUtilizedMt;
   const total = m.capacityTotalMt;
-  if (typeof used === "number" && typeof total === "number") {
-    return `${used.toLocaleString()} / ${total.toLocaleString()} MT`;
+  if (!total) return "—";
+  if (typeof used === "number") {
+    return `${formatQty(used)} / ${formatQty(total)} MT`;
   }
-  if (typeof total === "number") return `${total.toLocaleString()} MT`;
+  if (typeof total === "number") return `${formatQty(total)} MT`;
   return "—";
 };
 
@@ -85,214 +41,102 @@ const warehouseSummary = (m: Manager): string => {
   return `${list[0].name} + ${list.length - 1} more`;
 };
 
+const clientCount = (m: Manager) => m.stats?.totalClients ?? m.totalClients;
+
+/** Compact manager list for the tenant-admin dashboard. */
 export const AssignedManagersTable = ({
   managers,
   isLoading,
   isError,
-  isFetching,
   onRetry,
   onSeeAll,
-  flush = false,
+  searching,
 }: Props) => {
   const router = useRouter();
-  const handleView = (id: string) => router.push(`/managers/${id}`);
 
-  const wrapperClass = flush
-    ? "overflow-hidden"
-    : "bg-white rounded-xl border border-[#E5E7EB] overflow-hidden";
+  const columns: Column<Manager>[] = [
+    {
+      key: "name",
+      header: "Manager",
+      cell: (m) => {
+        const name = managerFullName(m) || "—";
+        return (
+          <div className="flex min-w-0 items-center gap-3">
+            <PersonAvatar src={m.profilePhotoUrl} name={name} size={32} />
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate font-medium text-gray-900">
+                {name}
+              </span>
+              <span className="truncate text-xs text-gray-500 tabular-nums">
+                {m.managerCode ?? m.email ?? "—"}
+              </span>
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "warehouse",
+      header: "Warehouse",
+      cell: (m) => warehouseSummary(m),
+    },
+    {
+      key: "capacity",
+      header: "Capacity",
+      align: "right",
+      hideOnMobile: true,
+      cell: (m) => formatCapacity(m),
+    },
+    {
+      key: "clients",
+      header: "Clients",
+      align: "right",
+      cell: (m) => {
+        const n = clientCount(m);
+        return typeof n === "number" ? formatQty(n) : "—";
+      },
+    },
+    {
+      key: "joined",
+      header: "Joined",
+      hideOnMobile: true,
+      cell: (m) => formatDate(m.employmentDate ?? m.createdAt),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (m) => <StatusBadge status={m.status} />,
+    },
+  ];
 
   return (
-    <div className={wrapperClass}>
-      {isLoading ? (
-        <TableSkeleton />
-      ) : isError ? (
-        <div className="p-6">
-          <ErrorPanel
-            title="Couldn't load managers"
-            onRetry={onRetry}
-            isRetrying={isFetching}
-          />
-        </div>
-      ) : managers.length === 0 ? (
-        <Empty onSeeAll={onSeeAll} />
-      ) : (
-        <div className="w-full min-w-0 overflow-x-auto">
-          <table className="w-full min-w-[900px]">
-            <thead>
-              <tr className="bg-[#FBFAFF]/60 border-b border-gray-100">
-                <Th>Manager Code</Th>
-                <Th>Name</Th>
-                <Th>Assigned Warehouse</Th>
-                <Th align="right">Capacity</Th>
-                <Th>Joined</Th>
-                <Th align="right">Clients</Th>
-                <Th>Status</Th>
-                <Th align="right">Action</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {managers.map((m) => {
-                const tone = STATUS_TONES[m.status] ?? STATUS_TONES.INACTIVE;
-                const fullName = managerFullName(m) || "—";
-                return (
-                  <tr
-                    key={m.id}
-                    className="group border-b last:border-b-0 border-gray-100 hover:bg-gradient-to-r hover:from-[#F4F3FF]/60 hover:via-white hover:to-transparent transition-colors"
-                  >
-                    <td className="py-2.5 px-4 text-[13px] font-semibold text-[#101828] font-mono tracking-tight">
-                      {m.managerCode ?? "—"}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <div className="flex items-center gap-2">
-                        <PersonAvatar
-                          src={m.profilePhotoUrl}
-                          name={fullName}
-                          size={28}
-                        />
-                        <div className="flex flex-col leading-tight min-w-0">
-                          <span className="text-[13px] font-medium text-[#101828] truncate">
-                            {fullName}
-                          </span>
-                          {m.email && (
-                            <span className="text-[11px] text-[#667085] truncate max-w-[200px]">
-                              {m.email}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4 text-[13px] text-[#475467]">
-                      {warehouseSummary(m)}
-                    </td>
-                    <td className="py-2.5 px-4 text-[13px] text-[#475467] text-right tabular-nums">
-                      {formatCapacity(m)}
-                    </td>
-                    <td className="py-2.5 px-4 text-[13px] text-[#475467]">
-                      {formatDate(m.employmentDate ?? m.createdAt)}
-                    </td>
-                    <td className="py-2.5 px-4 text-[13px] text-[#475467] text-right tabular-nums">
-                      {typeof m.totalClients === "number"
-                        ? m.totalClients.toLocaleString()
-                        : "—"}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold ring-1 ring-inset ${tone.bg} ${tone.text} ${tone.ring}`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${tone.dot}`}
-                        />
-                        {MANAGER_STATUS_LABELS[m.status] ?? m.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <Tooltip label="View manager" withArrow color="dark">
-                        <button
-                          type="button"
-                          onClick={() => handleView(m.id)}
-                          className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold text-[#5925DC] bg-[#F4F3FF] ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#EAE7FF] cursor-pointer transition-colors"
-                        >
-                          View
-                        </button>
-                      </Tooltip>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <DataTable
+      columns={columns}
+      rows={managers}
+      getRowId={(m) => m.id}
+      loading={isLoading}
+      error={isError}
+      onRetry={onRetry}
+      onRowClick={(m) => router.push(`/managers/${m.id}`)}
+      skeletonRows={5}
+      minWidth={680}
+      empty={
+        searching
+          ? {
+              title: "No managers match your search",
+              description: "Try a different name, email or code.",
+            }
+          : {
+              title: "No managers yet",
+              description:
+                "Add your first warehouse manager to see them here.",
+              action: (
+                <Button variant="default" size="sm" onClick={onSeeAll}>
+                  Go to managers
+                </Button>
+              ),
+            }
+      }
+    />
   );
 };
-
-const Th = ({
-  children,
-  align = "left",
-}: {
-  children: React.ReactNode;
-  align?: "left" | "right";
-}) => (
-  <th
-    className={`py-3 px-4 text-${align} text-xs font-medium text-[#667085] whitespace-nowrap`}
-  >
-    {children}
-  </th>
-);
-
-const TableSkeleton = () => (
-  <div className="p-4 flex flex-col gap-3">
-    {Array.from({ length: 5 }).map((_, i) => (
-      <div key={i} className="flex items-center gap-3">
-        <Skeleton height={14} width={90} />
-        <div className="flex-1 flex flex-col gap-1.5">
-          <Skeleton height={12} width="40%" />
-          <Skeleton height={10} width="25%" />
-        </div>
-        <Skeleton height={14} width={140} />
-        <Skeleton height={14} width={90} />
-        <Skeleton height={14} width={70} />
-        <Skeleton height={14} width={50} />
-        <Skeleton height={18} width={70} radius="xl" />
-        <Skeleton height={24} width={48} radius="md" />
-      </div>
-    ))}
-  </div>
-);
-
-const ErrorPanel = ({
-  title,
-  onRetry,
-  isRetrying,
-}: {
-  title: string;
-  onRetry: () => void;
-  isRetrying: boolean;
-}) => (
-  <div className="flex items-center gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3">
-    <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white text-[#B42318]">
-      <Warning2 size={16} color="currentColor" variant="Bold" />
-    </span>
-    <div className="flex-1 flex flex-col">
-      <span className="text-sm font-semibold text-[#B42318]">{title}</span>
-      <span className="text-xs text-[#B42318]/80">Please retry.</span>
-    </div>
-    <button
-      type="button"
-      onClick={onRetry}
-      disabled={isRetrying}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#B42318] bg-white ring-1 ring-inset ring-[#FECDCA] hover:bg-[#FEF3F2] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-    >
-      <Refresh
-        size={12}
-        color="currentColor"
-        className={isRetrying ? "animate-spin" : undefined}
-      />
-      {isRetrying ? "Retrying…" : "Retry"}
-    </button>
-  </div>
-);
-
-const Empty = ({ onSeeAll }: { onSeeAll: () => void }) => (
-  <div className="p-10 flex flex-col items-center text-center gap-3">
-    <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#F4F3FF] text-[#5925DC]">
-      <People size={22} color="currentColor" variant="Bold" />
-    </span>
-    <div>
-      <h3 className="text-base font-semibold text-[#101828]">
-        No managers yet
-      </h3>
-      <p className="text-sm text-[#667085] max-w-sm">
-        Add your first warehouse manager to see them here.
-      </p>
-    </div>
-    <button
-      type="button"
-      onClick={onSeeAll}
-      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] rounded-lg hover:bg-[#4338CA] cursor-pointer transition-colors"
-    >
-      Go to managers
-    </button>
-  </div>
-);

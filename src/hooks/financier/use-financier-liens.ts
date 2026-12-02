@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { financierRoutes } from "../../api";
 import { Lien, LienListParams } from "../../api/types/collateral";
@@ -20,5 +20,21 @@ export const useFinancierLiens = (params?: LienListParams) => {
       return data.responseData;
     },
     enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
+  });
+};
+
+/** One lien, for a link that names it (a notification). */
+export const useFinancierLien = (id: string | null | undefined) => {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery<Lien>({
+    queryKey: ["financier", "liens", "detail", id],
+    queryFn: async () => {
+      const { data } = await financierRoutes.lienDetail(id as string);
+      return data.responseData;
+    },
+    enabled: isAuthenticated && Boolean(id),
+    retry: false,
   });
 };

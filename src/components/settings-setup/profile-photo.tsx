@@ -6,6 +6,7 @@ import { CloseCircle, GalleryAdd, Warning2 } from "iconsax-reactjs";
 
 import { Button } from "../ui/mantine/button";
 import { AuthedImage } from "../shared/authed-image";
+import { Card } from "../ui/page";
 import {
   useUploadFile,
   validateForKind,
@@ -13,6 +14,7 @@ import {
 import { useUpdateMyProfile } from "../../hooks/users/use-update-my-profile";
 import { useAuth } from "../../contexts/auth-context";
 import { STORAGE_KIND_LIMITS } from "../../api/types/storage";
+import { resolveErrorMessage } from "../../lib/notifications";
 
 /**
  * Settings → Profile photo. Lifecycle:
@@ -71,11 +73,7 @@ export const ProfilePhoto = () => {
       await updateProfile.mutateAsync({ profilePhotoUrl: res.url });
       setPhotoEverywhere(res.url);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Couldn't save the photo. Try again."
-      );
+      setError(resolveErrorMessage(err) || "Couldn't save the photo. Try again.");
     } finally {
       setPhase("idle");
     }
@@ -96,9 +94,7 @@ export const ProfilePhoto = () => {
       await updateProfile.mutateAsync({ profilePhotoUrl: "" });
       setPhotoEverywhere(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Couldn't clear the photo."
-      );
+      setError(resolveErrorMessage(err) || "Couldn't clear the photo.");
     } finally {
       setPhase("idle");
     }
@@ -115,83 +111,64 @@ export const ProfilePhoto = () => {
       : null;
 
   return (
-    <div className="relative bg-white rounded-2xl border border-gray-100 p-5 flex flex-col gap-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#3850d9] via-[#7a4cff] to-[#3850d9] opacity-60"
-      />
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-bold tracking-tight text-[#101828]">
-          Change profile photo
-        </h2>
-        <p className="text-sm text-[#667085]">
-          Your profile photo appears on your account and across the site.
-          Saves take effect immediately.
-        </p>
-      </div>
-
+    <Card
+      title="Profile photo"
+      description="Your photo appears on your account and across the site. Changes save immediately."
+      bodyClassName="flex flex-col gap-4"
+    >
       {hasPhoto ? (
         // ─── Filled state ────────────────────────────────────────────────
         // Show the saved photo + Replace/Remove. The Replace button is a
         // tiny Dropzone wrapper so clicking it (or dropping onto it) opens
         // the file picker — same activation as the empty-state dropzone.
-        <div className="relative border-2 border-dashed border-[#D0D5DD] rounded-xl p-8 flex flex-col items-center gap-4 bg-gradient-to-br from-[#FBFAFF] via-white to-[#F4F3FF]/40 overflow-hidden">
-          <div className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-[#7a4cff]/10 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-12 -left-10 w-40 h-40 rounded-full bg-[#3850d9]/10 blur-3xl" />
+        <div className="flex flex-col items-center gap-4 rounded-lg border border-gray-200 bg-gray-50 p-6 sm:flex-row sm:items-center sm:gap-5">
           <AuthedImage
             src={currentUrl}
             alt="Profile photo"
-            className="w-32 h-32 rounded-full object-cover border-4 border-white shadow-md"
+            className="h-24 w-24 flex-shrink-0 rounded-full border border-gray-200 bg-white object-cover"
           />
-          <p className="text-sm text-[#667085]">
-            {statusLine ?? "Your current photo"}
-          </p>
-          <div className="relative flex items-center gap-2">
-            <Dropzone
-              onDrop={handleDrop}
-              onReject={handleReject}
-              accept={limits.accept}
-              maxSize={limits.maxBytes}
-              multiple={false}
-              loading={phase === "uploading" || phase === "saving"}
-              disabled={busy}
-              activateOnClick
-              className="!p-0 !border-0 !bg-transparent"
-            >
-              <Button
-                variant="primary"
+          <div className="flex flex-col items-center gap-3 sm:items-start">
+            <p className="text-sm text-gray-500">
+              {statusLine ?? "Your current photo"}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Dropzone
+                onDrop={handleDrop}
+                onReject={handleReject}
+                accept={limits.accept}
+                maxSize={limits.maxBytes}
+                multiple={false}
                 loading={phase === "uploading" || phase === "saving"}
                 disabled={busy}
-                classNames={{
-                  root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg cursor-pointer !text-white !shadow-[0_6px_18px_-6px_rgba(74,58,255,0.5)] !border-0 disabled:!opacity-60",
-                }}
+                activateOnClick
+                className="!border-0 !bg-transparent !p-0"
               >
-                Replace photo
+                <Button
+                  variant="default"
+                  loading={phase === "uploading" || phase === "saving"}
+                  disabled={busy}
+                  leftSection={<GalleryAdd size={16} color="currentColor" />}
+                >
+                  Replace photo
+                </Button>
+              </Dropzone>
+              <Button
+                variant="subtle"
+                onClick={handleClear}
+                loading={phase === "clearing"}
+                disabled={busy}
+                className={busy ? undefined : "!text-danger-700"}
+                leftSection={<CloseCircle size={16} color="currentColor" />}
+              >
+                Remove
               </Button>
-            </Dropzone>
-            <Button
-              variant="outline"
-              onClick={handleClear}
-              loading={phase === "clearing"}
-              disabled={busy}
-              leftSection={
-                <CloseCircle size={14} color="#B42318" variant="Bold" />
-              }
-              classNames={{
-                root: "!rounded-lg !border-[#FECDCA] !text-[#B42318] hover:!bg-[#FEF3F2] disabled:!opacity-60",
-              }}
-            >
-              Remove
-            </Button>
+            </div>
           </div>
         </div>
       ) : (
         // ─── Empty state ─────────────────────────────────────────────────
         // The entire box is a Dropzone — clicking anywhere opens the
-        // picker, dragging files in works too. This is what was broken
-        // before: a hidden input + label-wrapped Mantine Button didn't
-        // trigger the picker because the button intercepted the click
-        // before the label could.
+        // picker, dragging files in works too.
         <Dropzone
           onDrop={handleDrop}
           onReject={handleReject}
@@ -201,36 +178,33 @@ export const ProfilePhoto = () => {
           loading={busy}
           disabled={busy}
           activateOnClick
-          className="!relative !border-2 !border-dashed !border-[#D0D5DD] !rounded-xl !p-12 !bg-gradient-to-br !from-[#FBFAFF] !via-white !to-[#F4F3FF]/40 hover:!border-[#C7C0FF] hover:!bg-[#F4F3FF]/60 transition-colors cursor-pointer"
+          className="!cursor-pointer !rounded-lg !border !border-dashed !border-gray-300 !bg-gray-50 !p-10 transition-colors hover:!border-brand-400 hover:!bg-brand-25"
         >
-          <div className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-[#7a4cff]/10 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-12 -left-10 w-40 h-40 rounded-full bg-[#3850d9]/10 blur-3xl" />
-          <div className="relative flex flex-col items-center justify-center gap-3 text-center">
-            <span className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#F5F3FF] text-[#5925DC]">
-              <GalleryAdd size={24} color="currentColor" variant="Bold" />
+          <div className="flex flex-col items-center justify-center gap-3 text-center">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-gray-500 shadow-xs ring-1 ring-gray-200">
+              <GalleryAdd size={20} color="currentColor" />
             </span>
             <div className="flex flex-col gap-0.5">
-              <p className="text-sm font-semibold text-[#101828]">
-                {statusLine ?? "Drop your image here or click to upload"}
+              <p className="text-sm font-medium text-gray-900">
+                {statusLine ?? (
+                  <>
+                    <span className="text-brand-700">Click to upload</span> or
+                    drag and drop
+                  </>
+                )}
               </p>
-              <p className="text-[11px] text-[#667085]">{limits.hint}</p>
+              <p className="text-xs text-gray-500">{limits.hint}</p>
             </div>
           </div>
         </Dropzone>
       )}
 
       {error && (
-        <div className="flex items-center gap-1.5 text-xs text-[#B42318]">
-          <Warning2 size={12} color="#B42318" variant="Bold" />
+        <div className="flex items-center gap-1.5 text-[13px] text-danger-600">
+          <Warning2 size={14} color="currentColor" variant="Bold" />
           {error}
         </div>
       )}
-      {hasPhoto && !busy && !error && (
-        <p className="text-[11px] text-[#667085]">
-          Replace or remove updates your account immediately — no extra Save
-          click needed.
-        </p>
-      )}
-    </div>
+    </Card>
   );
 };

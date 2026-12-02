@@ -2,9 +2,12 @@
 
 import { TextInput, Select, Textarea } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
-import { Calendar, Sms, User } from "iconsax-reactjs";
+import { Calendar } from "iconsax-reactjs";
 
 import { ManagerGender } from "../../../api/types/managers";
+import { FormSection } from "../../financier-management/parts";
+import fieldStyles from "../../ui/mantine/TextInput/text-input.module.css";
+import { gray } from "../../ui/tokens";
 import { ProfilePhotoDropzone } from "./profile-photo-dropzone";
 
 export type PersonalInfoFormData = {
@@ -38,12 +41,6 @@ const genderOptions: { value: ManagerGender; label: string }[] = [
   { value: "OTHER", label: "Other" },
 ];
 
-const inputClasses = {
-  label: "text-[12px] font-semibold text-[#344054] mb-1",
-  input:
-    "!h-11 !rounded-lg border-[#E5E7EB] bg-white !text-[#101828] focus:!border-[#A5B4FC]",
-};
-
 export const PersonalInformationStep = ({
   formData,
   errors,
@@ -57,13 +54,8 @@ export const PersonalInformationStep = ({
   };
 
   return (
-    <div className="flex flex-col gap-5 max-w-3xl">
-      {/* Section: Identity */}
-      <SectionCard
-        icon={<User size={16} color="#5925DC" variant="Bold" />}
-        title="Identity"
-        hint="Legal name on file"
-      >
+    <div className="flex flex-col gap-8">
+      <FormSection title="Identity" description="Legal name on file">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <TextInput
             label="First name"
@@ -72,14 +64,12 @@ export const PersonalInformationStep = ({
             value={formData.firstName}
             error={errors?.firstName}
             onChange={(e) => handleInputChange("firstName", e.target.value)}
-            classNames={inputClasses}
           />
           <TextInput
             label="Middle name"
             placeholder="Optional"
             value={formData.middleName}
             onChange={(e) => handleInputChange("middleName", e.target.value)}
-            classNames={inputClasses}
           />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -90,7 +80,6 @@ export const PersonalInformationStep = ({
             value={formData.lastName}
             error={errors?.lastName}
             onChange={(e) => handleInputChange("lastName", e.target.value)}
-            classNames={inputClasses}
           />
           <Select
             label="Gender"
@@ -100,7 +89,6 @@ export const PersonalInformationStep = ({
               handleInputChange("gender", (value ?? "") as ManagerGender | "")
             }
             data={genderOptions}
-            classNames={inputClasses}
           />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -115,8 +103,8 @@ export const PersonalInformationStep = ({
               )
             }
             valueFormat="YYYY-MM-DD"
-            rightSection={<Calendar size={16} color="#667085" />}
-            classNames={inputClasses}
+            rightSection={<Calendar size={16} color={gray[400]} />}
+            classNames={fieldStyles}
           />
           <DateInput
             label="Date of employment"
@@ -129,19 +117,13 @@ export const PersonalInformationStep = ({
               )
             }
             valueFormat="YYYY-MM-DD"
-            rightSection={<Calendar size={16} color="#667085" />}
-            classNames={inputClasses}
+            rightSection={<Calendar size={16} color={gray[400]} />}
+            classNames={fieldStyles}
           />
         </div>
-      </SectionCard>
+      </FormSection>
 
-      {/* Section: Contact */}
-      <SectionCard
-        icon={<Sms size={16} color="#175CD3" variant="Bold" />}
-        title="Contact"
-        hint="How to reach this manager"
-        tone="blue"
-      >
+      <FormSection title="Contact" description="How to reach this manager">
         <TextInput
           label="Phone number"
           withAsterisk
@@ -149,7 +131,6 @@ export const PersonalInformationStep = ({
           value={formData.phoneNumber}
           error={errors?.phoneNumber}
           onChange={(e) => handleInputChange("phoneNumber", e.target.value)}
-          classNames={inputClasses}
         />
         <TextInput
           label="Contact email"
@@ -159,8 +140,7 @@ export const PersonalInformationStep = ({
           value={formData.contactEmail}
           error={errors?.contactEmail}
           onChange={(e) => handleInputChange("contactEmail", e.target.value)}
-          classNames={inputClasses}
-          description="The login email is auto-generated — this is for personal contact only."
+          description="The login email is generated automatically. The link to set their password goes here."
         />
 
         <Textarea
@@ -173,60 +153,13 @@ export const PersonalInformationStep = ({
           autosize
           minRows={2}
           maxRows={4}
-          classNames={{
-            label: inputClasses.label,
-            input: "!rounded-lg border-[#E5E7EB] bg-white !text-[#101828]",
-          }}
         />
 
         <ProfilePhotoDropzone
           value={formData.profilePhotoUrl}
           onChange={(v) => handleInputChange("profilePhotoUrl", v)}
         />
-      </SectionCard>
+      </FormSection>
     </div>
-  );
-};
-
-const TONE_STYLES = {
-  indigo: {
-    iconBg: "bg-[#F4F3FF]",
-    accent: "ring-[#E0DDFF]",
-  },
-  blue: {
-    iconBg: "bg-[#EFF8FF]",
-    accent: "ring-[#B2DDFF]",
-  },
-} as const;
-
-const SectionCard = ({
-  icon,
-  title,
-  hint,
-  tone = "indigo",
-  children,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  hint?: string;
-  tone?: keyof typeof TONE_STYLES;
-  children: React.ReactNode;
-}) => {
-  const t = TONE_STYLES[tone];
-  return (
-    <section className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-      <header className="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 bg-gradient-to-r from-[#FBFAFF] via-white to-[#FBFAFF]">
-        <span
-          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg ${t.iconBg} ring-1 ring-inset ${t.accent}`}
-        >
-          {icon}
-        </span>
-        <div className="flex flex-col leading-tight">
-          <span className="text-sm font-semibold text-[#101828]">{title}</span>
-          {hint && <span className="text-[11px] text-[#667085]">{hint}</span>}
-        </div>
-      </header>
-      <div className="p-5 flex flex-col gap-4">{children}</div>
-    </section>
   );
 };

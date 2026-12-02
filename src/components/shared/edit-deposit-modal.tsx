@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Modal, NumberInput, Select, TextInput, Textarea } from "@mantine/core";
-import { Calendar, Edit2, InfoCircle, Lock, ShieldTick } from "iconsax-reactjs";
+import { AxiosError } from "axios";
+import { Calendar, Danger, InfoCircle, Lock, ShieldTick } from "iconsax-reactjs";
 
 import { EditDepositPayload } from "../../api/types/wm";
 import {
@@ -10,6 +11,19 @@ import {
   evaluateDepositEdit,
   isFieldAllowed,
 } from "../../lib/edit-permissions";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { gray } from "../ui/tokens";
+import {
+  quantityInputProps,
+  quantityPrecisionError,
+} from "../../lib/quantity";
+import { ModalFooter, ModalHeader, Notice } from "./collateral-ui";
+import { formatUnit } from "../../lib/format";
+import { API_ERR } from "../../api/types/common";
+import { ErrorBody, failingParameterList } from "../../lib/error-copy";
+import { errorCode } from "../../lib/notifications";
+import { depositDateBounds, depositDateError } from "../../lib/deposit-date";
 
 /**
  * Intentionally loose so multiple receipt shapes (WM detail, admin row,
@@ -46,13 +60,50 @@ interface Props {
   isSubmitting?: boolean;
   /** Called with the diff payload. Caller fires the mutation + handles toast. */
   onSubmit: (payload: EditDepositPayload) => void;
+  /**
+   * The edit mutation's latest error. A grading refusal
+   * (DEPOSIT_FAILS_GRADING) shows here, naming the failing parameters; the
+   * hooks leave it out of their toasts.
+   */
+  error?: unknown;
 }
+
+/** The stored measurements, graded again for this edit, fail: say which. */
+const gradingIssueOf = (error: unknown): string | null => {
+  if (errorCode(error) !== API_ERR.DEPOSIT_FAILS_GRADING) return null;
+  const body = ((error as AxiosError).response?.data ?? {}) as ErrorBody;
+  const failing = failingParameterList(body.failingParameters);
+  const many =
+    Array.isArray(body.failingParameters) && body.failingParameters.length > 1;
+  return `${
+    failing
+      ? `${failing} ${many ? "don't" : "doesn't"} meet the grading standard`
+      : "The recorded measurements don't meet the grading standard"
+  } with this change, so it can't be saved. Keep the commodity and grade as they are, or reject the deposit and record it again with new measurements.`;
+};
 
 const toNumber = (v: number | string | null | undefined): number | undefined => {
   if (v === null || v === undefined || v === "") return undefined;
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : undefined;
 };
+
+/** A ref's name: the string itself, or an object's `name`. */
+const nameOf = (v: unknown): string | null =>
+  typeof v === "string"
+    ? v
+    : v &&
+        typeof v === "object" &&
+        typeof (v as { name?: unknown }).name === "string"
+      ? (v as { name: string }).name
+      : null;
+
+/** An option's value by its label, for refs that carry only a name. */
+const byLabel = (
+  options: { value: string; label: string }[] | undefined,
+  label: string | null
+) =>
+  (label && options?.find((o) => o.label === label)?.value) || "";
 
 const warehouseId = (
   w: unknown,
@@ -69,6 +120,9 @@ const warehouseId = (
   return fallback ?? "";
 };
 
+/** A ref's id when it's an object with one, else "". */
+const refId = (v: unknown): string => warehouseId(v);
+
 /**
  * Shared deposit-edit modal — same form for WM and TA, with the
  * permissions matrix driving which fields are interactive. Submits the
@@ -84,23 +138,34 @@ export const EditDepositModal = ({
   warehouseOptions,
   isSubmitting,
   onSubmit,
+  error,
 }: Props) => {
   const decision = useMemo(
     () => evaluateDepositEdit({ status: receipt?.status, role }),
     [receipt?.status, role]
   );
 
+  const commodityName =
+    receipt?.commodityName ?? nameOf(receipt?.commodity) ?? null;
+  const warehouseName = nameOf(receipt?.warehouse);
+
   const initial = useMemo(
     () => ({
       quantity: toNumber(receipt?.quantity) ?? "",
-      commodityId: receipt?.commodityId ?? "",
-      warehouseId: warehouseId(receipt?.warehouse, receipt?.warehouseId),
+      // Some receipt shapes carry only names: match them to an option.
+      commodityId:
+        receipt?.commodityId ||
+        refId(receipt?.commodity) ||
+        byLabel(commodityOptions, commodityName),
+      warehouseId:
+        warehouseId(receipt?.warehouse, receipt?.warehouseId) ||
+        byLabel(warehouseOptions, warehouseName),
       grade: receipt?.grade != null ? String(receipt.grade) : "",
       dateOfDeposit:
         (receipt?.dateOfDeposit ?? receipt?.depositDate ?? "")?.slice(0, 10) ??
         "",
     }),
-    [receipt]
+    [receipt, commodityOptions, warehouseOptions, commodityName, warehouseName]
   );
 
   const [quantity, setQuantity] = useState<number | string>(initial.quantity);
@@ -111,6 +176,14 @@ export const EditDepositModal = ({
     initial.dateOfDeposit
   );
   const [editReason, setEditReason] = useState<string>("");
+  // A grading refusal from the last save, until the form changes or the
+  // modal opens afresh. An error from before this opening isn't shown.
+  const [gradingIssue, setGradingIssue] = useState<string | null>(null);
+  const [seenError, setSeenError] = useState<unknown>(error);
+  if (error !== seenError) {
+    setSeenError(error);
+    setGradingIssue(error ? gradingIssueOf(error) : null);
+  }
 
   // Reset every time the modal opens with a fresh receipt.
   useEffect(() => {
@@ -121,7 +194,13 @@ export const EditDepositModal = ({
     setGrade(initial.grade);
     setDateOfDeposit(initial.dateOfDeposit);
     setEditReason("");
+    setGradingIssue(null);
   }, [opened, initial]);
+
+  // Changing the edit answers the refusal.
+  useEffect(() => {
+    setGradingIssue(null);
+  }, [quantity, commodityId, whId, grade, dateOfDeposit]);
 
   // Compose the diff: only send what actually changed. Server treats an
   // all-identical body as a no-op.
@@ -188,9 +267,20 @@ export const EditDepositModal = ({
     "dateOfDeposit" in diff;
   const hasNothing = Object.keys(diff).length === 0;
   const missingReason = hasContentChange && !editReason.trim();
+  // At most 3 decimal places; bags and units whole (400 otherwise).
+  const quantityError =
+    "quantity" in diff
+      ? quantityPrecisionError(diff.quantity ?? null, receipt?.unit)
+      : null;
+
+  // A changed date must fall in the deposit window (R-04); an older date
+  // already on the receipt can stay as it is.
+  const dateBounds = depositDateBounds();
+  const dateError =
+    "dateOfDeposit" in diff ? depositDateError(diff.dateOfDeposit) : null;
 
   const handleSubmit = () => {
-    if (hasNothing || missingReason) return;
+    if (hasNothing || missingReason || quantityError || dateError) return;
     onSubmit(diff);
   };
 
@@ -209,82 +299,63 @@ export const EditDepositModal = ({
       centered
     >
       <div className="flex flex-col">
-        {/* Header */}
-        <div
-          className="relative px-6 py-5 text-white overflow-hidden rounded-t-[12px]"
-          style={{
-            backgroundImage:
-              "radial-gradient(at 18% 22%, rgba(74,222,128,0.4) 0%, transparent 55%), radial-gradient(at 82% 78%, rgba(56,80,217,0.6) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-          }}
-        >
-          <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#22c55e]/25 blur-3xl" />
-          <div className="relative flex items-start gap-3">
-            <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/15 border border-white/20 backdrop-blur">
-              <Edit2 size={20} color="#fff" variant="Bold" />
+        <ModalHeader
+          eyebrow={role === "ADMIN" ? "Admin correction" : "Edit deposit"}
+          title={receipt.receiptNumber ?? "Edit deposit"}
+          description={
+            <span className="inline-flex items-center gap-2">
+              Status
+              {statusLabel ? (
+                <StatusBadge status={statusLabel} />
+              ) : (
+                <span>—</span>
+              )}
             </span>
-            <div className="flex flex-col gap-0.5">
-              <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2 py-0.5 rounded-full text-white/95">
-                {role === "ADMIN" ? "Admin correction" : "Edit deposit"}
-              </span>
-              <h2 className="text-lg font-bold tracking-tight">
-                {receipt.receiptNumber ?? "Edit deposit"}
-              </h2>
-              <p className="text-xs text-white/80">
-                Status: <span className="font-mono">{statusLabel || "—"}</span>
-              </p>
-            </div>
-          </div>
-        </div>
+          }
+          onClose={onClose}
+          closeDisabled={isSubmitting}
+        />
 
-        <div className="p-5 flex flex-col gap-4">
+        <div className="flex flex-col gap-4 p-5">
+          {gradingIssue && (
+            <Notice
+              tone="danger"
+              icon={<Danger size={16} color="currentColor" variant="Bold" />}
+              title="Doesn't meet the grading standard"
+            >
+              {gradingIssue}
+            </Notice>
+          )}
+
           {/* Permission banner */}
           {!decision.canEdit ? (
-            <div className="flex items-start gap-3 rounded-xl border border-[#FEDF89] bg-[#FFFAEB] px-4 py-3">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#B54708] flex-shrink-0">
-                <Lock size={14} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-[#93370D]">
-                  Edit not available
-                </span>
-                <p className="text-xs text-[#7A2E0E] leading-relaxed">
-                  {decision.reason}
-                </p>
-              </div>
-            </div>
+            <Notice
+              tone="warning"
+              icon={<Lock size={16} color="currentColor" variant="Bold" />}
+              title="Edit not available"
+            >
+              {decision.reason}
+            </Notice>
           ) : statusLabel === "ACTIVE" && role === "ADMIN" ? (
-            <div className="flex items-start gap-3 rounded-xl border border-[#B2DDFF] bg-[#EFF8FF] px-4 py-3">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#175CD3] flex-shrink-0">
-                <ShieldTick size={14} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-[#175CD3]">
-                  Active receipt — corrections only
-                </span>
-                <p className="text-xs text-[#1849A9] leading-relaxed">
-                  Structural fields (quantity, commodity, warehouse) are locked
-                  on a live receipt because changing them would invalidate
-                  downstream balance math and the ledger lineage. If those are
-                  wrong, reject + refile instead.
-                </p>
-              </div>
-            </div>
+            <Notice
+              tone="info"
+              icon={<ShieldTick size={16} color="currentColor" variant="Bold" />}
+              title="Active receipt: corrections only"
+            >
+              Structural fields (quantity, commodity, warehouse) are locked on
+              a live receipt because changing them would invalidate downstream
+              balance math and the ledger lineage. If those are wrong, reject
+              and refile instead.
+            </Notice>
           ) : (
-            <div className="flex items-start gap-3 rounded-xl border border-[#ABEFC6] bg-[#ECFDF3] px-4 py-3">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#067647] flex-shrink-0">
-                <InfoCircle size={14} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-[#067647]">
-                  Pending approval — full edit
-                </span>
-                <p className="text-xs text-[#067647]/85 leading-relaxed">
-                  This deposit hasn&apos;t been approved yet. Every field below
-                  is editable. Your tenant admin sees the diff in the
-                  approval queue.
-                </p>
-              </div>
-            </div>
+            <Notice
+              tone="success"
+              icon={<InfoCircle size={16} color="currentColor" variant="Bold" />}
+              title="Pending approval: full edit"
+            >
+              This deposit hasn&apos;t been approved yet. Every field below is
+              editable. Your tenant admin sees the diff in the approval queue.
+            </Notice>
           )}
 
           {/* Form */}
@@ -297,17 +368,14 @@ export const EditDepositModal = ({
               disabled={!isFieldAllowed(decision, "quantity")}
               rightSection={
                 receipt.unit ? (
-                  <span className="text-[11px] text-[#667085] pr-2 tabular-nums">
-                    {receipt.unit}
+                  <span className="pr-2 text-xs text-gray-500 tabular-nums">
+                    {formatUnit(receipt.unit)}
                   </span>
                 ) : undefined
               }
               min={0}
-              decimalScale={4}
-              classNames={{
-                label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                input: "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD]",
-              }}
+              {...quantityInputProps(receipt.unit)}
+              error={quantityError ?? undefined}
             />
 
             <TextInput
@@ -320,10 +388,6 @@ export const EditDepositModal = ({
               value={grade}
               onChange={(e) => setGrade(e.currentTarget.value)}
               disabled={!isFieldAllowed(decision, "grade")}
-              classNames={{
-                label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                input: "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD]",
-              }}
             />
 
             {commodityOptions && commodityOptions.length > 0 ? (
@@ -335,22 +399,14 @@ export const EditDepositModal = ({
                 onChange={(v) => setCommodityId(v ?? "")}
                 disabled={!isFieldAllowed(decision, "commodityId")}
                 searchable
-                classNames={{
-                  label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                  input: "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD]",
-                }}
               />
             ) : (
+              // No list to pick from: show the name, never an id.
               <TextInput
-                label="Commodity ID"
-                value={commodityId}
-                onChange={(e) => setCommodityId(e.currentTarget.value)}
-                disabled={!isFieldAllowed(decision, "commodityId")}
-                classNames={{
-                  label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                  input:
-                    "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD] !font-mono",
-                }}
+                label="Commodity"
+                value={commodityName ?? "—"}
+                readOnly
+                disabled
               />
             )}
 
@@ -363,22 +419,13 @@ export const EditDepositModal = ({
                 onChange={(v) => setWhId(v ?? "")}
                 disabled={!isFieldAllowed(decision, "warehouseId")}
                 searchable
-                classNames={{
-                  label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                  input: "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD]",
-                }}
               />
             ) : (
               <TextInput
-                label="Warehouse ID"
-                value={whId}
-                onChange={(e) => setWhId(e.currentTarget.value)}
-                disabled={!isFieldAllowed(decision, "warehouseId")}
-                classNames={{
-                  label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                  input:
-                    "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD] !font-mono",
-                }}
+                label="Warehouse"
+                value={warehouseName ?? "—"}
+                readOnly
+                disabled
               />
             )}
 
@@ -388,11 +435,10 @@ export const EditDepositModal = ({
               value={dateOfDeposit}
               onChange={(e) => setDateOfDeposit(e.currentTarget.value)}
               disabled={!isFieldAllowed(decision, "dateOfDeposit")}
-              leftSection={<Calendar size={14} color="#667085" />}
-              classNames={{
-                label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-                input: "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD]",
-              }}
+              min={dateBounds.min}
+              max={dateBounds.max}
+              error={dateError ?? undefined}
+              leftSection={<Calendar size={16} color={gray[500]} />}
             />
           </div>
 
@@ -411,41 +457,29 @@ export const EditDepositModal = ({
             autosize
             minRows={2}
             maxRows={4}
-            classNames={{
-              label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-              input:
-                "!text-sm !text-[#101828] !border-[#D0D5DD] !rounded-lg",
-            }}
           />
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-gray-100 bg-[#FAFAFC]">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="px-4 h-10 rounded-lg text-sm font-semibold text-[#344054] border border-[#D0D5DD] hover:bg-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-          >
+        <ModalFooter>
+          <Button variant="default" onClick={onClose} disabled={isSubmitting}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             onClick={handleSubmit}
+            loading={isSubmitting}
             disabled={
               isSubmitting ||
               !decision.canEdit ||
               hasNothing ||
-              missingReason
+              missingReason ||
+              Boolean(quantityError) ||
+              Boolean(dateError)
             }
-            className="inline-flex items-center gap-2 px-5 h-10 rounded-lg text-sm font-semibold text-white bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] hover:opacity-95 cursor-pointer shadow-[0_6px_16px_-6px_rgba(74,58,255,0.5)] disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isSubmitting && (
-              <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-            )}
             Save changes
-          </button>
-        </div>
+          </Button>
+        </ModalFooter>
       </div>
     </Modal>
   );

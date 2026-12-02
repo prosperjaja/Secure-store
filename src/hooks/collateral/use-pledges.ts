@@ -9,6 +9,7 @@ import {
 } from "../../api/types/collateral";
 import { useAuth } from "../../contexts/auth-context";
 import { notifyError, notifySuccess } from "../../lib/notifications";
+import { useIdempotencyKeys } from "../../lib/idempotency";
 
 export const warehouseFinanciersKey = (warehouseId: string) =>
   ["financiers", "warehouse", warehouseId] as const;
@@ -38,13 +39,19 @@ const invalidatePledgeCaches = (
 
 export const useCreatePledge = () => {
   const queryClient = useQueryClient();
+  // A re-sent pledge (a dropped connection) isn't made twice.
+  const keys = useIdempotencyKeys();
 
   return useMutation({
     mutationFn: async (payload: CreatePledgePayload) => {
-      const { data } = await collateralRoutes.createPledge(payload);
+      const { data } = await collateralRoutes.createPledge(
+        payload,
+        keys.keyFor(payload),
+      );
       return data.responseData;
     },
     onSuccess: (pledge) => {
+      keys.renew();
       notifySuccess(
         `Pledge sent to ${pledge?.financier?.name ?? "the financier"} — you'll be notified when they decide.`,
         "Pledge sent",

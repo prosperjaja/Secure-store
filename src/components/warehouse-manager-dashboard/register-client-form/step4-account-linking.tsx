@@ -34,53 +34,38 @@ export const Step4AccountLinking = ({
         icon={Personalcard}
         title="Account linking"
         subtitle="Classify the client and add a brief profile"
-        grad="from-[#F04438] to-[#FB6C5F]"
+        grad="from-danger-500 to-danger-400"
       />
 
-      <div className="flex flex-col gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+      <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5">
         {/* Client Type */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Client type
-          </label>
-          <Select
-            placeholder="Select client type"
-            value={formData.type || ""}
-            onChange={(value) => handleChange("type", value)}
-            data={WM_CLIENT_TYPE_OPTIONS.map((o) => ({
-              value: o.value,
-              label: o.label,
-            }))}
-            styles={{
-              dropdown: { color: "#000" },
-            }}
-          />
-        </div>
+        <Select
+          label="Client type"
+          placeholder="Select client type"
+          value={formData.type || ""}
+          onChange={(value) => handleChange("type", value)}
+          data={WM_CLIENT_TYPE_OPTIONS.map((o) => ({
+            value: o.value,
+            label: o.label,
+          }))}
+        />
 
         {/* Occupation */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Occupation
-          </label>
-          <TextInput
-            placeholder="Enter Occupation here"
-            value={formData.occupation || ""}
-            onChange={(e) => handleChange("occupation", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Occupation"
+          placeholder="Enter Occupation here"
+          value={formData.occupation || ""}
+          onChange={(e) => handleChange("occupation", e.target.value)}
+        />
 
         {/* Brief Description */}
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Brief Description
-          </label>
-          <Textarea
-            placeholder="Write a brief discussion here"
-            rows={5}
-            value={formData.description || ""}
-            onChange={(e) => handleChange("description", e.target.value)}
-          />
-        </div>
+        <Textarea
+          label="Brief description"
+          placeholder="Write a brief discussion here"
+          rows={5}
+          value={formData.description || ""}
+          onChange={(e) => handleChange("description", e.target.value)}
+        />
       </div>
     </div>
   );

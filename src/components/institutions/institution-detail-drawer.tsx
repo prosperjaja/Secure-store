@@ -1,99 +1,83 @@
 "use client";
 
 import { useState } from "react";
-import { Modal, Skeleton, Textarea } from "@mantine/core";
-import {
-  Building,
-  Buildings2,
-  People,
-  Receipt1,
-  Slash,
-  TickCircle,
-} from "iconsax-reactjs";
+import { Skeleton } from "@mantine/core";
+import { Building, Buildings2, People, Receipt1 } from "iconsax-reactjs";
+import { formatDate } from "@/src/lib/format";
 
-import { TenantAdminItem } from "@/src/api/types/admin-global";
+import {
+  TenantAdminItem,
+  TenantManagerItem,
+} from "@/src/api/types/admin-global";
 import {
   useTenantDetail,
   useTenantManagers,
   useTenantWarehouses,
 } from "@/src/hooks/admin-global/use-tenants";
-import {
-  useDisableUser,
-  useEnableUser,
-} from "@/src/hooks/admin-global/use-admin-users";
-import { PersonAvatar } from "../shared/person-avatar";
-import {
-  ActionButton,
-  DrawerShell,
-  PILL,
-  PillTabs,
-  RowMenu,
-  SectionCard,
-  StatusPill,
-  textareaClasses,
-} from "../shared/collateral-ui";
+import { useEnableUser } from "@/src/hooks/admin-global/use-admin-users";
+import { DrawerShell, PillTabs, SectionCard } from "../shared/collateral-ui";
 import { StatTile } from "../shared/analytics-ui";
+import { formatNaira } from "../financier-dashboard/money";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { brand } from "../ui/tokens";
+import { AddAdminModal } from "./add-admin-modal";
+import { AdminAccess } from "./admin-access";
+import {
+  ContactEmailModal,
+  DisableAccountModal,
+  PersonActionKind,
+  PersonRow,
+  ResetLinkModal,
+} from "./person-actions";
 
 type Props = {
   tenant: TenantAdminItem;
   onClose: () => void;
 };
 
-type Tab = "warehouses" | "people";
+type Tab = "warehouses" | "managers";
 
-const naira = (v?: string | null) => {
-  const n = Number(v);
-  if (v == null || Number.isNaN(n)) return "—";
-  if (n >= 1_000_000_000) return `₦${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(1)}M`;
-  return `₦${n.toLocaleString()}`;
-};
-
-const statusPill = (status?: string) => {
-  const s = (status ?? "").toUpperCase();
-  if (s === "ACTIVE") return PILL.green("Active");
-  if (s === "SUSPENDED") return PILL.red("Suspended");
-  if (s === "INACTIVE") return PILL.red("Disabled");
-  if (s === "MAINTENANCE") return PILL.amber("Maintenance");
-  return PILL.gray(s ? s.charAt(0) + s.slice(1).toLowerCase() : "—");
-};
+const naira = formatNaira;
 
 /**
- * The GA's read-only drill-down into an institution: commercial rollups,
- * its warehouses, and the managers running them. Operating on any of these
- * stays with the Tenant Admin — this view is oversight, not control.
+ * The GA's drill-down into an institution: commercial rollups, its admins
+ * (with the recovery tools for when it's locked out), its warehouses and
+ * the managers running them. Running the organisation stays with its
+ * Tenant Admins: this view is oversight and recovery, not control.
  */
 export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
   const [tab, setTab] = useState<Tab>("warehouses");
-  const [disabling, setDisabling] = useState<{
-    id: string;
-    name: string;
+  const [adding, setAdding] = useState(false);
+  // `open` drives the dialog; `action` keeps its content through the
+  // closing fade.
+  const [action, setAction] = useState<{
+    kind: PersonActionKind;
+    person: TenantManagerItem;
   } | null>(null);
-  const [reason, setReason] = useState("");
+  const [actionOpen, setActionOpen] = useState(false);
 
-  const disableUser = useDisableUser();
+  // Re-enabling runs straight from a row's menu; the other actions have
+  // their own dialogs, which stay open while they work.
   const enableUser = useEnableUser();
-
-  const confirmDisable = () => {
-    if (!disabling) return;
-    disableUser.mutate(
-      { userId: disabling.id, reason: reason.trim() || undefined },
-      {
-        onSuccess: () => {
-          setDisabling(null);
-          setReason("");
-        },
-      },
-    );
-  };
+  const busy = enableUser.isPending;
 
   const detailQuery = useTenantDetail(tenant.id);
   const warehousesQuery = useTenantWarehouses(tenant.id);
-  const managersQuery = useTenantManagers(tenant.id);
+  const staffQuery = useTenantManagers(tenant.id);
 
   const detail = detailQuery.data;
   const warehouses = warehousesQuery.data ?? [];
-  const managers = managersQuery.data ?? [];
+  const staff = staffQuery.data ?? [];
+  const admins = staff.filter((p) => p.role === "TENANT_ADMIN");
+  const managers = staff.filter((p) => p.role !== "TENANT_ADMIN");
+
+  const act = (kind: PersonActionKind, person: TenantManagerItem) => {
+    setAction({ kind, person });
+    setActionOpen(true);
+  };
+  const enable = (person: TenantManagerItem) => enableUser.mutate(person.id);
+  const closeAction = () => setActionOpen(false);
 
   return (
     <DrawerShell
@@ -101,25 +85,24 @@ export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
       title={tenant.name}
       subtitle={
         detail?.contactEmail
-          ? `${detail.contactEmail} · joined ${new Date(tenant.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
-          : `Joined ${new Date(tenant.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
+          ? `${detail.contactEmail} · joined ${formatDate(tenant.createdAt)}`
+          : `Joined ${formatDate(tenant.createdAt)}`
       }
-      icon={<Buildings2 size={20} color="#fff" variant="Bold" />}
+      icon={<Buildings2 size={20} color="#fff" />}
       onClose={onClose}
       footer={
-        <ActionButton variant="primary" onClick={onClose}>
+        <Button variant="default" onClick={onClose}>
           Close
-        </ActionButton>
+        </Button>
       }
     >
       {/* Commercial position */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <StatTile
           label="Stored value"
           value={naira(detail?.storedValue)}
-          tone="violet"
           loading={detailQuery.isLoading}
-          icon={<Receipt1 size={16} color="#fff" variant="Bold" />}
+          icon={<Receipt1 size={16} color={brand[700]} />}
         />
         <StatTile
           label="Under lien"
@@ -129,33 +112,42 @@ export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
               ? `${detail.activeLienCount} active lien${detail.activeLienCount === 1 ? "" : "s"}`
               : undefined
           }
-          tone="amber"
           loading={detailQuery.isLoading}
-          icon={<Building size={16} color="#fff" variant="Bold" />}
+          icon={<Building size={16} color={brand[700]} />}
         />
         <StatTile
           label="Warehouses"
           value={tenant.warehouseCount}
-          tone="blue"
-          icon={<Building size={16} color="#fff" variant="Bold" />}
+          icon={<Building size={16} color={brand[700]} />}
         />
         <StatTile
           label="Clients"
           value={tenant.clientCount}
           sub={`${tenant.managerCount} manager${tenant.managerCount === 1 ? "" : "s"}`}
-          tone="teal"
-          icon={<People size={16} color="#fff" variant="Bold" />}
+          icon={<People size={16} color={brand[700]} />}
         />
       </div>
 
+      <AdminAccess
+        tenantName={tenant.name}
+        admins={admins}
+        loading={staffQuery.isLoading}
+        error={staffQuery.isError}
+        onRetry={() => staffQuery.refetch()}
+        busy={busy}
+        onAdd={() => setAdding(true)}
+        onAction={act}
+        onEnable={enable}
+      />
+
       <SectionCard
-        icon={<Building size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
+        icon={<Building size={16} color={brand[700]} />}
+        iconColor={brand[700]}
+        iconBg="bg-brand-50"
         tint="bg-white"
-        ring="ring-[#E4E7EC]"
+        ring="ring-gray-200"
         title="Operations"
-        subtitle="Facilities, and the admins and managers who run them."
+        subtitle="Facilities, and the managers who run them."
       >
         <PillTabs
           layoutId="institution-detail-tabs"
@@ -166,8 +158,8 @@ export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
               count: warehouses.length,
             },
             {
-              key: "people" as Tab,
-              label: "People",
+              key: "managers" as Tab,
+              label: "Managers",
               count: managers.length,
             },
           ]}
@@ -182,8 +174,19 @@ export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
                 <Skeleton key={i} height={54} radius="md" />
               ))}
             </div>
+          ) : warehousesQuery.isError ? (
+            <p className="py-2 text-sm text-gray-500">
+              Couldn&apos;t load the warehouses.{" "}
+              <button
+                type="button"
+                onClick={() => warehousesQuery.refetch()}
+                className="font-medium text-brand-700 hover:underline"
+              >
+                Try again
+              </button>
+            </p>
           ) : warehouses.length === 0 ? (
-            <p className="text-sm text-[#667085] py-2">
+            <p className="text-sm text-gray-500 py-2">
               No warehouses registered yet.
             </p>
           ) : (
@@ -191,28 +194,25 @@ export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
               {warehouses.map((w) => (
                 <div
                   key={w.id}
-                  className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3"
+                  className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 py-3"
                 >
-                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#EFF8FF] flex-shrink-0">
-                    <Building size={16} color="#175CD3" variant="Bold" />
-                  </span>
                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                    <span className="text-sm font-semibold text-[#101828] truncate">
+                    <span className="text-sm font-medium text-gray-900 truncate">
                       {w.name}
                     </span>
-                    <span className="text-xs text-[#667085] truncate">
+                    <span className="text-xs text-gray-500 truncate">
                       {[w.code, w.location].filter(Boolean).join(" · ") || "—"}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     {typeof w.utilisationPct === "number" ? (
-                      <div className="flex flex-col items-end gap-1 w-24">
-                        <span className="text-[10px] font-semibold text-[#667085] tabular-nums">
+                      <div className="hidden w-24 flex-col items-end gap-1 sm:flex">
+                        <span className="text-xs text-gray-500 tabular-nums">
                           {Math.round(w.utilisationPct)}% full
                         </span>
-                        <span className="h-1.5 w-full rounded-full bg-[#F2F4F7] overflow-hidden">
+                        <span className="h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
                           <span
-                            className="block h-full rounded-full bg-gradient-to-r from-[#7a4cff] to-[#5925DC]"
+                            className="block h-full rounded-full bg-brand-600"
                             style={{
                               width: `${Math.min(100, Math.max(0, w.utilisationPct))}%`,
                             }}
@@ -220,156 +220,69 @@ export const InstitutionDetailDrawer = ({ tenant, onClose }: Props) => {
                         </span>
                       </div>
                     ) : null}
-                    <StatusPill style={statusPill(w.status)} />
+                    <StatusBadge status={w.status} />
                   </div>
                 </div>
               ))}
             </div>
           )
-        ) : managersQuery.isLoading ? (
+        ) : staffQuery.isLoading ? (
           <div className="flex flex-col gap-2">
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} height={54} radius="md" />
             ))}
           </div>
+        ) : staffQuery.isError ? (
+          <p className="py-2 text-sm text-gray-500">
+            Couldn&apos;t load the managers.{" "}
+            <button
+              type="button"
+              onClick={() => staffQuery.refetch()}
+              className="font-medium text-brand-700 hover:underline"
+            >
+              Try again
+            </button>
+          </p>
         ) : managers.length === 0 ? (
-          <p className="text-sm text-[#667085] py-2">
-            No admins or managers registered yet.
+          <p className="text-sm text-gray-500 py-2">
+            No warehouse managers registered yet.
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            {managers.map((m) => {
-              const disabled = m.status?.toUpperCase() === "INACTIVE";
-              const busy = disableUser.isPending || enableUser.isPending;
-              return (
-                <div
-                  key={m.id}
-                  className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
-                    disabled
-                      ? "border-gray-100 bg-[#FCFCFD]"
-                      : "border-gray-100 bg-white"
-                  }`}
-                >
-                  <span className={disabled ? "opacity-50" : undefined}>
-                    <PersonAvatar
-                      name={`${m.firstName} ${m.lastName}`}
-                      size={36}
-                    />
-                  </span>
-                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`text-sm font-semibold truncate ${
-                          disabled ? "text-[#98A2B3]" : "text-[#101828]"
-                        }`}
-                      >
-                        {m.firstName} {m.lastName}
-                      </span>
-                      {m.role ? (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#F2F4F7] text-[#475467] shrink-0">
-                          {m.role === "TENANT_ADMIN" ? "Admin" : "Manager"}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="text-xs text-[#667085] truncate">
-                      {m.email}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    {typeof m.warehouseCount === "number" && !disabled ? (
-                      <span className="text-[11px] text-[#667085] whitespace-nowrap">
-                        {m.warehouseCount} warehouse
-                        {m.warehouseCount === 1 ? "" : "s"}
-                      </span>
-                    ) : null}
-                    <StatusPill style={statusPill(m.status)} />
-                    <RowMenu
-                      items={[
-                        disabled
-                          ? {
-                              label: "Re-enable account",
-                              icon: <TickCircle size={15} color="#16A34A" />,
-                              disabled: busy,
-                              onClick: () => enableUser.mutate(m.id),
-                            }
-                          : {
-                              label: "Disable account",
-                              icon: <Slash size={15} color="#D92D20" />,
-                              danger: true,
-                              disabled: busy,
-                              onClick: () =>
-                                setDisabling({
-                                  id: m.id,
-                                  name: `${m.firstName} ${m.lastName}`,
-                                }),
-                            },
-                      ]}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+            {managers.map((m) => (
+              <PersonRow
+                key={m.id}
+                person={m}
+                busy={busy}
+                onAction={act}
+                onEnable={enable}
+              />
+            ))}
           </div>
         )}
       </SectionCard>
 
-      {/* Person-level disable — one individual, not the organisation. */}
-      <Modal
-        opened={Boolean(disabling)}
-        onClose={() => {
-          setDisabling(null);
-          setReason("");
-        }}
-        centered
-        radius="lg"
-        size="md"
-        overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-        title={
-          <span className="text-base font-semibold tracking-tight text-[#101828]">
-            Disable account
-          </span>
-        }
-        classNames={{ header: "!pb-2", content: "!shadow-2xl" }}
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-[#667085] leading-relaxed">
-            <span className="font-semibold text-[#101828]">
-              {disabling?.name}
-            </span>{" "}
-            won&apos;t be able to sign in again until re-enabled. This affects
-            only this person —{" "}
-            <span className="font-medium text-[#344054]">{tenant.name}</span>{" "}
-            and their colleagues carry on as normal.
-          </p>
-          <Textarea
-            label="Reason (optional)"
-            placeholder="e.g. left the organisation"
-            minRows={2}
-            value={reason}
-            onChange={(e) => setReason(e.currentTarget.value)}
-            classNames={textareaClasses}
-          />
-          <div className="flex items-center justify-end gap-3">
-            <ActionButton
-              variant="subtle"
-              onClick={() => {
-                setDisabling(null);
-                setReason("");
-              }}
-              disabled={disableUser.isPending}
-            >
-              Cancel
-            </ActionButton>
-            <ActionButton
-              variant="danger"
-              onClick={confirmDisable}
-              disabled={disableUser.isPending}
-            >
-              {disableUser.isPending ? "Disabling…" : "Disable account"}
-            </ActionButton>
-          </div>
-        </div>
-      </Modal>
+      <AddAdminModal
+        tenant={tenant}
+        opened={adding}
+        onClose={() => setAdding(false)}
+      />
+      <ResetLinkModal
+        person={action?.person ?? null}
+        opened={actionOpen && action?.kind === "reset"}
+        onClose={closeAction}
+      />
+      <ContactEmailModal
+        person={action?.person ?? null}
+        opened={actionOpen && action?.kind === "contact"}
+        onClose={closeAction}
+      />
+      <DisableAccountModal
+        person={action?.person ?? null}
+        opened={actionOpen && action?.kind === "disable"}
+        onClose={closeAction}
+        tenantName={tenant.name}
+      />
     </DrawerShell>
   );
 };

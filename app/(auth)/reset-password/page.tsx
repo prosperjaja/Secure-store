@@ -5,10 +5,7 @@ import { ResetPassword } from "@/src/components/auth/reset-password/reset-passwo
 const ResetPasswordPage = () => {
   return (
     <AuthWrapper
-      description={`Almost there.
-Pick a fresh password
-and you're back into
-SecureStore.`}
+      description="Almost there. Choose a new password."
       form={
         // useSearchParams suspends during static rendering — wrap so the
         // page can still be prerendered without bailing out.

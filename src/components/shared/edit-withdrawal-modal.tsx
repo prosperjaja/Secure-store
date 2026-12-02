@@ -2,13 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Modal, TextInput, Textarea } from "@mantine/core";
-import { Calendar, Edit2, Lock } from "iconsax-reactjs";
+import { Calendar, Lock } from "iconsax-reactjs";
 
 import { EditWithdrawalPayload } from "../../api/types/withdrawals";
 import {
   EditorRole,
   evaluateWithdrawalEdit,
 } from "../../lib/edit-permissions";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { gray } from "../ui/tokens";
+import { ModalFooter, ModalHeader, Notice } from "./collateral-ui";
 
 interface WithdrawalLike {
   id?: string;
@@ -27,6 +31,12 @@ interface Props {
   isSubmitting?: boolean;
   onSubmit: (payload: EditWithdrawalPayload) => void;
 }
+
+/** Today as YYYY-MM-DD, in the user's time zone. */
+const localIsoDate = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 /**
  * Withdrawal edit modal. State machine is narrow — reason + plannedDate +
@@ -78,9 +88,12 @@ export const EditWithdrawalModal = ({
   const hasContent = "reason" in diff || "plannedDate" in diff;
   const hasNothing = Object.keys(diff).length === 0;
   const missingReason = hasContent && !editReason.trim();
+  // The backend refuses a planned date in the past (batch 2D).
+  const pastDate =
+    "plannedDate" in diff && (diff.plannedDate ?? "") < localIsoDate();
 
   const handleSubmit = () => {
-    if (hasNothing || missingReason) return;
+    if (hasNothing || missingReason || pastDate) return;
     onSubmit(diff);
   };
 
@@ -99,47 +112,32 @@ export const EditWithdrawalModal = ({
       centered
     >
       <div className="flex flex-col">
-        <div
-          className="relative px-6 py-5 text-white overflow-hidden rounded-t-[12px]"
-          style={{
-            backgroundImage:
-              "radial-gradient(at 18% 22%, rgba(168,85,247,0.45) 0%, transparent 55%), radial-gradient(at 82% 78%, rgba(56,80,217,0.6) 0%, transparent 55%), linear-gradient(135deg, #0E1C43 0%, #1d1f5e 50%, #2d2b85 100%)",
-          }}
-        >
-          <div className="pointer-events-none absolute -top-12 -right-8 w-40 h-40 rounded-full bg-[#a855f7]/25 blur-3xl" />
-          <div className="relative flex items-start gap-3">
-            <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/15 border border-white/20 backdrop-blur">
-              <Edit2 size={20} color="#fff" variant="Bold" />
+        <ModalHeader
+          eyebrow="Edit withdrawal"
+          title={withdrawal.reference ?? "Edit withdrawal"}
+          description={
+            <span className="inline-flex items-center gap-2">
+              Status
+              {statusLabel ? (
+                <StatusBadge status={statusLabel} />
+              ) : (
+                <span>—</span>
+              )}
             </span>
-            <div className="flex flex-col gap-0.5">
-              <span className="inline-flex items-center self-start gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] bg-white/10 border border-white/20 backdrop-blur px-2 py-0.5 rounded-full text-white/95">
-                Edit withdrawal
-              </span>
-              <h2 className="text-lg font-bold tracking-tight">
-                {withdrawal.reference ?? "Edit withdrawal"}
-              </h2>
-              <p className="text-xs text-white/80">
-                Status: <span className="font-mono">{statusLabel || "—"}</span>
-              </p>
-            </div>
-          </div>
-        </div>
+          }
+          onClose={onClose}
+          closeDisabled={isSubmitting}
+        />
 
-        <div className="p-5 flex flex-col gap-4">
+        <div className="flex flex-col gap-4 p-5">
           {!decision.canEdit && (
-            <div className="flex items-start gap-3 rounded-xl border border-[#FEDF89] bg-[#FFFAEB] px-4 py-3">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#B54708] flex-shrink-0">
-                <Lock size={14} color="currentColor" variant="Bold" />
-              </span>
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-[#93370D]">
-                  Edit not available
-                </span>
-                <p className="text-xs text-[#7A2E0E] leading-relaxed">
-                  {decision.reason}
-                </p>
-              </div>
-            </div>
+            <Notice
+              tone="warning"
+              icon={<Lock size={16} color="currentColor" variant="Bold" />}
+              title="Edit not available"
+            >
+              {decision.reason}
+            </Notice>
           )}
 
           <Textarea
@@ -151,23 +149,23 @@ export const EditWithdrawalModal = ({
             autosize
             minRows={2}
             maxRows={4}
-            classNames={{
-              label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-              input: "!text-sm !text-[#101828] !border-[#D0D5DD] !rounded-lg",
-            }}
           />
 
           <TextInput
             label="Planned withdrawal date"
             type="date"
+            min={localIsoDate()}
             value={plannedDate}
             onChange={(e) => setPlannedDate(e.currentTarget.value)}
             disabled={!decision.canEdit}
-            leftSection={<Calendar size={14} color="#667085" />}
-            classNames={{
-              label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-              input: "!h-10 !text-sm !text-[#101828] !border-[#D0D5DD]",
-            }}
+            leftSection={<Calendar size={16} color={gray[500]} />}
+            description={
+              String(withdrawal.status ?? "").toUpperCase() === "PENDING_PAYMENT"
+                ? "Changing it re-prices the storage fee."
+                : "The fee stays as paid. Collecting after the paid-for date adds a late fee."
+            }
+            inputWrapperOrder={["label", "input", "description", "error"]}
+            error={pastDate ? "Pick today or a later date." : undefined}
           />
 
           <Textarea
@@ -184,39 +182,28 @@ export const EditWithdrawalModal = ({
             autosize
             minRows={2}
             maxRows={4}
-            classNames={{
-              label: "!text-xs !font-semibold !text-[#344054] !mb-1.5",
-              input: "!text-sm !text-[#101828] !border-[#D0D5DD] !rounded-lg",
-            }}
           />
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-gray-100 bg-[#FAFAFC]">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="px-4 h-10 rounded-lg text-sm font-semibold text-[#344054] border border-[#D0D5DD] hover:bg-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-          >
+        <ModalFooter>
+          <Button variant="default" onClick={onClose} disabled={isSubmitting}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             onClick={handleSubmit}
+            loading={isSubmitting}
             disabled={
               isSubmitting ||
               !decision.canEdit ||
               hasNothing ||
-              missingReason
+              missingReason ||
+              pastDate
             }
-            className="inline-flex items-center gap-2 px-5 h-10 rounded-lg text-sm font-semibold text-white bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] hover:opacity-95 cursor-pointer shadow-[0_6px_16px_-6px_rgba(74,58,255,0.5)] disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isSubmitting && (
-              <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-            )}
             Save changes
-          </button>
-        </div>
+          </Button>
+        </ModalFooter>
       </div>
     </Modal>
   );

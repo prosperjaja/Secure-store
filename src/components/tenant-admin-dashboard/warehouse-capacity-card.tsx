@@ -1,25 +1,27 @@
 "use client";
 
 import { useMemo } from "react";
-import { motion } from "framer-motion";
+import clsx from "clsx";
 import { Skeleton } from "@mantine/core";
 import { ArrowRight2, Buildings2 } from "iconsax-reactjs";
 import { useRouter } from "next/navigation";
 
 import { useTenantAdminDashboard } from "../../hooks/dashboard/use-tenant-admin-dashboard";
-import { EmptyState } from "../shared/empty-state";
+import { formatQty } from "../../lib/format";
+import { ChartEmpty } from "../shared/analytics-ui";
+import { Button } from "../ui/mantine/button";
+import { Card } from "../ui/page";
+import { brand, gray } from "../ui/tokens";
 
-/**
- * Per-warehouse capacity card. Each warehouse renders as a horizontal
- * fill bar with capacity / utilised numbers and a tone-keyed pill so the
- * "this place is full" signal reads at a glance:
- *   - green   under 60% — comfortable
- *   - amber   60-85%    — heads up
- *   - red     85%+      — at-risk capacity
- *
- * Click-through routes to /admin/warehouses for the deeper view; the
- * existing admin warehouses page already supports per-id detail.
- */
+/** Fill tone: calm under 60%, heads-up to 85%, at risk beyond. */
+const tone = (pct: number) =>
+  pct >= 85
+    ? { bar: "bg-danger-500", text: "text-danger-700" }
+    : pct >= 60
+      ? { bar: "bg-warning-500", text: "text-warning-700" }
+      : { bar: "bg-brand-600", text: "text-gray-700" };
+
+/** Per-warehouse utilisation bars from `warehouseCapacityUtilization`. */
 export const WarehouseCapacityCard = () => {
   const router = useRouter();
   const dashboard = useTenantAdminDashboard();
@@ -40,122 +42,78 @@ export const WarehouseCapacityCard = () => {
     });
   }, [dashboard.data?.warehouseCapacityUtilization]);
 
-  const tone = (pct: number) => {
-    if (pct >= 85) {
-      return {
-        bar: "from-[#F04438] to-[#B42318]",
-        pill: "bg-[#FEF3F2] text-[#B42318] ring-[#FECDCA]",
-        track: "bg-[#FEE4E2]",
-      };
-    }
-    if (pct >= 60) {
-      return {
-        bar: "from-[#FDB022] to-[#B54708]",
-        pill: "bg-[#FFFAEB] text-[#B54708] ring-[#FEDF89]",
-        track: "bg-[#FEF0C7]",
-      };
-    }
-    return {
-      bar: "from-[#12B76A] to-[#067647]",
-      pill: "bg-[#ECFDF3] text-[#067647] ring-[#ABEFC6]",
-      track: "bg-[#D1FADF]",
-    };
-  };
-
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(16,24,40,0.08)] p-4 flex flex-col gap-3 h-full"
-    >
-      <header className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#EEF2FF] to-[#F4F3FF] text-[#3850d9] ring-1 ring-inset ring-[#E0DDFF]">
-            <Buildings2 size={18} color="currentColor" variant="Bold" />
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <h2 className="text-base font-bold tracking-tight text-[#101828]">
-              Warehouse Capacity
-            </h2>
-            <p className="text-[11px] text-[#667085]">
-              How full each location is right now
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
+    <Card
+      title="Warehouse capacity"
+      description="How full each warehouse is right now"
+      actions={
+        <Button
+          variant="subtle"
+          size="sm"
           onClick={() => router.push("/warehouse-management")}
-          className="group inline-flex items-center gap-1 text-[11px] font-semibold text-[#3850d9] hover:text-[#1d3aa3] cursor-pointer"
+          rightSection={<ArrowRight2 size={14} color={gray[500]} />}
         >
           Manage
-          <ArrowRight2
-            size={12}
-            color="currentColor"
-            className="transition-transform group-hover:translate-x-0.5"
-          />
-        </button>
-      </header>
-
+        </Button>
+      }
+      className="h-full"
+    >
       {dashboard.isLoading ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} height={52} radius="md" />
+            <Skeleton key={i} height={40} radius="md" />
           ))}
         </div>
       ) : rows.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center">
-          <EmptyState
-            compact
-            title="No warehouses yet"
-            description="Once your warehouses are configured, their utilisation will appear here."
-            icon={<Buildings2 size={20} color="#5925DC" variant="Bold" />}
-          />
-        </div>
+        <ChartEmpty
+          height={200}
+          icon={<Buildings2 size={20} color={brand[700]} />}
+          title="No warehouses yet"
+          description="Once your warehouses are set up, their utilisation appears here."
+        />
       ) : (
-        <div className="flex flex-col gap-3 overflow-auto pr-1">
+        <ul className="flex flex-col gap-4">
           {rows.map((w) => {
             const t = tone(w.pct);
             return (
-              <div
-                key={w.id}
-                className="flex flex-col gap-1.5 p-3 rounded-xl border border-gray-100 bg-white hover:border-[#C7C0FF] hover:shadow-[0_4px_12px_-8px_rgba(56,80,217,0.18)] transition-all"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-[#101828] truncate">
+              <li key={w.id} className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="truncate font-medium text-gray-900">
                     {w.name}
                   </span>
                   <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ring-1 ring-inset tabular-nums ${t.pill}`}
+                    className={clsx("shrink-0 font-medium tabular-nums", t.text)}
                   >
                     {w.pct}%
                   </span>
                 </div>
-                {/* Bar */}
                 <div
-                  className={`relative h-2 rounded-full overflow-hidden ${t.track}`}
+                  className="h-2 overflow-hidden rounded-full bg-gray-100"
+                  role="meter"
+                  aria-label={`${w.name} utilisation`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={w.pct}
                 >
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${w.pct}%` }}
-                    transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                    className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-r ${t.bar}`}
+                  <div
+                    className={clsx("h-full rounded-full", t.bar)}
+                    style={{ width: `${w.pct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[11px] text-[#667085] tabular-nums">
-                    {w.utilizedMt.toLocaleString()} /{" "}
-                    {w.capacityMt.toLocaleString()} MT
+                <div className="flex items-center justify-between gap-3 text-xs text-gray-500 tabular-nums">
+                  <span>
+                    {formatQty(w.utilizedMt)} of {formatQty(w.capacityMt)} MT
                   </span>
-                  <span className="text-[11px] text-[#475467] tabular-nums">
-                    {(w.capacityMt - w.utilizedMt).toLocaleString()} MT free
+                  <span>
+                    {formatQty(Math.max(0, w.capacityMt - w.utilizedMt))} MT
+                    free
                   </span>
                 </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
-    </motion.div>
+    </Card>
   );
 };

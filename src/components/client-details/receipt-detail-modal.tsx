@@ -1,85 +1,39 @@
 "use client";
 
-import { useState } from "react";
-import { Modal, Skeleton } from "@mantine/core";
+import { useMemo, useState } from "react";
+import { Skeleton } from "@mantine/core";
 import clsx from "clsx";
 import { Edit2, ReceiptItem } from "iconsax-reactjs";
 
 import { useWmReceiptDetail } from "../../hooks/wm/use-wm-receipt-detail";
 import { useEditWmDeposit } from "../../hooks/wm/use-edit-wm-deposit";
+import { useWmWarehouses } from "../../hooks/wm/use-wm-warehouses";
+import { warehouseCommodities } from "../../api/types/wm";
 import {
   WmLedgerEntry,
   WmReceiptDetail,
   WmReceiptNode,
 } from "../../api/types/wm";
 import { EmptyState } from "../shared/empty-state";
+import { DrawerShell } from "../shared/collateral-ui";
+import { useDrawerContext } from "../providers/drawer-provider";
+import { useDetailDrawer } from "../../hooks/use-detail-drawer";
 import { EditDepositModal } from "../shared/edit-deposit-modal";
+import { closeIfStale } from "../../lib/conflicts";
 import { evaluateDepositEdit } from "../../lib/edit-permissions";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
+import { brand, gray } from "../ui/tokens";
+import { formatDateTime, formatQty, formatQtyUnit } from "../../lib/format";
+import { getRoleDisplayName } from "../../types/auth";
 
 interface Props {
   receiptId: string | null;
   onClose: () => void;
+  /** A tenant admin looking in: no edits (they correct receipts from
+   *  receipt management). */
+  readOnly?: boolean;
 }
-
-const STATUS_STYLES: Record<
-  string,
-  { bg: string; text: string; ring: string; dot: string }
-> = {
-  ACTIVE: {
-    bg: "bg-[#ECFDF3]",
-    text: "text-[#067647]",
-    ring: "ring-[#067647]/15",
-    dot: "bg-[#12B76A]",
-  },
-  PENDING_APPROVAL: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#B54708]/15",
-    dot: "bg-[#F79009]",
-  },
-  PARTIALLY_WITHDRAWN: {
-    bg: "bg-[#FFFAEB]",
-    text: "text-[#B54708]",
-    ring: "ring-[#B54708]/15",
-    dot: "bg-[#B54708]",
-  },
-  PLEDGED: {
-    bg: "bg-[#F4F3FF]",
-    text: "text-[#5925DC]",
-    ring: "ring-[#5925DC]/15",
-    dot: "bg-[#5925DC]",
-  },
-  LIEN: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#B42318]/15",
-    dot: "bg-[#F04438]",
-  },
-  LIENED: {
-    bg: "bg-[#FEF3F2]",
-    text: "text-[#B42318]",
-    ring: "ring-[#B42318]/15",
-    dot: "bg-[#F04438]",
-  },
-  WITHDRAWN: {
-    bg: "bg-[#F9FAFB]",
-    text: "text-[#475467]",
-    ring: "ring-[#475467]/15",
-    dot: "bg-[#667085]",
-  },
-  CANCELLED: {
-    bg: "bg-[#F9FAFB]",
-    text: "text-[#475467]",
-    ring: "ring-[#475467]/15",
-    dot: "bg-[#667085]",
-  },
-  TRADED: {
-    bg: "bg-[#F4F3FF]",
-    text: "text-[#4A3AFF]",
-    ring: "ring-[#4A3AFF]/15",
-    dot: "bg-[#4A3AFF]",
-  },
-};
 
 const prettyStatus = (raw?: string | null) =>
   (raw ?? "")
@@ -87,30 +41,11 @@ const prettyStatus = (raw?: string | null) =>
     .replace(/_/g, " ")
     .replace(/(^|\s)\w/g, (c) => c.toUpperCase());
 
-const fmtDate = (v?: string | null) => {
-  if (!v) return "—";
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleString();
-};
+const fmtDate = formatDateTime;
 
-const StatusPill = ({ status }: { status?: string | null }) => {
-  const s =
-    STATUS_STYLES[(status ?? "").toUpperCase()] ?? STATUS_STYLES.WITHDRAWN;
-  return (
-    <span
-      className={clsx(
-        "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full ring-1 ring-inset",
-        s.bg,
-        s.ring
-      )}
-    >
-      <span className={clsx("w-1.5 h-1.5 rounded-full", s.dot)} />
-      <span className={clsx("text-xs font-semibold", s.text)}>
-        {prettyStatus(status) || "—"}
-      </span>
-    </span>
-  );
-};
+const StatusPill = ({ status }: { status?: string | null }) => (
+  <StatusBadge status={status} />
+);
 
 const Field = ({
   label,
@@ -120,22 +55,16 @@ const Field = ({
   value: React.ReactNode;
 }) => (
   <div className="flex flex-col gap-1">
-    <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
-      {label}
-    </span>
-    <span className="text-sm font-semibold text-[#101828]">{value}</span>
+    <span className="text-xs text-gray-500">{label}</span>
+    <span className="text-sm font-medium text-gray-900">{value}</span>
   </div>
 );
 
 const receiptNo = (n?: WmReceiptNode | null) =>
   n?.receiptNumber ?? n?.receiptCode ?? n?.id ?? "—";
 
-const qtyText = (n?: WmReceiptNode | null) => {
-  if (!n || n.quantity == null) return "—";
-  const q =
-    typeof n.quantity === "number" ? n.quantity.toLocaleString() : n.quantity;
-  return `${q}${n.unit ? ` ${n.unit}` : ""}`;
-};
+const qtyText = (n?: WmReceiptNode | null) =>
+  !n || n.quantity == null ? "—" : formatQtyUnit(n.quantity, n.unit);
 
 const warehouseText = (w?: WmReceiptNode["warehouse"]): string | null => {
   if (!w) return null;
@@ -164,15 +93,15 @@ const NodeRow = ({
     className={clsx(
       "flex items-center justify-between gap-3 rounded-lg border px-3 py-2",
       highlight
-        ? "border-[#4F46E5]/30 bg-[#F4F3FF]"
-        : "border-gray-100 bg-white"
+        ? "border-brand-200 bg-brand-25"
+        : "border-gray-200 bg-white"
     )}
   >
-    <div className="flex flex-col">
-      <span className="text-sm font-semibold text-[#101828]">
+    <div className="flex min-w-0 flex-col">
+      <span className="text-sm font-medium text-gray-900 tabular-nums">
         {receiptNo(node)}
       </span>
-      <span className="text-xs text-[#667085]">
+      <span className="text-xs text-gray-500">
         {[node.commodity ?? node.commodityName, qtyText(node)]
           .filter((v) => v && v !== "—")
           .join(" · ") || "—"}
@@ -196,7 +125,13 @@ const resolve = (d: WmReceiptDetail) => {
   return { node, pathToRoot, descendants, ledger };
 };
 
-const Body = ({ detail }: { detail: WmReceiptDetail }) => {
+const Body = ({
+  detail,
+  readOnly,
+}: {
+  detail: WmReceiptDetail;
+  readOnly?: boolean;
+}) => {
   const { node, pathToRoot, descendants, ledger } = resolve(detail);
   const origin = detail.origin;
   const originText =
@@ -204,6 +139,23 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
 
   const [editOpen, setEditOpen] = useState(false);
   const editDeposit = useEditWmDeposit();
+  // The manager's warehouses and what they accept: the edit form's pickers.
+  const warehouses = useWmWarehouses();
+  const warehouseOptions = useMemo(
+    () =>
+      (warehouses.data ?? []).map((w) => ({ value: w.id, label: w.name })),
+    [warehouses.data]
+  );
+  const commodityOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const w of warehouses.data ?? []) {
+      for (const c of warehouseCommodities(w)) {
+        const label = c.name ?? c.commodity;
+        if (c.id && label && !byId.has(c.id)) byId.set(c.id, label);
+      }
+    }
+    return [...byId].map(([value, label]) => ({ value, label }));
+  }, [warehouses.data]);
   const editDecision = evaluateDepositEdit({
     status: node?.status ?? null,
     role: "WM",
@@ -211,36 +163,31 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Header card */}
-      <div className="relative overflow-hidden rounded-xl border border-gray-100 bg-gradient-to-br from-[#F8F9FF] via-white to-[#FBFAFF] p-4">
-        <div className="pointer-events-none absolute -top-12 -right-10 w-40 h-40 rounded-full bg-[#7a4cff]/10 blur-3xl" />
-        <div className="relative flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white border border-gray-100 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-              <ReceiptItem size={20} color="#3850d9" variant="Bold" />
+      {/* Header row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50">
+            <ReceiptItem size={18} color={brand[700]} />
+          </span>
+          <div className="flex flex-col">
+            <span className="text-xs text-gray-500">Receipt</span>
+            <span className="text-base font-semibold tracking-tight text-gray-900 tabular-nums">
+              {receiptNo(node)}
             </span>
-            <div className="flex flex-col">
-              <span className="text-[10px] font-semibold text-[#667085] uppercase tracking-wider">
-                Receipt No.
-              </span>
-              <span className="text-base font-bold text-[#101828] tracking-tight">
-                {receiptNo(node)}
-              </span>
-            </div>
           </div>
-          <div className="flex items-center gap-2">
-            {editDecision.canEdit && (
-              <button
-                type="button"
-                onClick={() => setEditOpen(true)}
-                className="inline-flex items-center gap-1.5 pl-2 pr-2.5 h-8 rounded-lg text-[11px] font-semibold text-[#3850d9] bg-white ring-1 ring-inset ring-[#E0DDFF] hover:bg-[#F4F3FF] cursor-pointer transition-colors"
-              >
-                <Edit2 size={12} color="#3850d9" variant="Bold" />
-                Edit
-              </button>
-            )}
-            <StatusPill status={node?.status ?? node?.group} />
-          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <StatusPill status={node?.status ?? node?.group} />
+          {editDecision.canEdit && !readOnly && (
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setEditOpen(true)}
+              leftSection={<Edit2 size={14} color={gray[600]} />}
+            >
+              Edit
+            </Button>
+          )}
         </div>
       </div>
 
@@ -255,21 +202,29 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
           unit: node?.unit ?? null,
           grade: node?.grade ?? null,
           commodity: node?.commodity ?? node?.commodityName ?? null,
+          commodityId: node?.commodityId ?? null,
           warehouse: node?.warehouse ?? null,
+          warehouseId: node?.warehouseId ?? null,
         }}
         role="WM"
+        commodityOptions={commodityOptions}
+        warehouseOptions={warehouseOptions}
         isSubmitting={editDeposit.isPending}
+        error={editDeposit.error}
         onSubmit={(payload) => {
           if (!node?.id) return;
           editDeposit.mutate(
             { receiptId: node.id, payload },
-            { onSuccess: () => setEditOpen(false) }
+            {
+              onSuccess: () => setEditOpen(false),
+              onError: closeIfStale(() => setEditOpen(false)),
+            }
           );
         }}
       />
 
       {/* Details grid */}
-      <div className="rounded-xl border border-gray-100 p-4 grid grid-cols-2 gap-x-4 gap-y-4">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-gray-200 p-4 sm:grid-cols-2">
         <Field
           label="Commodity"
           value={node?.commodity ?? node?.commodityName ?? "—"}
@@ -307,7 +262,7 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
       {/* Provenance — path to root */}
       {pathToRoot.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h4 className="text-sm font-semibold text-[#101828]">
+          <h4 className="text-sm font-semibold text-gray-900">
             Provenance (path to root)
           </h4>
           <div className="flex flex-col gap-2">
@@ -325,7 +280,7 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
       {/* Descendants */}
       {descendants.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h4 className="text-sm font-semibold text-[#101828]">
+          <h4 className="text-sm font-semibold text-gray-900">
             Descendants
           </h4>
           <div className="flex flex-col gap-2">
@@ -339,15 +294,15 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
       {/* Ledger timeline */}
       {ledger.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h4 className="text-sm font-semibold text-[#101828]">
+          <h4 className="text-sm font-semibold text-gray-900">
             Ledger timeline
           </h4>
           <ol className="relative ml-2 border-l border-gray-200 pl-4">
             {ledger.map((e: WmLedgerEntry, i) => (
               <li key={e.id ?? i} className="mb-4 last:mb-0">
-                <span className="absolute -left-[5px] mt-1 h-2 w-2 rounded-full bg-[#4F46E5]" />
+                <span className="absolute -left-[5px] mt-1 h-2 w-2 rounded-full bg-brand-600" />
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-[#101828]">
+                  <span className="text-sm font-medium text-gray-900">
                     {prettyStatus(
                       e.eventType ??
                         e.txnType ??
@@ -357,26 +312,25 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
                         "Event"
                     )}
                   </span>
-                  <span className="text-xs text-[#667085]">
+                  <span className="text-xs text-gray-500">
                     {fmtDate(e.occurredAt ?? e.createdAt ?? e.timestamp)}
                   </span>
                 </div>
                 {(e.description ?? e.message) && (
-                  <p className="mt-0.5 text-xs text-[#667085]">
+                  <p className="mt-0.5 text-xs text-gray-500">
                     {e.description ?? e.message}
                   </p>
                 )}
                 {e.quantity != null && (
-                  <p className="mt-0.5 text-xs text-[#667085]">
-                    Quantity:{" "}
-                    {typeof e.quantity === "number"
-                      ? e.quantity.toLocaleString()
-                      : e.quantity}
+                  <p className="mt-0.5 text-xs text-gray-500 tabular-nums">
+                    Quantity: {formatQty(e.quantity)}
                   </p>
                 )}
                 {(e.actor || e.actorRole) && (
-                  <p className="mt-0.5 text-[11px] text-[#98A2B3]">
-                    {[e.actor, e.actorRole].filter(Boolean).join(" · ")}
+                  <p className="mt-0.5 text-xs text-gray-400">
+                    {[e.actor, e.actorRole && getRoleDisplayName(e.actorRole)]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                 )}
               </li>
@@ -388,28 +342,24 @@ const Body = ({ detail }: { detail: WmReceiptDetail }) => {
   );
 };
 
-export const ReceiptDetailModal = ({ receiptId, onClose }: Props) => {
+/** A receipt's details, as the shared drawer shows them. */
+const ReceiptDetailPanel = ({
+  receiptId,
+  readOnly,
+}: {
+  receiptId: string;
+  readOnly?: boolean;
+}) => {
+  const { closeDrawer } = useDrawerContext();
   const { data, isLoading, isError } = useWmReceiptDetail(receiptId);
 
   return (
-    <Modal
-      opened={!!receiptId}
-      onClose={onClose}
-      centered
-      size="lg"
-      radius="lg"
-      overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-      transitionProps={{ transition: "pop", duration: 220 }}
-      title={
-        <span className="text-base font-semibold tracking-tight text-[#101828]">
-          Receipt Details
-        </span>
-      }
-      classNames={{
-        body: "!pt-2",
-        header: "!border-b !border-gray-100 !pb-3",
-        content: "!shadow-[0_24px_60px_-20px_rgba(16,24,40,0.25)]",
-      }}
+    <DrawerShell
+      eyebrow="Warehouse receipt"
+      title="Receipt details"
+      subtitle="Its quantity, grade and history, from deposit to today."
+      icon={null}
+      onClose={closeDrawer}
     >
       {isLoading ? (
         <div className="flex flex-col gap-3 py-2">
@@ -429,7 +379,7 @@ export const ReceiptDetailModal = ({ receiptId, onClose }: Props) => {
           description="The receipt details failed to load."
         />
       ) : data ? (
-        <Body detail={data} />
+        <Body detail={data} readOnly={readOnly} />
       ) : (
         <EmptyState
           compact
@@ -437,6 +387,30 @@ export const ReceiptDetailModal = ({ receiptId, onClose }: Props) => {
           description="We couldn't locate this receipt."
         />
       )}
-    </Modal>
+    </DrawerShell>
   );
+};
+
+/** Shows a receipt's details in the shared drawer while `receiptId` is
+ *  set; closing it calls `onClose`. */
+export const ReceiptDetailDrawer = ({
+  receiptId,
+  onClose,
+  readOnly,
+}: Props) => {
+  useDetailDrawer(
+    receiptId,
+    () => ({
+      title: "Receipt details",
+      size: "lg",
+      component: (
+        <ReceiptDetailPanel
+          receiptId={receiptId as string}
+          readOnly={readOnly}
+        />
+      ),
+    }),
+    onClose,
+  );
+  return null;
 };

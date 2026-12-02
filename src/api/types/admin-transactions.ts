@@ -26,13 +26,16 @@ export interface AdminTransaction {
   clientName?: string | null;
 
   commodity?: string | null;
+  commodityId?: string | null;
   quantity?: number | string | null;
+  /** The receipt's unit, e.g. METRIC_TON (batch 2D, API-06). */
+  unit?: string | null;
 
   receiptId?: string | null;
   receiptNumber?: string | null;
 
   warehouseId?: string | null;
-  /** Optional — backend may also include the warehouse display name. */
+  /** On every row since batch 2D (API-08). */
   warehouseName?: string | null;
 
   counterparty?: string | null;
@@ -62,6 +65,8 @@ export interface AdminTransactionListParams {
   from?: string;
   /** ISO date string e.g. 2025-12-31 */
   to?: string;
+  /** Matches the reference, the client's name or the commodity (R-17). */
+  search?: string;
   page?: string | number;
   limit?: string | number;
 }
@@ -81,10 +86,9 @@ export const ADMIN_TRANSACTION_TYPE_LABELS: Record<
 export const transactionClientName = (t: AdminTransaction): string =>
   (t.clientName && t.clientName.trim()) || "—";
 
+/** Warehouse display name, from the row. Never falls back to the raw id. */
 export const transactionWarehouseLabel = (t: AdminTransaction): string =>
-  (t.warehouseName && t.warehouseName.trim()) ||
-  (t.warehouseId && t.warehouseId.trim()) ||
-  "—";
+  (t.warehouseName && t.warehouseName.trim()) || "—";
 
 export const transactionCommodityName = (t: AdminTransaction): string =>
   (t.commodity && t.commodity.trim()) || "—";

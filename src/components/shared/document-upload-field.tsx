@@ -6,6 +6,9 @@ import { CloudAdd, DocumentText, TickCircle, Trash } from "iconsax-reactjs";
 import { storageRoutes } from "../../api";
 import { STORAGE_KIND_LIMITS, StorageKind } from "../../api/types/storage";
 import { notifyError, notifyInfo } from "../../lib/notifications";
+import { isUploadCancelled } from "../../hooks/storage/use-upload-file";
+import { semantic } from "../ui/tokens";
+import { UploadProgress } from "./upload-progress";
 
 export type UploadedDoc = { url: string; name: string };
 
@@ -36,6 +39,8 @@ export const DocumentUploadField = ({
   const limits = STORAGE_KIND_LIMITS[kind];
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const controller = useRef<AbortController | null>(null);
 
   const handleFile = async (file: File | null) => {
     if (!file) return;
@@ -50,25 +55,36 @@ export const DocumentUploadField = ({
       return;
     }
     setUploading(true);
+    setProgress(0);
+    controller.current = new AbortController();
     try {
-      const { data } = await storageRoutes.upload(file, { kind });
+      const { data } = await storageRoutes.upload(
+        file,
+        { kind },
+        { onProgress: setProgress, signal: controller.current.signal },
+      );
       onChange({ url: data.responseData.url, name: file.name });
     } catch (error) {
-      notifyError(error, `Could not upload ${label.toLowerCase()}`);
+      if (!isUploadCancelled(error)) {
+        notifyError(error, `Could not upload ${label.toLowerCase()}`);
+      }
     } finally {
+      controller.current = null;
       setUploading(false);
+      setProgress(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   };
+  const cancel = () => controller.current?.abort();
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-[12px] font-semibold text-[#344054]">
+      <span className="text-sm font-medium text-gray-700">
         {label}{" "}
         {optional ? (
-          <span className="font-medium text-[#98A2B3]">(optional)</span>
+          <span className="font-normal text-gray-400">(optional)</span>
         ) : (
-          <span className="text-[#D92D20]">*</span>
+          <span className="text-danger-600">*</span>
         )}
       </span>
       <input
@@ -80,39 +96,43 @@ export const DocumentUploadField = ({
       />
 
       {value ? (
-        <div className="flex items-center gap-3 rounded-xl ring-1 ring-[#ABEFC6]/70 bg-[radial-gradient(120%_120%_at_100%_0%,#ECFDF3_0%,#FFFFFF_55%)] px-3.5 py-3">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-white border border-[#ABEFC6] flex-shrink-0">
-            <DocumentText size={16} color="#067647" variant="Bold" />
+        <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 py-3 shadow-xs">
+          <span className="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-success-50">
+            <DocumentText size={18} color={semantic.success[700]} />
           </span>
-          <span className="flex flex-col gap-0.5 min-w-0 flex-1">
-            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#101828] min-w-0">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-gray-900">
               <span className="truncate">{value.name}</span>
               <TickCircle
                 size={14}
-                color="#16A34A"
+                color={semantic.success[500]}
                 variant="Bold"
                 className="shrink-0"
               />
             </span>
-            <span className="text-[11px] text-[#667085]">Uploaded</span>
+            {uploading ? (
+              <UploadProgress percent={progress} onCancel={cancel} />
+            ) : (
+              <span className="text-xs text-gray-500">Uploaded</span>
+            )}
           </span>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
               disabled={disabled || uploading}
-              className="px-2.5 py-1 text-xs font-semibold text-[#5925DC] rounded-md hover:bg-[#F4F3FF] disabled:opacity-50 cursor-pointer"
+              className="cursor-pointer rounded-md px-2.5 py-1 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
             >
-              Replace
+              {uploading ? "Uploading…" : "Replace"}
             </button>
             <button
               type="button"
               onClick={() => onChange(null)}
               disabled={disabled || uploading}
               aria-label={`Remove ${label.toLowerCase()}`}
-              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#98A2B3] hover:text-[#D92D20] hover:bg-[#FEF3F2] disabled:opacity-50 cursor-pointer"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-gray-400 hover:bg-danger-50 hover:text-danger-600 disabled:opacity-50"
             >
-              <Trash size={14} color="currentColor" />
+              <Trash size={16} color="currentColor" />
             </button>
           </div>
         </div>
@@ -121,18 +141,28 @@ export const DocumentUploadField = ({
           type="button"
           onClick={() => fileRef.current?.click()}
           disabled={disabled || uploading}
-          className="group flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#E4E7EC] bg-[#FBFAFF]/60 px-4 py-6 transition-all hover:border-[#7a4cff] hover:bg-[#F4F3FF]/50 disabled:opacity-50 cursor-pointer"
+          className="group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 transition-colors hover:border-brand-400 hover:bg-brand-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/30 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white ring-1 ring-inset ring-[#E4E7EC] shadow-[0_1px_2px_rgba(16,24,40,0.06)] text-[#98A2B3] group-hover:text-[#5925DC] group-hover:ring-[#E0DDFF] transition-colors">
-            <CloudAdd size={20} color="currentColor" variant="Bold" />
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-gray-500 shadow-xs ring-1 ring-gray-200 transition-colors group-hover:text-brand-700">
+            <CloudAdd size={20} color="currentColor" />
           </span>
           <span className="flex flex-col items-center gap-0.5">
-            <span className="text-sm font-semibold text-[#344054] group-hover:text-[#5925DC] transition-colors">
-              {uploading ? "Uploading…" : "Click to upload"}
+            <span className="text-sm font-medium text-gray-900">
+              {uploading ? (
+                "Uploading…"
+              ) : (
+                <>
+                  <span className="text-brand-700">Click to upload</span>
+                </>
+              )}
             </span>
-            <span className="text-[11px] text-[#98A2B3]">{limits.hint}</span>
+            <span className="text-xs text-gray-500">{limits.hint}</span>
           </span>
         </button>
+      )}
+      {/* A first upload has no card yet: show its progress here. */}
+      {!value && uploading && (
+        <UploadProgress percent={progress} onCancel={cancel} />
       )}
     </div>
   );

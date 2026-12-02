@@ -2,22 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { Modal, NumberInput, Select } from "@mantine/core";
+import { Warning2 } from "iconsax-reactjs";
 
+import {
+  FormSection,
+  ModalFooter,
+  ModalHeader,
+  numberInputClassNames,
+} from "./panel-parts";
+import { Button } from "../../ui/mantine/button";
 import {
   BILLING_FREQUENCY_LABELS,
   BillingFrequency,
   CURRENCY_LABELS,
   Currency,
   CreateStorageFeePolicyPayload,
+  FEE_POLICY_LIMITS,
   STORAGE_FEE_TYPE_LABELS,
   StorageFeePolicy,
   StorageFeeType,
   UpdateStorageFeePolicyPayload,
 } from "../../../api/types/storage-fees";
+import { API_ERR, MAX_PAGE_SIZE } from "../../../api/types/common";
+import { titleForCode } from "../../../lib/error-copy";
+import { feePricingProblem } from "../../../lib/fee-pricing";
+import { semantic } from "../../ui/tokens";
 import { useAdminWarehouses } from "../../../hooks/admin-warehouses/use-admin-warehouses";
 import { useGradingCommodities } from "../../../hooks/grading/use-grading-commodities";
 import { useCreateStorageFeePolicy } from "../../../hooks/storage-fees/use-create-storage-fee-policy";
 import { useUpdateStorageFeePolicy } from "../../../hooks/storage-fees/use-update-storage-fee-policy";
+import {
+  NumberInputValue,
+  isBlankNumberInput,
+  parseNumberInput,
+} from "../../../lib/number-input";
 
 type Props = {
   opened: boolean;
@@ -30,10 +48,10 @@ type FormState = {
   feeType: StorageFeeType | "";
   warehouseId: string | null;
   commodityId: string | null;
-  rate: number | "";
+  rate: NumberInputValue;
   billingFrequency: BillingFrequency | "";
-  gracePeriodDays: number | "";
-  latePenaltyPct: number | "";
+  gracePeriodDays: NumberInputValue;
+  latePenaltyPct: NumberInputValue;
   currency: Currency;
 };
 
@@ -48,27 +66,27 @@ const INITIAL_STATE: FormState = {
   currency: "NGN",
 };
 
-const feeTypeOptions = (Object.entries(STORAGE_FEE_TYPE_LABELS) as [
-  StorageFeeType,
-  string,
-][]).map(([value, label]) => ({ value, label }));
+const feeTypeOptions = (
+  Object.entries(STORAGE_FEE_TYPE_LABELS) as [StorageFeeType, string][]
+).map(([value, label]) => ({ value, label }));
 
-const billingFrequencyOptions = (Object.entries(BILLING_FREQUENCY_LABELS) as [
-  BillingFrequency,
-  string,
-][]).map(([value, label]) => ({ value, label }));
+const billingFrequencyOptions = (
+  Object.entries(BILLING_FREQUENCY_LABELS) as [BillingFrequency, string][]
+).map(([value, label]) => ({ value, label }));
 
-const currencyOptions = (Object.entries(CURRENCY_LABELS) as [
-  Currency,
-  string,
-][]).map(([value, label]) => ({ value, label }));
+const currencyOptions = (
+  Object.entries(CURRENCY_LABELS) as [Currency, string][]
+).map(([value, label]) => ({ value, label }));
 
 export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
   const isEdit = Boolean(policy);
   const [formData, setFormData] = useState<FormState>(INITIAL_STATE);
   const [touched, setTouched] = useState(false);
 
-  const warehouses = useAdminWarehouses({ limit: 200 }, { enabled: opened });
+  const warehouses = useAdminWarehouses(
+    { limit: MAX_PAGE_SIZE },
+    { enabled: opened }
+  );
   const commodities = useGradingCommodities();
   const createPolicy = useCreateStorageFeePolicy();
   const updatePolicy = useUpdateStorageFeePolicy();
@@ -85,9 +103,13 @@ export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
         rate: policy.rate,
         billingFrequency: policy.billingFrequency,
         gracePeriodDays:
-          typeof policy.gracePeriodDays === "number" ? policy.gracePeriodDays : "",
+          typeof policy.gracePeriodDays === "number"
+            ? policy.gracePeriodDays
+            : "",
         latePenaltyPct:
-          typeof policy.latePenaltyPct === "number" ? policy.latePenaltyPct : "",
+          typeof policy.latePenaltyPct === "number"
+            ? policy.latePenaltyPct
+            : "",
         currency: policy.currency ?? "NGN",
       });
     } else {
@@ -101,10 +123,45 @@ export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
   const commodityOptions =
     commodities.data?.map((c) => ({ value: c.id, label: c.name })) ?? [];
 
+  const rate = parseNumberInput(formData.rate);
+  const grace = parseNumberInput(formData.gracePeriodDays);
+  const penalty = parseNumberInput(formData.latePenaltyPct);
+
+  const rateError =
+    rate === null
+      ? "Required"
+      : rate < 0 || rate > FEE_POLICY_LIMITS.maxRate
+        ? `Enter an amount from 0 to ${FEE_POLICY_LIMITS.maxRate.toLocaleString()}`
+        : null;
+  const graceError = isBlankNumberInput(formData.gracePeriodDays)
+    ? null
+    : grace === null ||
+        !Number.isInteger(grace) ||
+        grace < 0 ||
+        grace > FEE_POLICY_LIMITS.maxGracePeriodDays
+      ? `Enter whole days from 0 to ${FEE_POLICY_LIMITS.maxGracePeriodDays}`
+      : null;
+  const penaltyError = isBlankNumberInput(formData.latePenaltyPct)
+    ? null
+    : penalty === null ||
+        penalty < 0 ||
+        penalty > FEE_POLICY_LIMITS.maxLatePenaltyPct
+      ? "Enter a percentage from 0 to 100"
+      : null;
+
+  // A commodity-scoped policy the backend can't price is refused with
+  // FEE_POLICY_UNIT_MISMATCH; say why before submitting (batch 2C §7).
+  const scopedCommodity = formData.commodityId
+    ? (commodities.data ?? []).find((c) => c.id === formData.commodityId)
+    : null;
+  const pricingProblem = feePricingProblem(formData.feeType, scopedCommodity);
+
   const isValid =
     formData.feeType !== "" &&
-    typeof formData.rate === "number" &&
-    formData.rate >= 0 &&
+    !pricingProblem &&
+    !rateError &&
+    !graceError &&
+    !penaltyError &&
     formData.billingFrequency !== "" &&
     Boolean(formData.currency);
 
@@ -113,63 +170,66 @@ export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
     onClose();
   };
 
+  // Create: leave a field out for "all" / none.
   const buildBasePayload = (): CreateStorageFeePolicyPayload => ({
     feeType: formData.feeType as StorageFeeType,
-    rate: Number(formData.rate),
+    rate: rate ?? 0,
     billingFrequency: formData.billingFrequency as BillingFrequency,
     currency: formData.currency,
     ...(formData.warehouseId ? { warehouseId: formData.warehouseId } : {}),
     ...(formData.commodityId ? { commodityId: formData.commodityId } : {}),
-    ...(typeof formData.gracePeriodDays === "number"
-      ? { gracePeriodDays: formData.gracePeriodDays }
-      : {}),
-    ...(typeof formData.latePenaltyPct === "number"
-      ? { latePenaltyPct: formData.latePenaltyPct }
-      : {}),
+    ...(grace !== null ? { gracePeriodDays: grace } : {}),
+    ...(penalty !== null ? { latePenaltyPct: penalty } : {}),
   });
+
+  /** Edit: only what changed, since a missing key leaves a field as it is.
+   *  A cleared scope goes as `null` ("all"). A cleared grace period or
+   *  penalty goes as 0, which is what the backend stores for `null` too,
+   *  and which backends before phase 0 (no null handling) accept as well. */
+  const buildEditDiff = (
+    current: StorageFeePolicy
+  ): UpdateStorageFeePolicyPayload => {
+    const diff: UpdateStorageFeePolicyPayload = {};
+    if (formData.feeType !== current.feeType) {
+      diff.feeType = formData.feeType as StorageFeeType;
+    }
+    if ((formData.warehouseId ?? null) !== (current.warehouseId ?? null)) {
+      diff.warehouseId = formData.warehouseId ?? null;
+    }
+    if ((formData.commodityId ?? null) !== (current.commodityId ?? null)) {
+      diff.commodityId = formData.commodityId ?? null;
+    }
+    if (rate !== null && rate !== current.rate) diff.rate = rate;
+    if (formData.billingFrequency !== current.billingFrequency) {
+      diff.billingFrequency = formData.billingFrequency as BillingFrequency;
+    }
+    // Blank and 0 both mean none.
+    if ((grace ?? 0) !== (current.gracePeriodDays ?? 0)) {
+      diff.gracePeriodDays = grace ?? 0;
+    }
+    if ((penalty ?? 0) !== (current.latePenaltyPct ?? 0)) {
+      diff.latePenaltyPct = penalty ?? 0;
+    }
+    if (formData.currency !== current.currency) {
+      diff.currency = formData.currency;
+    }
+    return diff;
+  };
 
   const handleSubmit = () => {
     setTouched(true);
     if (!isValid) return;
 
     if (isEdit && policy) {
-      const next = buildBasePayload();
-      const diff: UpdateStorageFeePolicyPayload = {};
-      const maybeSet = <K extends keyof UpdateStorageFeePolicyPayload>(
-        key: K,
-        nextVal: UpdateStorageFeePolicyPayload[K],
-        prevVal: unknown
-      ) => {
-        if (nextVal !== prevVal) diff[key] = nextVal;
-      };
-      maybeSet("feeType", next.feeType, policy.feeType);
-      maybeSet("warehouseId", next.warehouseId, policy.warehouseId ?? undefined);
-      maybeSet("commodityId", next.commodityId, policy.commodityId ?? undefined);
-      maybeSet("rate", next.rate, policy.rate);
-      maybeSet(
-        "billingFrequency",
-        next.billingFrequency,
-        policy.billingFrequency
-      );
-      maybeSet(
-        "gracePeriodDays",
-        next.gracePeriodDays,
-        policy.gracePeriodDays ?? undefined
-      );
-      maybeSet(
-        "latePenaltyPct",
-        next.latePenaltyPct,
-        policy.latePenaltyPct ?? undefined
-      );
-      maybeSet("currency", next.currency, policy.currency);
-
+      const diff = buildEditDiff(policy);
+      // Nothing to save: close without claiming an update.
       if (Object.keys(diff).length === 0) {
         onClose();
         return;
       }
       updatePolicy.mutate(
         { id: policy.id, payload: diff },
-        { onSuccess: () => onClose() }
+        { onSuccess: () => onClose() },
       );
     } else {
       createPolicy.mutate(buildBasePayload(), {
@@ -181,10 +241,9 @@ export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
   const errorOf = (field: keyof FormState) => {
     if (!touched) return undefined;
     if (field === "feeType" && !formData.feeType) return "Required";
-    if (field === "rate") {
-      if (typeof formData.rate !== "number") return "Required";
-      if (formData.rate < 0) return "Must be ≥ 0";
-    }
+    if (field === "rate") return rateError ?? undefined;
+    if (field === "gracePeriodDays") return graceError ?? undefined;
+    if (field === "latePenaltyPct") return penaltyError ?? undefined;
     if (field === "billingFrequency" && !formData.billingFrequency)
       return "Required";
     return undefined;
@@ -194,7 +253,6 @@ export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
     <Modal
       opened={opened}
       onClose={handleClose}
-      title=""
       withCloseButton={false}
       centered
       size="lg"
@@ -203,232 +261,191 @@ export const AddFeePolicyModal = ({ opened, onClose, policy }: Props) => {
       closeOnClickOutside={!isPending}
       closeOnEscape={!isPending}
     >
-      <div className="p-6">
-        {/* Header */}
-        <div className="mb-6">
-          <h2 className="text-xl font-semibold text-[#101828]">
-            {isEdit ? "Edit Fee Policy" : "Add New Fee Policy"}
-          </h2>
-          <p className="text-sm text-[#667085]">
-            {isEdit
-              ? "Update the rate, billing rules, or scope for this storage fee policy."
-              : "Define a new storage fee policy. Leave warehouse or commodity empty to apply broadly."}
-          </p>
-        </div>
+      <ModalHeader
+        title={isEdit ? "Edit fee policy" : "Add fee policy"}
+        description={
+          isEdit
+            ? "Update the rate, billing rules or scope of this storage fee policy."
+            : "Set a storage fee policy. Leave warehouse or commodity empty to apply it to all of them."
+        }
+        onClose={handleClose}
+        closeDisabled={isPending}
+      />
 
-        {/* Form */}
-        <div className="flex flex-col gap-4">
-          {/* Fee type + Rate */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium text-[#344054] mb-1.5 block">
-                Fee Type <span className="text-[#B42318]">*</span>
-              </label>
-              <Select
-                placeholder="Select fee type"
-                value={formData.feeType || null}
-                error={errorOf("feeType")}
-                onChange={(value) =>
-                  setFormData({
-                    ...formData,
-                    feeType: (value ?? "") as StorageFeeType | "",
-                  })
-                }
-                data={feeTypeOptions}
-                classNames={{ input: "!h-11 !rounded-lg border-[#D0D5DD]" }}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-[#344054] mb-1.5 block">
-                Rate <span className="text-[#B42318]">*</span>
-              </label>
-              <NumberInput
-                placeholder="0"
-                value={formData.rate}
-                error={errorOf("rate")}
-                onChange={(value) =>
-                  setFormData({
-                    ...formData,
-                    rate: typeof value === "number" ? value : "",
-                  })
-                }
-                min={0}
-                step={1}
-                decimalScale={2}
-                hideControls
-                classNames={{ input: "!h-11 !rounded-lg border-[#D0D5DD]" }}
-              />
-            </div>
+      <div className="flex flex-col gap-6 px-5 py-5 sm:px-6">
+        <FormSection title="Fee">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+            <Select
+              label="Fee type"
+              withAsterisk
+              placeholder="Select fee type"
+              value={formData.feeType || null}
+              error={errorOf("feeType")}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  feeType: (value ?? "") as StorageFeeType | "",
+                })
+              }
+              data={feeTypeOptions}
+            />
+            <NumberInput
+              label="Rate"
+              withAsterisk
+              placeholder="0"
+              value={formData.rate}
+              error={errorOf("rate")}
+              onChange={(value) => setFormData({ ...formData, rate: value })}
+              min={0}
+              max={FEE_POLICY_LIMITS.maxRate}
+              step={1}
+              decimalScale={2}
+              allowNegative={false}
+              thousandSeparator=","
+              hideControls
+              classNames={numberInputClassNames}
+            />
+            <Select
+              label="Billing frequency"
+              withAsterisk
+              placeholder="Select frequency"
+              value={formData.billingFrequency || null}
+              error={errorOf("billingFrequency")}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  billingFrequency: (value ?? "") as BillingFrequency | "",
+                })
+              }
+              data={billingFrequencyOptions}
+            />
+            <Select
+              label="Currency"
+              withAsterisk
+              placeholder="Select currency"
+              value={formData.currency}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  currency: (value ?? "NGN") as Currency,
+                })
+              }
+              data={currencyOptions}
+            />
           </div>
+        </FormSection>
 
-          {/* Scope: warehouse + commodity */}
-          <div className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3">
-            <span className="text-xs font-semibold text-[#475467] block mb-2">
-              Scope <span className="font-normal text-[#667085]">(optional — leave blank for all)</span>
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-[#344054] mb-1 block">
-                  Warehouse
-                </label>
-                <Select
-                  placeholder={
-                    warehouses.isLoading ? "Loading warehouses…" : "All warehouses"
-                  }
-                  value={formData.warehouseId}
-                  onChange={(value) =>
-                    setFormData({ ...formData, warehouseId: value })
-                  }
-                  data={warehouseOptions}
-                  disabled={warehouses.isLoading}
-                  clearable
-                  searchable
-                  nothingFoundMessage="No warehouses"
-                  classNames={{
-                    input: "!h-10 !rounded-lg border-[#D0D5DD] bg-white",
-                  }}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#344054] mb-1 block">
-                  Commodity
-                </label>
-                <Select
-                  placeholder={
-                    commodities.isLoading
-                      ? "Loading commodities…"
-                      : "All commodities"
-                  }
-                  value={formData.commodityId}
-                  onChange={(value) =>
-                    setFormData({ ...formData, commodityId: value })
-                  }
-                  data={commodityOptions}
-                  disabled={commodities.isLoading}
-                  clearable
-                  searchable
-                  nothingFoundMessage="No commodities"
-                  classNames={{
-                    input: "!h-10 !rounded-lg border-[#D0D5DD] bg-white",
-                  }}
-                />
-              </div>
-            </div>
+        <FormSection
+          title="Scope"
+          description="Optional. Leave blank to apply to all warehouses or commodities."
+        >
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+            <Select
+              label="Warehouse"
+              placeholder={
+                warehouses.isLoading ? "Loading warehouses…" : "All warehouses"
+              }
+              value={formData.warehouseId}
+              onChange={(value) =>
+                setFormData({ ...formData, warehouseId: value })
+              }
+              data={warehouseOptions}
+              disabled={warehouses.isLoading}
+              clearable
+              searchable
+              nothingFoundMessage="No warehouses"
+            />
+            <Select
+              label="Commodity"
+              placeholder={
+                commodities.isLoading
+                  ? "Loading commodities…"
+                  : "All commodities"
+              }
+              value={formData.commodityId}
+              onChange={(value) =>
+                setFormData({ ...formData, commodityId: value })
+              }
+              data={commodityOptions}
+              disabled={commodities.isLoading}
+              clearable
+              searchable
+              nothingFoundMessage="No commodities"
+            />
           </div>
+        </FormSection>
 
-          {/* Billing frequency + Currency */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium text-[#344054] mb-1.5 block">
-                Billing Frequency <span className="text-[#B42318]">*</span>
-              </label>
-              <Select
-                placeholder="Select frequency"
-                value={formData.billingFrequency || null}
-                error={errorOf("billingFrequency")}
-                onChange={(value) =>
-                  setFormData({
-                    ...formData,
-                    billingFrequency: (value ?? "") as BillingFrequency | "",
-                  })
-                }
-                data={billingFrequencyOptions}
-                classNames={{ input: "!h-11 !rounded-lg border-[#D0D5DD]" }}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-[#344054] mb-1.5 block">
-                Currency <span className="text-[#B42318]">*</span>
-              </label>
-              <Select
-                placeholder="Select currency"
-                value={formData.currency}
-                onChange={(value) =>
-                  setFormData({
-                    ...formData,
-                    currency: (value ?? "NGN") as Currency,
-                  })
-                }
-                data={currencyOptions}
-                classNames={{ input: "!h-11 !rounded-lg border-[#D0D5DD]" }}
-              />
-            </div>
-          </div>
-
-          {/* Grace period + late penalty */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium text-[#344054] mb-1.5 block">
-                Grace Period (days)
-              </label>
-              <NumberInput
-                placeholder="0"
-                value={formData.gracePeriodDays}
-                onChange={(value) =>
-                  setFormData({
-                    ...formData,
-                    gracePeriodDays: typeof value === "number" ? value : "",
-                  })
-                }
-                min={0}
-                step={1}
-                hideControls
-                classNames={{ input: "!h-11 !rounded-lg border-[#D0D5DD]" }}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-[#344054] mb-1.5 block">
-                Late Penalty (%)
-              </label>
-              <NumberInput
-                placeholder="0"
-                value={formData.latePenaltyPct}
-                onChange={(value) =>
-                  setFormData({
-                    ...formData,
-                    latePenaltyPct: typeof value === "number" ? value : "",
-                  })
-                }
-                min={0}
-                max={100}
-                step={0.5}
-                decimalScale={2}
-                hideControls
-                classNames={{ input: "!h-11 !rounded-lg border-[#D0D5DD]" }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-3 mt-6">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isPending}
-            className="flex-1 px-4 py-2.5 text-sm font-medium text-[#344054] border border-[#D0D5DD] rounded-lg hover:bg-gray-50 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        {pricingProblem && (
+          <div
+            role="alert"
+            className="-mt-2 flex items-start gap-2.5 rounded-lg border border-warning-200 bg-warning-50 px-3.5 py-3 text-sm text-warning-800"
           >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isPending || (touched && !isValid)}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] rounded-lg hover:bg-[#4338CA] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-          >
-            {isPending && (
-              <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-            )}
-            {isPending
-              ? isEdit
-                ? "Saving…"
-                : "Adding…"
-              : isEdit
-              ? "Save changes"
-              : "Add Fee Policy"}
-          </button>
-        </div>
+            <Warning2
+              size={18}
+              color={semantic.warning[700]}
+              variant="Bold"
+              className="mt-px shrink-0"
+            />
+            <div className="flex flex-col gap-0.5">
+              <span className="font-medium">
+                {titleForCode(API_ERR.FEE_POLICY_UNIT_MISMATCH)}
+              </span>
+              <span>{pricingProblem}</span>
+            </div>
+          </div>
+        )}
+
+        <FormSection title="Late payment">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+            <NumberInput
+              label="Grace period (days)"
+              placeholder="0"
+              value={formData.gracePeriodDays}
+              error={errorOf("gracePeriodDays")}
+              onChange={(value) =>
+                setFormData({ ...formData, gracePeriodDays: value })
+              }
+              min={0}
+              max={FEE_POLICY_LIMITS.maxGracePeriodDays}
+              step={1}
+              allowDecimal={false}
+              allowNegative={false}
+              hideControls
+              classNames={numberInputClassNames}
+            />
+            <NumberInput
+              label="Late penalty (%)"
+              placeholder="0"
+              value={formData.latePenaltyPct}
+              error={errorOf("latePenaltyPct")}
+              onChange={(value) =>
+                setFormData({ ...formData, latePenaltyPct: value })
+              }
+              min={0}
+              max={FEE_POLICY_LIMITS.maxLatePenaltyPct}
+              step={0.5}
+              decimalScale={2}
+              allowNegative={false}
+              hideControls
+              classNames={numberInputClassNames}
+            />
+          </div>
+        </FormSection>
       </div>
+
+      <ModalFooter>
+        <Button variant="default" onClick={handleClose} disabled={isPending}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          onClick={handleSubmit}
+          loading={isPending}
+          disabled={touched && !isValid}
+        >
+          {isEdit ? "Save changes" : "Add fee policy"}
+        </Button>
+      </ModalFooter>
     </Modal>
   );
 };

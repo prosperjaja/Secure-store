@@ -19,10 +19,4 @@ export const commodityRoutes = {
       `/commodities/${id}/receipts`,
       { params: sanitizeParams(params) }
     ),
-
-  export: (id: string, params?: { format?: "csv" | "xlsx" }) =>
-    api.get<Blob>(`/commodities/${id}/export`, {
-      params: sanitizeParams(params),
-      responseType: "blob",
-    }),
 };

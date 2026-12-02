@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import clsx from "clsx";
-import { motion } from "framer-motion";
-import { toast } from "sonner";
-import { ProfileAdd, UserAdd, UserTick } from "iconsax-reactjs";
+import { Loader } from "@mantine/core";
+import { InfoCircle } from "iconsax-reactjs";
 
 import { Button } from "../../ui/mantine/button";
-import { useDrawerContext } from "../../providers/drawer-provider";
+import {
+  useDrawerContext,
+  useDrawerDirty,
+} from "../../providers/drawer-provider";
 import {
   IdentifierKind,
   useIdentifierPreflight,
 } from "../../../hooks/wm/use-identifier-preflight";
 import { useWmClient } from "../../../hooks/wm/use-wm-client";
+import { useWmClientKyc } from "../../../hooks/wm/use-wm-client-kyc";
 import {
   ClientRegistrationFormData,
   OrgDirectorFormData,
@@ -25,11 +27,13 @@ import {
   WM_CLIENT_ERR,
   WmClient,
   WmClientCredentials,
+  WmClientKyc,
   WmClientMode,
   WmOrgDirectorPayload,
   WmOrgDocumentPayload,
   extractWmClientConflict,
   extractWmClientCredentials,
+  isMaskedIdentifier,
   warehouseCommodities,
   wmClientFullName,
   wmClientId,
@@ -38,7 +42,22 @@ import { useCreateWmClient } from "../../../hooks/wm/use-create-wm-client";
 import { useUpdateWmClient } from "../../../hooks/wm/use-update-wm-client";
 import { useWmWarehouses } from "../../../hooks/wm/use-wm-warehouses";
 
+import { brand, semantic } from "../../ui/tokens";
+import { Notice } from "../../shared/collateral-ui";
+import { messageForCode } from "../../../lib/error-copy";
+import { notifyError } from "../../../lib/notifications";
 import { AttachExistingClientPanel } from "./attach-existing-client-panel";
+import {
+  ACCOUNT_NUMBER_DIGITS,
+  FieldErrors,
+  Segmented,
+  WizardBody,
+  WizardFooter,
+  WizardHeader,
+  WizardStepper,
+  notifyFieldErrors,
+  useFocusFirstInvalid,
+} from "./ui";
 
 import { Step1PersonalInformation } from "./step1-personal-information";
 import { Step2ContactInformation } from "./step2-contact-information";
@@ -48,7 +67,10 @@ import { ClientCredentialsModal } from "./client-credentials-modal";
 import { ClientModePicker } from "./mode-picker";
 import { OrgStep1CompanyInfo } from "./organization/org-step1-company";
 import { OrgStep2Representative } from "./organization/org-step2-representative";
-import { OrgStep3Directors } from "./organization/org-step3-directors";
+import {
+  OrgStep3Directors,
+  directorErrorKey,
+} from "./organization/org-step3-directors";
 import { OrgStep4Documents } from "./organization/org-step4-documents";
 
 type Step = 1 | 2 | 3 | 4;
@@ -68,20 +90,92 @@ const stripUndefined = <T extends Record<string, unknown>>(o: T): Partial<T> =>
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/* ── Inline errors ────────────────────────────────────────────────────── */
+
+/** NIN and BVN are optional, but the backend takes only all 11 digits. */
+const identifierErrors = (d: ClientRegistrationFormData): FieldErrors => {
+  const errors: FieldErrors = {};
+  if (d.nin && d.nin.length !== 11)
+    errors.nin = "Enter all 11 digits, or leave it blank";
+  if (d.bvn && d.bvn.length !== 11)
+    errors.bvn = "Enter all 11 digits, or leave it blank";
+  return errors;
+};
+
+/** The payout account number is optional, but a NUBAN has 10 digits. The
+ *  masked one the detail shows (`******6789`, while the full one hasn't
+ *  loaded) passes: saved back unchanged, the backend keeps the number. */
+const accountNumberError = (
+  d: ClientRegistrationFormData
+): string | undefined => {
+  const n = trimmed(d.accountNumber);
+  if (
+    !n ||
+    isMaskedIdentifier(n) ||
+    (/^\d+$/.test(n) && n.length === ACCOUNT_NUMBER_DIGITS)
+  )
+    return undefined;
+  return `Enter the ${ACCOUNT_NUMBER_DIGITS}-digit account number`;
+};
+
+/** Edit mode: the full identifiers from /kyc in place of the masked ones
+ *  the detail fills in (B-12). A value the manager has typed stays. */
+const withFullIdentifiers = (
+  d: ClientRegistrationFormData,
+  kyc: WmClientKyc
+): ClientRegistrationFormData => {
+  const full = (current: string | undefined, value: string | null) =>
+    value && (current === undefined || isMaskedIdentifier(current))
+      ? value
+      : current;
+  return {
+    ...d,
+    nationalId: full(d.nationalId, kyc.nationalId),
+    accountNumber: full(d.accountNumber, kyc.bankAccountNumber),
+    idNumber: full(d.idNumber, kyc.idNumber),
+    mothersMaidenName: full(d.mothersMaidenName, kyc.mothersMaidenName),
+  };
+};
+
+/** A field's value by error key; a director's is `directors.<ref>.<field>`. */
+const valueAt = (d: ClientRegistrationFormData, key: string): unknown => {
+  if (key === "directors") return d.directors?.length ?? 0;
+  const [scope, ref, field] = key.split(".");
+  if (scope !== "directors" || !field)
+    return d[key as keyof ClientRegistrationFormData];
+  const director = d.directors?.find((x) => x.ref === ref);
+  // A removed director's errors go with them.
+  return director ? director[field as keyof OrgDirectorFormData] : null;
+};
+
+/** Drop the errors of the fields that changed between two drafts. */
+const withoutEdited = (
+  errors: FieldErrors,
+  prev: ClientRegistrationFormData,
+  next: ClientRegistrationFormData
+): FieldErrors => {
+  const kept = Object.entries(errors).filter(
+    ([key]) => valueAt(prev, key) === valueAt(next, key)
+  );
+  return kept.length === Object.keys(errors).length
+    ? errors
+    : Object.fromEntries(kept);
+};
+
 /* ── Step labels per mode ─────────────────────────────────────────────── */
 
 const INDIVIDUAL_STEPS = [
-  { number: 1 as const, title: "Personal Information", desc: "Depositor basics" },
+  { number: 1 as const, title: "Personal information", desc: "Depositor basics" },
   { number: 2 as const, title: "Contact information", desc: "Reach & address" },
   { number: 3 as const, title: "Bank details", desc: "Payout account" },
-  { number: 4 as const, title: "Account Linking", desc: "Issue access" },
+  { number: 4 as const, title: "Account linking", desc: "Issue access" },
 ];
 
 const ORGANIZATION_STEPS = [
-  { number: 1 as const, title: "Company & Bank", desc: "Legal & payout" },
+  { number: 1 as const, title: "Company and bank", desc: "Legal & payout" },
   { number: 2 as const, title: "Representative", desc: "Authorised signer" },
   { number: 3 as const, title: "Directors", desc: "CAC roster" },
-  { number: 4 as const, title: "Documents & Focus", desc: "KYC pack" },
+  { number: 4 as const, title: "Documents and focus", desc: "KYC pack" },
 ];
 
 /* ── Org → payload mappers ────────────────────────────────────────────── */
@@ -161,7 +255,7 @@ const clientToFormData = (c: WmClient): ClientRegistrationFormData => {
       ? [fallbackId]
       : undefined;
 
-  // The form's "Email Address" field is the client's real inbox — that's
+  // The form's "Email address" field is the client's real inbox — that's
   // `contactEmail` on the new projection, NOT the @securestore.com login
   // alias on `email`. Fall back to `email` for legacy rows that pre-date
   // the contactEmail split (the BE used to store the user-entered address
@@ -191,7 +285,9 @@ const clientToFormData = (c: WmClient): ClientRegistrationFormData => {
     type: (c.type as string) ?? undefined,
     description: c.description ?? undefined,
     // KYC fields — present on the detail endpoint, absent on list rows.
-    // The detail-fetch effect re-hydrates the form when these land.
+    // The detail-fetch effect re-hydrates the form when these land. The
+    // detail masks the national ID and the account number (B-12); the
+    // /kyc effect swaps in the full values.
     //
     // BE ships gender as UPPER ("MALE" / "FEMALE") because that's the
     // canonical enum; the individual-mode Select's options are lowercase
@@ -220,6 +316,45 @@ const clientToFormData = (c: WmClient): ClientRegistrationFormData => {
     nokPhone: c.nextOfKin?.phone ?? undefined,
     nokEmail: c.nextOfKin?.email ?? undefined,
     nokRelationship: c.nextOfKin?.relationship ?? undefined,
+    ...orgToFormData(c),
+  };
+};
+
+/**
+ * An organisation's company and representative details, from the detail's
+ * `organization` block (list rows have none). Without them, editing an
+ * organisation meant retyping its name and RC number. The detail masks the
+ * representative's ID number and mother's maiden name; /kyc fills the full
+ * values in, so the masked maiden name isn't copied here.
+ */
+const orgToFormData = (c: WmClient): Partial<ClientRegistrationFormData> => {
+  const org = (c as { organization?: Record<string, unknown> | null })
+    .organization;
+  if (!org || typeof org !== "object") return {};
+  const rep = (org.representative ?? {}) as Record<string, unknown>;
+  const text = (v: unknown) =>
+    typeof v === "string" && v.trim() ? v : undefined;
+  // Dates arrive as timestamps; the form's date fields take YYYY-MM-DD.
+  const day = (v: unknown) =>
+    typeof v === "string" && v ? v.slice(0, 10) : undefined;
+  return {
+    rcNumber: text(org.rcNumber),
+    companyName: text(org.companyName),
+    companyCategory: text(
+      org.companyCategory,
+    ) as ClientRegistrationFormData["companyCategory"],
+    companyCategoryOther: text(org.companyCategoryOther),
+    dateOfIncorporation: day(org.dateOfIncorporation),
+    natureOfBusiness: text(org.natureOfBusiness),
+    sectorIndustry: text(org.sectorIndustry),
+    businessAddress: text(org.businessAddress),
+    tin: text(org.tin),
+    representativeDesignation: text(rep.designation),
+    maritalStatus: text(rep.maritalStatus),
+    idType: text(rep.idType) as ClientRegistrationFormData["idType"],
+    idNumber: text(rep.idNumber),
+    idIssueDate: day(rep.idIssueDate),
+    idExpiryDate: day(rep.idExpiryDate),
   };
 };
 
@@ -317,12 +452,21 @@ const toCreatePayload = (
 };
 
 const toUpdatePayload = (
-  d: ClientRegistrationFormData
+  d: ClientRegistrationFormData,
+  initial?: WmClient | null
 ): UpdateWmClientPayload => {
   const p = toCreatePayload(d) as Partial<CreateWmClientPayload>;
   delete p.email;
   delete p.gender;
   delete p.dateOfBirth;
+  // The edit form doesn't load the directors and documents on file, and the
+  // backend replaces both lists on save, so sending them would delete the
+  // rest (FLOW-14). Leave them out until edit can load them.
+  delete p.directors;
+  delete p.documents;
+  // "" clears a stored photo or ID scan; a missing key leaves it as is.
+  if (!p.profilePhotoUrl && initial?.profilePhotoUrl) p.profilePhotoUrl = "";
+  if (!p.idDocumentUrl && initial?.idDocumentUrl) p.idDocumentUrl = "";
   return p as UpdateWmClientPayload;
 };
 
@@ -350,8 +494,23 @@ export const RegisterClientForm = ({
   });
   const [credentials, setCredentials] =
     useState<WmClientCredentials | null>(null);
-  const { close } = useDrawerContext();
+  const { close, requestClose } = useDrawerContext();
   const router = useRouter();
+
+  // Inline errors from the step checks, keyed by field (a director's by
+  // `directors.<ref>.<field>`). Each goes as soon as its field is edited.
+  const [stepErrors, setStepErrors] = useState<FieldErrors>({});
+  const { formRef, attempts, focusFirstInvalid } = useFocusFirstInvalid();
+
+  // Anything typed counts as unsaved until the client is saved, so a
+  // stray click outside or Esc asks before throwing it away.
+  const [touched, setTouched] = useState(false);
+  const editForm = (next: ClientRegistrationFormData) => {
+    setStepErrors((prev) => withoutEdited(prev, formData, next));
+    setFormData(next);
+    setTouched(true);
+  };
+  useDrawerDirty(touched && !credentials);
 
   /*
    * Top-level intent switch: create a brand-new client vs attach an
@@ -406,8 +565,19 @@ export const RegisterClientForm = ({
       mode: prev.mode ?? fromDetail.mode ?? "INDIVIDUAL",
       ...stripUndefined(prev as unknown as Record<string, unknown>),
     }));
-     
+
   }, [clientDetail, isEdit]);
+
+  // The detail masks the identifiers (B-12), so the edit form reads them in
+  // full from /kyc (audited, so once per form). Whichever answer lands
+  // first, the full values end up in the form: they replace the masked
+  // placeholders, and the detail effect above keeps what's already there.
+  const { data: clientKyc, isFetching: isLoadingKyc } =
+    useWmClientKyc(editClientId);
+  useEffect(() => {
+    if (!isEdit || !clientKyc) return;
+    setFormData((prev) => withFullIdentifiers(prev, clientKyc));
+  }, [clientKyc, isEdit]);
 
   const mode: WmClientMode = formData.mode ?? "INDIVIDUAL";
   const isOrg = mode === "ORGANIZATION";
@@ -466,61 +636,93 @@ export const RegisterClientForm = ({
 
   // Mode-aware validation. Each branch maps the step number to the fields
   // that step renders; this lets us reuse the same orchestrator + stepper
-  // UI without forking the component.
-  const validateStep = (step: Step): string | null => {
+  // UI without forking the component. Every problem comes back at once,
+  // keyed by field, so each one shows on its own input.
+  const validateStep = (step: Step): FieldErrors => {
+    const errors: FieldErrors = {};
+    const email = trimmed(formData.email);
+    const accountNumber = accountNumberError(formData);
     if (isOrg) {
       if (step === 1) {
         if (!trimmed(formData.companyName))
-          return "Registered company name is required";
-        if (!trimmed(formData.rcNumber)) return "RC number is required";
+          errors.companyName = "Enter the registered company name";
+        if (!trimmed(formData.rcNumber))
+          errors.rcNumber = "Enter the RC number";
         if (!formData.companyCategory)
-          return "Pick a company category";
+          errors.companyCategory = "Pick a company category";
         if (
           formData.companyCategory === "OTHER" &&
           !trimmed(formData.companyCategoryOther)
         )
-          return "Describe the company type when selecting Other";
+          errors.companyCategoryOther = "Describe the company type";
+        if (accountNumber) errors.accountNumber = accountNumber;
       }
       if (step === 2) {
         if (!trimmed(formData.firstName))
-          return "Representative's first name is required";
+          errors.firstName = "Enter the first name";
         if (!trimmed(formData.lastName))
-          return "Representative's last name is required";
-        const email = trimmed(formData.email);
-        if (email && !EMAIL_RE.test(email))
-          return "Enter a valid representative email";
+          errors.lastName = "Enter the last name";
+        // The link to set the representative's password goes here.
+        if (!email) errors.email = "Enter an email address";
+        else if (!EMAIL_RE.test(email))
+          errors.email = "Enter a valid email address";
+        Object.assign(errors, identifierErrors(formData));
       }
-      if (step === 3) {
+      // Directors aren't editable in edit mode (see toUpdatePayload).
+      if (step === 3 && !isEdit) {
         const directors = formData.directors ?? [];
-        if (directors.length === 0) return "Add at least one director";
+        if (directors.length === 0)
+          errors.directors = "Add at least one director";
         for (const d of directors) {
-          if (!trimmed(d.firstName) || !trimmed(d.lastName))
-            return "Every director needs a first and last name";
+          if (!trimmed(d.firstName))
+            errors[directorErrorKey(d.ref, "firstName")] =
+              "Enter the first name";
+          if (!trimmed(d.lastName))
+            errors[directorErrorKey(d.ref, "lastName")] =
+              "Enter the last name";
+          // The backend refuses a director email it can't read as one.
+          const directorEmail = trimmed(d.email);
+          if (directorEmail && !EMAIL_RE.test(directorEmail))
+            errors[directorErrorKey(d.ref, "email")] =
+              "Enter a valid email address";
         }
       }
-      return null;
+      return errors;
     }
 
-    // Individual mode — unchanged from the legacy behaviour.
+    // Individual mode.
     if (step === 1) {
-      if (!trimmed(formData.firstName)) return "First name is required";
-      if (!trimmed(formData.lastName)) return "Last name is required";
+      if (!trimmed(formData.firstName))
+        errors.firstName = "Enter the first name";
+      if (!trimmed(formData.lastName)) errors.lastName = "Enter the last name";
+      Object.assign(errors, identifierErrors(formData));
     }
     if (step === 2) {
-      const email = trimmed(formData.email);
-      if (!email) return "Email address is required";
-      if (!EMAIL_RE.test(email)) return "Enter a valid email address";
-      if (!trimmed(formData.phoneNumber)) return "Phone number is required";
+      if (!email) errors.email = "Enter an email address";
+      else if (!EMAIL_RE.test(email))
+        errors.email = "Enter a valid email address";
+      if (!trimmed(formData.phoneNumber))
+        errors.phoneNumber = "Enter a phone number";
     }
-    return null;
+    if (step === 3 && accountNumber) errors.accountNumber = accountNumber;
+    return errors;
+  };
+
+  /** Show a step's errors on its fields and take the WM to the first. */
+  const showStepErrors = (step: Step, errors: FieldErrors) => {
+    setStepErrors(errors);
+    setCurrentStep(step);
+    focusFirstInvalid();
+    notifyFieldErrors(errors);
   };
 
   const handleNext = () => {
-    const err = validateStep(currentStep);
-    if (err) {
-      toast.error(err);
+    const errors = validateStep(currentStep);
+    if (Object.keys(errors).length > 0) {
+      showStepErrors(currentStep, errors);
       return;
     }
+    setStepErrors({});
     if (currentStep < 4) setCurrentStep((currentStep + 1) as Step);
   };
 
@@ -531,19 +733,21 @@ export const RegisterClientForm = ({
   const handleSubmit = () => {
     // Walk every earlier step so the user lands on the first failing
     // one rather than seeing a 400 from the backend after step 4.
-    const stepsToCheck: Step[] = isOrg ? [1, 2, 3] : [1, 2];
+    const stepsToCheck: Step[] = [1, 2, 3];
     for (const s of stepsToCheck) {
-      const err = validateStep(s);
-      if (err) {
-        toast.error(err);
-        setCurrentStep(s);
+      const errors = validateStep(s);
+      if (Object.keys(errors).length > 0) {
+        showStepErrors(s, errors);
         return;
       }
     }
 
     if (isEdit && initialClient) {
       updateClient.mutate(
-        { id: wmClientId(initialClient), payload: toUpdatePayload(formData) },
+        {
+          id: wmClientId(initialClient),
+          payload: toUpdatePayload(formData, clientDetail ?? initialClient),
+        },
         {
           onSuccess: () => close(),
           onError: (err) => handleConflictError(err),
@@ -582,12 +786,16 @@ export const RegisterClientForm = ({
       const field: "nin" | "bvn" =
         conflict.field ??
         (conflict.code === WM_CLIENT_ERR.NIN_ALREADY_IN_USE ? "nin" : "bvn");
+      // Our copy: the backend's `message` is developer text.
+      const message =
+        messageForCode(conflict.code, {
+          existingClientCode: conflict.existingClientCode,
+        }) ??
+        `This ${field.toUpperCase()} is already in use by another client in your organisation.`;
       setFieldErrors((prev) => ({
         ...prev,
         [field]: {
-          message:
-            conflict.message ??
-            `This ${field.toUpperCase()} is already in use by another client in your organisation.`,
+          message,
           existingClientCode: conflict.existingClientCode,
         },
       }));
@@ -596,69 +804,62 @@ export const RegisterClientForm = ({
       // representative KYC) in the organisation flow. Both use the
       // shared `IdentifierField` so the red state renders identically.
       setCurrentStep(isOrg ? 2 : 1);
-      toast.error(
-        conflict.message ??
-          "This identifier is already in use by another client."
+      focusFirstInvalid();
+      // The mutation hooks leave this conflict to the form, so it's told
+      // here (titled by its code, e.g. "NIN already in use").
+      notifyError(
+        err,
+        isEdit ? "Could not update client" : "Could not register client"
       );
     }
   };
 
+  // Each mode keeps its own draft, so a half-filled individual form can't
+  // leak into the organisation payload (or vice versa), and switching back
+  // brings back what was typed. Focus commodities apply to both modes.
+  const drafts = useRef<
+    Partial<Record<WmClientMode, ClientRegistrationFormData>>
+  >({});
   const handleModeChange = (next: WmClientMode) => {
     if (next === mode) return;
-    // Swapping modes resets any mode-specific state so a half-filled
-    // individual form can't contaminate the org payload (or vice-versa).
-    // We keep the focusCommodityIds since those apply to both modes.
-    setFormData({ mode: next, focusCommodityIds: formData.focusCommodityIds });
+    drafts.current[mode] = formData;
+    const saved = drafts.current[next];
+    setFormData({
+      ...(saved ?? { mode: next }),
+      focusCommodityIds: formData.focusCommodityIds,
+    });
+    setFieldErrors({});
+    setStepErrors({});
     setCurrentStep(1);
   };
 
   return (
-    <div className="flex flex-col h-full bg-white">
-      {/* Header band */}
-      <div className="relative overflow-hidden px-6 pt-6 pb-5 border-b border-gray-100">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-16 -right-10 w-56 h-56 rounded-full bg-gradient-to-br from-[#7a4cff]/15 via-[#3850d9]/10 to-transparent blur-3xl"
-        />
-        <div className="relative flex items-center gap-2 mb-4 text-xs font-medium text-[#98A2B3]">
-          <span>Dashboard</span>
-          <span className="text-[#D0D5DD]">/</span>
-          <span className="text-[#5925DC] font-semibold">
-            {isEdit ? "Update client" : "Register new client"}
-          </span>
-        </div>
-
-        <div className="relative flex items-center gap-3">
-          <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-gradient-to-br from-[#3850d9] to-[#7a4cff] shadow-[0_10px_22px_-10px_rgba(56,80,217,0.7)] ring-1 ring-inset ring-white/30">
-            <ProfileAdd size={22} color="#fff" variant="Bold" />
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <h2 className="text-xl font-bold tracking-tight text-[#101828]">
-              {isEdit
-                ? "Update client"
-                : isOrg
-                ? "Register an organisation"
-                : "Register new client"}
-            </h2>
-            <p className="text-sm text-[#667085]">
-              {isEdit ? (
-                isLoadingDetail ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block w-3 h-3 rounded-full border-2 border-[#3850d9]/30 border-t-[#3850d9] animate-spin" />
-                    Loading the full profile…
-                  </span>
-                ) : (
-                  "Edit this client's profile details"
-                )
-              ) : isOrg ? (
-                "Capture the corporate KYC pack and issue the representative's login."
-              ) : (
-                "Add depositor details to create a client profile and issue their warehouse ID"
-              )}
-            </p>
-          </div>
-        </div>
-
+    <div ref={formRef} className="flex h-full flex-col bg-white">
+      <WizardHeader
+        title={
+          isEdit
+            ? "Update client"
+            : isOrg
+              ? "Register an organisation"
+              : "Register new client"
+        }
+        description={
+          isEdit ? (
+            isLoadingDetail || isLoadingKyc ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader size={12} color={brand[600]} />
+                Loading the full profile…
+              </span>
+            ) : (
+              "Edit this client's profile details."
+            )
+          ) : isOrg ? (
+            "Capture the corporate KYC pack and issue the representative's login."
+          ) : (
+            "Add depositor details to create a client profile and issue their warehouse ID."
+          )
+        }
+      >
         {/*
           Top-level intent picker — is this a brand-new client, or an
           existing tenant client we're attaching to one of the WM's
@@ -668,21 +869,28 @@ export const RegisterClientForm = ({
           (INDIVIDUAL/ORGANIZATION) only appears under "New".
         */}
         {!isEdit && (
-          <div className="relative mt-5">
-            <IntentPicker
-              value={intent}
-              onChange={(next: "NEW" | "EXISTING") => {
-                if (next === intent) return;
-                setIntent(next);
-                if (next === "NEW") {
-                  // Coming back from Attach → clear any prefill so a
-                  // second visit is a clean slate.
-                  setAttachPrefill(null);
-                }
-              }}
-              disabled={submitting}
-            />
-          </div>
+          <Segmented
+            label="Registration type"
+            value={intent}
+            options={[
+              { key: "NEW", label: "New client", hint: "Register from scratch" },
+              {
+                key: "EXISTING",
+                label: "Existing client",
+                hint: "Attach by NIN or BVN",
+              },
+            ]}
+            onChange={(next) => {
+              if (next === intent) return;
+              setIntent(next);
+              if (next === "NEW") {
+                // Coming back from Attach → clear any prefill so a
+                // second visit is a clean slate.
+                setAttachPrefill(null);
+              }
+            }}
+            disabled={submitting}
+          />
         )}
 
         {/* Mode picker — create-only + only in the "New client" intent.
@@ -690,356 +898,222 @@ export const RegisterClientForm = ({
             entirely and we render the matching stepper without the swap
             UI. */}
         {!isEdit && intent === "NEW" && (
-          <div className="relative mt-4">
-            <ClientModePicker
-              value={mode}
-              onChange={handleModeChange}
-              disabled={submitting}
-            />
-          </div>
+          <ClientModePicker
+            value={mode}
+            onChange={handleModeChange}
+            disabled={submitting}
+          />
         )}
-      </div>
+      </WizardHeader>
 
       {/*
         When the WM is attaching an existing client, the whole wizard
         collapses into a single-purpose panel — no stepper, no
-        multi-step footer. Everything below (stepper + steps + save
-        button) is skipped in that branch.
+        multi-step footer.
       */}
       {!isEdit && intent === "EXISTING" ? (
         <>
-          <div className="flex-1 overflow-auto px-6 py-6">
+          <WizardBody>
             <AttachExistingClientPanel
               prefillIdentifier={attachPrefill?.identifier}
               prefillKind={attachPrefill?.kind}
             />
-          </div>
-          <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-white">
-            <Button
-              variant="default"
-              onClick={close}
-              classNames={{
-                root: "!rounded-lg !border-[#D0D5DD] !text-[#344054] hover:!bg-gray-50 !h-11 !px-6",
-              }}
-            >
-              Close
-            </Button>
-          </div>
+          </WizardBody>
+          <WizardFooter
+            right={
+              <Button variant="default" onClick={requestClose}>
+                Close
+              </Button>
+            }
+          />
         </>
       ) : (
         <>
-          {/* Stepper */}
-      <div className="flex items-stretch px-6 py-5 bg-[#FBFAFF] border-b border-gray-100">
-        {steps.map((step, index) => {
-          const done = currentStep > step.number;
-          const active = currentStep === step.number;
-          return (
-            <div key={step.number} className="flex items-center flex-1 min-w-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className={clsx(
-                    "relative w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300 shrink-0",
-                    done &&
-                      "bg-gradient-to-br from-[#3850d9] to-[#7a4cff] text-white shadow-[0_8px_18px_-8px_rgba(56,80,217,0.7)]",
-                    active &&
-                      "bg-white text-[#5925DC] ring-2 ring-[#5925DC] shadow-[0_0_0_4px_rgba(89,37,220,0.12)]",
-                    !done && !active && "bg-[#EEF0F4] text-[#98A2B3]"
-                  )}
-                >
-                  {done ? (
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                    >
-                      <path
-                        d="M13.3332 4L5.99984 11.3333L2.6665 8"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  ) : (
-                    step.number
-                  )}
-                </div>
-                <div className="hidden sm:flex flex-col min-w-0">
-                  <span
-                    className={clsx(
-                      "text-sm font-semibold leading-tight truncate transition-colors",
-                      done || active ? "text-[#101828]" : "text-[#98A2B3]"
-                    )}
-                  >
-                    {step.title}
-                  </span>
-                  <span className="text-[11px] text-[#98A2B3] truncate">
-                    {step.desc}
-                  </span>
-                </div>
-              </div>
-              {index < steps.length - 1 && (
-                <div className="flex-1 mx-3 h-[3px] rounded-full bg-[#EAECF0] overflow-hidden">
-                  <div
-                    className={clsx(
-                      "h-full rounded-full bg-gradient-to-r from-[#3850d9] to-[#7a4cff] transition-all duration-500",
-                      done ? "w-full" : "w-0"
-                    )}
+          <WizardStepper steps={steps} current={currentStep} />
+
+          <WizardBody>
+            {isOrg ? (
+              <>
+                {currentStep === 1 && (
+                  <OrgStep1CompanyInfo
+                    formData={formData}
+                    onFormDataChange={editForm}
+                    errors={stepErrors}
                   />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                )}
+                {currentStep === 2 && (
+                  <OrgStep2Representative
+                    formData={formData}
+                    errors={stepErrors}
+                    onFormDataChange={(next) => {
+                      // Mirror Step 1's clear-on-edit behaviour so the red
+                      // state on NIN/BVN goes away the moment the WM fixes
+                      // the offending value.
+                      setFieldErrors((prev) => {
+                        if (!prev.nin && !prev.bvn) return prev;
+                        const cleared = { ...prev };
+                        if (prev.nin && next.nin !== formData.nin)
+                          delete cleared.nin;
+                        if (prev.bvn && next.bvn !== formData.bvn)
+                          delete cleared.bvn;
+                        return cleared;
+                      });
+                      editForm(next);
+                    }}
+                    fieldErrors={fieldErrors}
+                    onSwitchToAttach={(identifier) => {
+                      const kind: "NIN" | "BVN" = fieldErrors.nin
+                        ? "NIN"
+                        : "BVN";
+                      setAttachPrefill({ identifier, kind });
+                      setIntent("EXISTING");
+                      setFieldErrors({});
+                    }}
+                    preflight={preflight}
+                    onPreflightAttach={handlePreflightAttach}
+                    onPreflightViewProfile={handlePreflightViewProfile}
+                  />
+                )}
+                {currentStep === 3 &&
+                  (isEdit ? (
+                    <Notice
+                      tone="info"
+                      icon={
+                        <InfoCircle
+                          size={16}
+                          color={semantic.info[700]}
+                          variant="Bold"
+                        />
+                      }
+                      title="Directors stay as they are"
+                    >
+                      Directors can&apos;t be changed while editing a client
+                      yet. Saving keeps the directors already on file.
+                    </Notice>
+                  ) : (
+                    <OrgStep3Directors
+                      formData={formData}
+                      onFormDataChange={editForm}
+                      errors={stepErrors}
+                      revealKey={attempts}
+                    />
+                  ))}
+                {currentStep === 4 && (
+                  <OrgStep4Documents
+                    formData={formData}
+                    onFormDataChange={editForm}
+                    commodityOptions={commodityOptions}
+                    documentsLocked={isEdit}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                {currentStep === 1 && (
+                  <Step1PersonalInformation
+                    formData={formData}
+                    onFormDataChange={(next) => {
+                      // Clear the field-level 409 hint the moment the user
+                      // edits the offending value — otherwise the red state
+                      // sticks after they've fixed the issue.
+                      setFieldErrors((prev) => {
+                        if (!prev.nin && !prev.bvn) return prev;
+                        const cleared = { ...prev };
+                        if (prev.nin && next.nin !== formData.nin)
+                          delete cleared.nin;
+                        if (prev.bvn && next.bvn !== formData.bvn)
+                          delete cleared.bvn;
+                        return cleared;
+                      });
+                      editForm(next);
+                    }}
+                    commodityOptions={commodityOptions}
+                    errors={stepErrors}
+                    fieldErrors={fieldErrors}
+                    onSwitchToAttach={(identifier) => {
+                      // Route the "attach existing instead" link into the
+                      // attach tab with the just-typed identifier pre-filled.
+                      const kind: "NIN" | "BVN" = fieldErrors.nin
+                        ? "NIN"
+                        : "BVN";
+                      setAttachPrefill({ identifier, kind });
+                      setIntent("EXISTING");
+                      setFieldErrors({});
+                    }}
+                    preflight={preflight}
+                    onPreflightAttach={handlePreflightAttach}
+                    onPreflightViewProfile={handlePreflightViewProfile}
+                  />
+                )}
+                {currentStep === 2 && (
+                  <Step2ContactInformation
+                    formData={formData}
+                    onFormDataChange={editForm}
+                    errors={stepErrors}
+                    // Surface the BE-generated login alias only in edit mode —
+                    // we don't have one to show during initial create.
+                    loginAlias={
+                      isEdit
+                        ? (clientDetail?.email ?? initialClient?.email ?? null)
+                        : null
+                    }
+                  />
+                )}
+                {currentStep === 3 && (
+                  <Step3BankDetails
+                    formData={formData}
+                    onFormDataChange={editForm}
+                    errors={stepErrors}
+                  />
+                )}
+                {currentStep === 4 && (
+                  <Step4AccountLinking
+                    formData={formData}
+                    onFormDataChange={editForm}
+                  />
+                )}
+              </>
+            )}
+          </WizardBody>
 
-      <div className="flex-1 overflow-auto px-6 py-6">
-        {isOrg ? (
-          <>
-            {currentStep === 1 && (
-              <OrgStep1CompanyInfo
-                formData={formData}
-                onFormDataChange={setFormData}
-              />
-            )}
-            {currentStep === 2 && (
-              <OrgStep2Representative
-                formData={formData}
-                onFormDataChange={(next) => {
-                  // Mirror Step 1's clear-on-edit behaviour so the red
-                  // state on NIN/BVN goes away the moment the WM fixes
-                  // the offending value.
-                  setFieldErrors((prev) => {
-                    if (!prev.nin && !prev.bvn) return prev;
-                    const cleared = { ...prev };
-                    if (prev.nin && next.nin !== formData.nin) delete cleared.nin;
-                    if (prev.bvn && next.bvn !== formData.bvn) delete cleared.bvn;
-                    return cleared;
-                  });
-                  setFormData(next);
-                }}
-                fieldErrors={fieldErrors}
-                onSwitchToAttach={(identifier) => {
-                  const kind: "NIN" | "BVN" = fieldErrors.nin ? "NIN" : "BVN";
-                  setAttachPrefill({ identifier, kind });
-                  setIntent("EXISTING");
-                  setFieldErrors({});
-                }}
-                preflight={preflight}
-                onPreflightAttach={handlePreflightAttach}
-                onPreflightViewProfile={handlePreflightViewProfile}
-              />
-            )}
-            {currentStep === 3 && (
-              <OrgStep3Directors
-                formData={formData}
-                onFormDataChange={setFormData}
-              />
-            )}
-            {currentStep === 4 && (
-              <OrgStep4Documents
-                formData={formData}
-                onFormDataChange={setFormData}
-                commodityOptions={commodityOptions}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            {currentStep === 1 && (
-              <Step1PersonalInformation
-                formData={formData}
-                onFormDataChange={(next) => {
-                  // Clear the field-level 409 hint the moment the user
-                  // edits the offending value — otherwise the red state
-                  // sticks after they've fixed the issue.
-                  setFieldErrors((prev) => {
-                    if (!prev.nin && !prev.bvn) return prev;
-                    const cleared = { ...prev };
-                    if (prev.nin && next.nin !== formData.nin) delete cleared.nin;
-                    if (prev.bvn && next.bvn !== formData.bvn) delete cleared.bvn;
-                    return cleared;
-                  });
-                  setFormData(next);
-                }}
-                commodityOptions={commodityOptions}
-                fieldErrors={fieldErrors}
-                onSwitchToAttach={(identifier) => {
-                  // Route the "attach existing instead" link into the
-                  // attach tab with the just-typed identifier pre-filled.
-                  const kind: "NIN" | "BVN" = fieldErrors.nin ? "NIN" : "BVN";
-                  setAttachPrefill({ identifier, kind });
-                  setIntent("EXISTING");
-                  setFieldErrors({});
-                }}
-                preflight={preflight}
-                onPreflightAttach={handlePreflightAttach}
-                onPreflightViewProfile={handlePreflightViewProfile}
-              />
-            )}
-            {currentStep === 2 && (
-              <Step2ContactInformation
-                formData={formData}
-                onFormDataChange={setFormData}
-                // Surface the BE-generated login alias only in edit mode —
-                // we don't have one to show during initial create.
-                loginAlias={
-                  isEdit
-                    ? clientDetail?.email ?? initialClient?.email ?? null
-                    : null
-                }
-              />
-            )}
-            {currentStep === 3 && (
-              <Step3BankDetails
-                formData={formData}
-                onFormDataChange={setFormData}
-              />
-            )}
-            {currentStep === 4 && (
-              <Step4AccountLinking
-                formData={formData}
-                onFormDataChange={setFormData}
-              />
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-gray-100 bg-white">
-        <Button
-          variant="default"
-          onClick={currentStep === 1 ? close : handleBack}
-          disabled={submitting}
-          classNames={{
-            root: "!rounded-lg !border-[#D0D5DD] !text-[#344054] hover:!bg-gray-50 !h-11 !px-6",
-          }}
-        >
-          {currentStep === 1 ? "Cancel" : "Back"}
-        </Button>
-        <div className="flex items-center gap-3">
-          <span className="hidden sm:block text-xs font-medium text-[#98A2B3]">
-            Step {currentStep} of {steps.length}
-          </span>
-          <Button
-            onClick={currentStep === 4 ? handleSubmit : handleNext}
-            loading={submitting}
-            disabled={blockContinue}
-            classNames={{
-              root: "!bg-gradient-to-br !from-[#3850d9] !to-[#6d2ee8] hover:!opacity-95 !rounded-lg !h-11 !px-6 !shadow-[0_8px_20px_-8px_rgba(74,58,255,0.6)] !border-0 disabled:!opacity-40 disabled:!shadow-none",
-            }}
-          >
-            {currentStep === 4
-              ? isEdit
-                ? "Save changes"
-                : "Save & Register"
-              : "Continue"}
-          </Button>
-        </div>
-      </div>
+          <WizardFooter
+            left={
+              <Button
+                variant="default"
+                onClick={currentStep === 1 ? requestClose : handleBack}
+                disabled={submitting}
+              >
+                {currentStep === 1 ? "Cancel" : "Back"}
+              </Button>
+            }
+            hint={`Step ${currentStep} of ${steps.length}`}
+            right={
+              <Button
+                variant="primary"
+                onClick={currentStep === 4 ? handleSubmit : handleNext}
+                loading={submitting}
+                disabled={blockContinue}
+              >
+                {currentStep === 4
+                  ? isEdit
+                    ? "Save changes"
+                    : "Save and register"
+                  : "Continue"}
+              </Button>
+            }
+          />
         </>
       )}
 
       <ClientCredentialsModal
         opened={Boolean(credentials)}
         clientName={wmClientFullName(toCreatePayload(formData) as WmClient)}
-        contactEmail={trimmed(formData.email)}
         credentials={credentials}
         onClose={() => {
           setCredentials(null);
           close();
         }}
       />
-    </div>
-  );
-};
-
-/* ─────────────────── Intent picker (New vs Existing) ─────────────────── */
-
-/**
- * Two-tab segmented control at the top of the create drawer. Sits above
- * the INDIVIDUAL/ORGANIZATION mode picker (which only appears in the
- * "New" tab). Not rendered in edit mode.
- */
-const IntentPicker = ({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: "NEW" | "EXISTING";
-  onChange: (next: "NEW" | "EXISTING") => void;
-  disabled?: boolean;
-}) => {
-  const tabs: {
-    key: "NEW" | "EXISTING";
-    label: string;
-    hint: string;
-    Icon: typeof UserAdd;
-  }[] = [
-    {
-      key: "NEW",
-      label: "New client",
-      hint: "Register from scratch",
-      Icon: UserAdd,
-    },
-    {
-      key: "EXISTING",
-      label: "Existing client",
-      hint: "Attach by NIN or BVN",
-      Icon: UserTick,
-    },
-  ];
-
-  return (
-    <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-white border border-gray-200/70 shadow-[0_1px_2px_rgba(16,24,40,0.04)] w-full sm:w-auto">
-      {tabs.map((t) => {
-        const active = value === t.key;
-        return (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => onChange(t.key)}
-            disabled={disabled}
-            className={clsx(
-              "relative flex items-center gap-2.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer flex-1 sm:flex-none justify-center sm:justify-start",
-              active ? "text-white" : "text-[#667085] hover:text-[#344054]",
-              disabled && "opacity-60 cursor-not-allowed"
-            )}
-          >
-            {active && (
-              <motion.span
-                layoutId="client-intent-picker-active"
-                className="absolute inset-0 rounded-lg bg-gradient-to-br from-[#3850d9] to-[#6d2ee8] shadow-[0_4px_12px_-4px_rgba(74,58,255,0.45)]"
-                transition={{ type: "spring", stiffness: 400, damping: 32 }}
-              />
-            )}
-            <span
-              className={clsx(
-                "relative z-10 inline-flex items-center justify-center w-7 h-7 rounded-lg flex-shrink-0 transition-colors",
-                active ? "bg-white/15" : "bg-[#F2F4F7]"
-              )}
-            >
-              <t.Icon
-                size={14}
-                color={active ? "#fff" : "#98A2B3"}
-                variant={active ? "Bold" : "Linear"}
-              />
-            </span>
-            <span className="relative z-10 flex flex-col leading-tight items-start">
-              <span>{t.label}</span>
-              <span
-                className={clsx(
-                  "text-[10px] font-medium",
-                  active ? "text-white/75" : "text-[#98A2B3]"
-                )}
-              >
-                {t.hint}
-              </span>
-            </span>
-          </button>
-        );
-      })}
     </div>
   );
 };

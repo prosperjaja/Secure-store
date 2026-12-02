@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { Box1 } from "iconsax-reactjs";
 import React from "react";
+import { gray, semantic } from "../ui/tokens";
 
 type Tone = "neutral" | "error";
 
@@ -18,22 +19,21 @@ interface EmptyStateProps {
 
 const TONE_STYLES: Record<
   Tone,
-  { ring: string; glow: string; iconColor: string; titleColor: string }
+  { circle: string; iconColor: string; titleColor: string }
 > = {
   neutral: {
-    ring: "bg-[#EEF2FF] ring-[#E0E7FF]",
-    glow: "bg-[#F8FAFF]",
-    iconColor: "#4A3AFF",
-    titleColor: "text-[#101828]",
+    circle: "bg-gray-100",
+    iconColor: gray[500],
+    titleColor: "text-gray-900",
   },
   error: {
-    ring: "bg-[#FEE4E2] ring-[#FECDCA]",
-    glow: "bg-[#FEF3F2]",
-    iconColor: "#D92D20",
-    titleColor: "text-[#B42318]",
+    circle: "bg-danger-50",
+    iconColor: semantic.danger[700],
+    titleColor: "text-gray-900",
   },
 };
 
+/** Quiet placeholder for empty lists and failed loads. */
 export const EmptyState = ({
   title,
   description,
@@ -44,40 +44,31 @@ export const EmptyState = ({
   compact = false,
 }: EmptyStateProps) => {
   const styles = TONE_STYLES[tone];
-  const defaultIcon = <Box1 size={22} color={styles.iconColor} variant="Bold" />;
+  const defaultIcon = <Box1 size={20} color={styles.iconColor} />;
 
   return (
     <div
       className={clsx(
-        "flex flex-col items-center justify-center text-center gap-3",
-        compact ? "py-6 px-4" : "py-10 px-6",
+        "flex flex-col items-center justify-center gap-3 text-center",
+        compact ? "px-4 py-6" : "px-6 py-12",
         className
       )}
     >
-      <span className="relative flex items-center justify-center">
-        <span
-          aria-hidden
-          className={clsx(
-            "absolute inline-flex h-16 w-16 rounded-full opacity-70",
-            styles.glow
-          )}
-        />
-        <span
-          className={clsx(
-            "relative inline-flex h-11 w-11 items-center justify-center rounded-full ring-4",
-            styles.ring
-          )}
-        >
-          {icon ?? defaultIcon}
-        </span>
+      <span
+        className={clsx(
+          "inline-flex h-10 w-10 items-center justify-center rounded-full",
+          styles.circle
+        )}
+      >
+        {icon ?? defaultIcon}
       </span>
 
-      <div className="flex flex-col gap-1 max-w-[320px]">
+      <div className="flex max-w-[340px] flex-col gap-1">
         <h3 className={clsx("text-sm font-semibold", styles.titleColor)}>
           {title}
         </h3>
         {description && (
-          <p className="text-xs text-[#667085] leading-relaxed">{description}</p>
+          <p className="text-sm text-gray-500">{description}</p>
         )}
       </div>
 

@@ -1,32 +1,34 @@
+/*
+ * Cascade layer order. Mantine's reset (`input, button { font: inherit }`)
+ * lives in the `mantine` layer; declaring it before Tailwind's
+ * components/utilities lets utility classes win without `!important`.
+ */
+@layer theme, base, mantine, components, utilities;
+
 @import "tailwindcss";
 @import "./theme/color.css";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: var(--color-gray-50);
+  --foreground: var(--color-gray-900);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --text-2xs: 0.6875rem;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  /* Slightly tighter tracking suits Jakarta's wider default sidebearings. */
-  letter-spacing: -0.011em;
-  font-feature-settings: "cv11", "ss01";
+  /* Not var(--font-sans): `@theme inline` values aren't emitted as custom
+     properties, only inlined into utilities. */
+  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss01", "cv11";
 }
 
 /* Numbers in tables/tiles line up column-to-column. */
@@ -39,128 +41,7 @@ table {
 h1,
 h2,
 h3 {
-  letter-spacing: -0.021em;
-}
-
-/* ---------------------------------------------------------------
- * Shimmer — loading-state primitive with a real gradient sweep.
- * Used app-wide via the <Shimmer /> component. The animation runs in
- * GPU-accelerated transform space (translateX) so it stays smooth on
- * lists of dozens of placeholders.
- * --------------------------------------------------------------- */
-@keyframes shimmer-sweep {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-.shimmer-base {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(
-    110deg,
-    #eef0f5 0%,
-    #eef0f5 40%,
-    #f4f5fa 50%,
-    #eef0f5 60%,
-    #eef0f5 100%
-  );
-}
-
-.shimmer-base::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  /* Soft white highlight sliding across the placeholder — picks up the
-     gradient base for depth, fades at the edges so the sweep feels
-     diffuse rather than a hard band. */
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.55) 50%,
-    transparent 100%
-  );
-  transform: translateX(-100%);
-  animation: shimmer-sweep 1.6s ease-in-out infinite;
-  will-change: transform;
-}
-
-/* Optional brand-tinted variant for hero placeholders. Picks up purple
-   accents from the design system. */
-.shimmer-brand {
-  background: linear-gradient(
-    110deg,
-    #f4f3ff 0%,
-    #f4f3ff 40%,
-    #faf9ff 50%,
-    #f4f3ff 60%,
-    #f4f3ff 100%
-  );
-}
-
-.shimmer-brand::after {
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(123, 92, 255, 0.18) 50%,
-    transparent 100%
-  );
-}
-
-/* Respect users who've asked for reduced motion. */
-@media (prefers-reduced-motion: reduce) {
-  .shimmer-base::after {
-    animation: none;
-  }
-}
-
-/* ---------------------------------------------------------------
- * Mantine Combobox / Select / MultiSelect option visibility.
- * Mantine's default option text was rendering faint inside our
- * theme — force dark text + clear hover/selected states everywhere.
- * --------------------------------------------------------------- */
-.mantine-Combobox-dropdown,
-.mantine-Select-dropdown,
-.mantine-MultiSelect-dropdown {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 12px 32px -16px rgba(16, 24, 40, 0.18),
-    0 4px 8px rgba(16, 24, 40, 0.04);
-}
-
-.mantine-Combobox-option,
-.mantine-Select-option,
-.mantine-MultiSelect-option {
-  color: #101828;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 8px 10px;
-  border-radius: 6px;
-  margin: 2px 4px;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.mantine-Combobox-option[data-hovered],
-.mantine-Combobox-option[data-combobox-active],
-.mantine-Combobox-option:hover {
-  background: #f4f3ff;
-  color: #5925dc;
-}
-
-.mantine-Combobox-option[data-combobox-selected],
-.mantine-Combobox-option[data-selected] {
-  background: #eef2ff;
-  color: #3850d9;
-  font-weight: 600;
-}
-
-.mantine-Combobox-empty {
-  color: #667085;
-  font-size: 13px;
-  padding: 12px;
+  letter-spacing: -0.02em;
 }
 
 /* ---------------------------------------------------------------
@@ -207,5 +88,198 @@ h3 {
   }
   @page {
     margin: 12mm;
+  }
+}
+
+/* ---------------------------------------------------------------
+ * Motion primitives. Entrance (fade-up), ambient float for product
+ * illustrations, and a slow drift for decorative glows. All motion is
+ * dropped for users who prefer reduced motion.
+ * --------------------------------------------------------------- */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    /* `none`, not translateY(0): a lingering transform would turn every
+       page section into a containing block for fixed/sticky children. */
+    transform: none;
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(30px, -24px, 0) scale(1.08);
+  }
+  66% {
+    transform: translate3d(-24px, 18px, 0) scale(0.95);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
+.animate-drift {
+  animation: drift 18s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-float,
+  .animate-drift {
+    animation: none;
+  }
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* Public site headings: Geist, set tighter the larger they get. Plain
+   classes, so they outrank the heading rule above. */
+.site-display {
+  letter-spacing: -0.04em;
+}
+
+.site-title {
+  letter-spacing: -0.036em;
+}
+
+.site-heading {
+  letter-spacing: -0.03em;
+}
+
+/* ---------------------------------------------------------------
+ * Public site motion. Each effect ends in a resting state, and all of
+ * it stops for people who prefer reduced motion.
+ * --------------------------------------------------------------- */
+@keyframes site-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+    filter: blur(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes site-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Light travelling along the hero's grid lines. */
+@keyframes site-beam-y {
+  0% {
+    opacity: 0;
+    transform: translateY(-160px);
+  }
+  12%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(110vh);
+  }
+}
+
+@keyframes site-beam-x {
+  0% {
+    opacity: 0;
+    transform: translateX(-240px);
+  }
+  12%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(110vw);
+  }
+}
+
+@keyframes site-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes site-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.site-rise {
+  animation: site-rise 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.site-fade-up {
+  animation: site-fade-up 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.site-marquee {
+  animation: site-marquee 55s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-rise,
+  .site-fade-up,
+  .site-marquee {
+    animation: none;
+  }
+  .site-beam {
+    display: none;
+  }
+}
+
+/* In-page anchors (the site's "on this page" links) glide instead of
+   jumping. */
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }

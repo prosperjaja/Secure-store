@@ -1,117 +1,147 @@
 "use client";
 
-import {
-  ReleaseRequest,
-  ReleaseRequestStatus,
-} from "@/src/api/types/collateral";
-import { formatUnit } from "../request-withdrawal/fee-utils";
-import {
-  ActionButton,
-  PILL,
-  PillStyle,
-  StatusPill,
-  TableShell,
-  cellClass,
-  cellMuted,
-  rowClass,
-} from "../shared/collateral-ui";
+import { ReleaseRequest } from "@/src/api/types/collateral";
+import { formatDate, formatQtyUnit } from "@/src/lib/format";
+import { Column, DataTable, PaginationState } from "../ui/data-table";
+import { Button } from "../ui/mantine/button";
+import { StatusBadge } from "../ui/status-badge";
 
-const STATUS_PILLS: Record<ReleaseRequestStatus, PillStyle> = {
-  PENDING: PILL.amber("Awaiting Review"),
-  APPROVED: PILL.green("Approved"),
-  REJECTED: PILL.red("Rejected"),
-  CANCELLED: PILL.gray("Cancelled"),
-};
-
-const formatDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
-
-const linesSummary = (request: ReleaseRequest) => {
+const LinesSummary = ({ request }: { request: ReleaseRequest }) => {
   const [first, ...rest] = request.lines;
-  if (!first) return "—";
-  const label =
-    `${first.receipt?.receiptNumber ?? first.lienId} · ${first.quantity} ${formatUnit(first.receipt?.unit)}`.trim();
-  return rest.length > 0 ? `${label} +${rest.length} more` : label;
+  if (!first) return <>—</>;
+  return (
+    <div className="flex flex-col">
+      <span className="text-gray-900 tabular-nums">
+        {first.receipt?.receiptNumber ?? first.lienId}
+      </span>
+      <span className="text-xs text-gray-500">
+        {formatQtyUnit(first.quantity, first.receipt?.unit)}
+        {rest.length > 0 ? ` · +${rest.length} more` : ""}
+      </span>
+    </div>
+  );
 };
 
 type ReleaseRequestTableProps = {
   requests: ReleaseRequest[];
   onApprove: (request: ReleaseRequest) => void;
   onReject: (request: ReleaseRequest) => void;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
+  empty?: { title: string; description?: string };
+  pagination?: PaginationState;
 };
 
 export const ReleaseRequestTable = ({
   requests,
   onApprove,
   onReject,
+  loading,
+  error,
+  onRetry,
+  empty,
+  pagination,
 }: ReleaseRequestTableProps) => {
-  return (
-    <TableShell
-      minWidth={920}
-      headers={[
-        "Client",
-        "Receipts / Quantity",
-        "Requested Date",
-        "Note",
-        "Submitted",
-        "Status",
-        "",
-      ]}
-    >
-      {requests.map((request) => (
-        <tr key={request.id} className={rowClass}>
-          <td className={`${cellClass} font-medium`}>{request.client.name}</td>
-          <td className={`${cellClass} font-mono text-xs tracking-wide`}>
-            {linesSummary(request)}
-          </td>
-          <td className={cellClass}>{formatDate(request.requestedDate)}</td>
-          <td
-            className={`${cellMuted} max-w-[200px] truncate`}
-            title={request.note ?? undefined}
+  const columns: Column<ReleaseRequest>[] = [
+    {
+      key: "client",
+      header: "Client",
+      className: "whitespace-nowrap",
+      cell: (r) => (
+        <div className="flex flex-col">
+          <span className="font-medium text-gray-900">{r.client.name}</span>
+          <span className="text-xs text-gray-500">
+            Submitted {formatDate(r.createdAt)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "lines",
+      header: "Receipts",
+      className: "whitespace-nowrap",
+      cell: (r) => <LinesSummary request={r} />,
+    },
+    {
+      key: "requestedDate",
+      header: "Release by",
+      className: "whitespace-nowrap",
+      cell: (r) => formatDate(r.requestedDate),
+    },
+    {
+      key: "note",
+      header: "Note",
+      hideOnMobile: true,
+      className: "max-w-[200px]",
+      cell: (r) => (
+        <span
+          className="block max-w-[200px] truncate text-gray-500"
+          title={r.note ?? undefined}
+        >
+          {r.note ?? "—"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (r) =>
+        r.status === "PENDING" ? (
+          <StatusBadge status="PENDING" label="Awaiting review" />
+        ) : (
+          <StatusBadge status={r.status} />
+        ),
+    },
+    {
+      key: "actions",
+      header: (
+        // `relative` keeps the absolutely-positioned sr-only label inside
+        // the table's scroll box so it can't widen the page.
+        <span className="relative">
+          <span className="sr-only">Actions</span>
+        </span>
+      ),
+      align: "right",
+      // `relative` contains the sr-only header so it can't widen the page.
+      className: "relative",
+      cell: (r) =>
+        r.status === "PENDING" ? (
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              variant="subtle"
+              size="sm"
+              className="!text-danger-700 hover:!bg-danger-50"
+              onClick={() => onReject(r)}
+            >
+              Reject
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => onApprove(r)}>
+              Approve
+            </Button>
+          </div>
+        ) : (
+          <span
+            className="ml-auto block max-w-[180px] truncate text-xs text-gray-500"
+            title={r.decisionReason ?? undefined}
           >
-            {request.note ?? "—"}
-          </td>
-          <td className={cellMuted}>{formatDate(request.createdAt)}</td>
-          <td className="py-3.5 px-4">
-            <StatusPill
-              style={STATUS_PILLS[request.status] ?? STATUS_PILLS.PENDING}
-            />
-          </td>
-          <td className="py-3.5 px-4">
-            {request.status === "PENDING" ? (
-              <div className="flex items-center justify-end gap-2">
-                <ActionButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => onApprove(request)}
-                >
-                  Approve
-                </ActionButton>
-                <ActionButton
-                  variant="ghostDanger"
-                  size="sm"
-                  onClick={() => onReject(request)}
-                >
-                  Reject
-                </ActionButton>
-              </div>
-            ) : (
-              <span
-                className="block text-xs text-[#667085] max-w-[180px] truncate text-right"
-                title={request.decisionReason ?? undefined}
-              >
-                {request.decisionReason ?? "—"}
-              </span>
-            )}
-          </td>
-        </tr>
-      ))}
-    </TableShell>
+            {r.decisionReason ?? "—"}
+          </span>
+        ),
+    },
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      rows={requests}
+      getRowId={(r) => r.id}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      empty={empty}
+      pagination={pagination}
+      minWidth={760}
+    />
   );
 };

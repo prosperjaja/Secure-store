@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { financierRoutes } from "../../api";
 import {
@@ -17,10 +22,10 @@ import { financierDashboardKey } from "./use-financier-dashboard";
 export const financierPledgesKey = (params?: PledgeListParams) =>
   ["financier", "pledges", params ?? {}] as const;
 
-export const financierPledgeDetailKey = (id: string) =>
-  ["financier", "pledges", "detail", id] as const;
-
-export const useFinancierPledges = (params?: PledgeListParams) => {
+export const useFinancierPledges = (
+  params?: PledgeListParams,
+  options?: { enabled?: boolean; refetchInterval?: number },
+) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<Paginated<Pledge>>({
@@ -29,20 +34,24 @@ export const useFinancierPledges = (params?: PledgeListParams) => {
       const { data } = await financierRoutes.pledges(params);
       return data.responseData;
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && (options?.enabled ?? true),
+    refetchInterval: options?.refetchInterval,
+    placeholderData: keepPreviousData,
   });
 };
 
-export const useFinancierPledgeDetail = (id?: string | null) => {
+/** One pledge, for a link that names it (a notification). */
+export const useFinancierPledge = (id: string | null | undefined) => {
   const { isAuthenticated } = useAuth();
 
   return useQuery<Pledge>({
-    queryKey: financierPledgeDetailKey(id ?? ""),
+    queryKey: ["financier", "pledges", "detail", id],
     queryFn: async () => {
       const { data } = await financierRoutes.pledgeDetail(id as string);
       return data.responseData;
     },
     enabled: isAuthenticated && Boolean(id),
+    retry: false,
   });
 };
 

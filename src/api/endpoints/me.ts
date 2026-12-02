@@ -8,6 +8,7 @@ import {
   MeInventoryCommodity,
   MeInventoryWarehouse,
   MeTransactionDetail,
+  MeTransactionExportParams,
   MeTransactionListParams,
   MeTransactionListResponse,
   MeTransactionStats,
@@ -42,6 +43,17 @@ export const meRoutes = {
   transactions: (params?: MeTransactionListParams) =>
     api.get<ApiResponse<MeTransactionListResponse>>("/me/transactions", {
       params: sanitizeParams(params),
+    }),
+
+  /**
+   * Every matching transaction as a real `text/csv` file, not one page
+   * (batch 2C). Cells a spreadsheet would run as a formula start with an
+   * apostrophe.
+   */
+  exportTransactions: (params?: MeTransactionExportParams) =>
+    api.get<Blob>("/me/transactions/export", {
+      params: sanitizeParams(params),
+      responseType: "blob",
     }),
 
   /**

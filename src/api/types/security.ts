@@ -22,6 +22,22 @@ export type TransactionOtpPurpose =
 /** POST /me/transactions/request-otp + WM mirror. */
 export interface RequestOtpPayload {
   purpose: TransactionOtpPurpose;
+  /**
+   * The receipt the action is on; the code then works for it only, and
+   * only once. Required on the manager's request for a client (the
+   * depositor's code), optional on the client's own.
+   */
+  resourceId?: string;
+  /**
+   * On a manager's request for a client, the terms the code approves; the
+   * email names them and the code works for them only (AZ-08). WITHDRAWAL:
+   * the quantity, at most 3 decimals. TRADE: the price per unit, at most 2.
+   * Send them as numbers, the same as the create will.
+   */
+  quantity?: number;
+  pricePerUnit?: number;
+  /** LOAN: the amount. The FE makes no on-behalf loans. */
+  amount?: number;
 }
 
 export interface RequestOtpResponse {
@@ -37,6 +53,9 @@ export interface RequestOtpResponse {
   deliveredTo: string | null;
   /** "email" | "sms" | etc. `null` when no code shipped. */
   channel: string | null;
+  /** A depositor's masked mobile when the code was also texted (D-19),
+   *  e.g. "+234803***4567"; null when no text went. */
+  smsTo?: string | null;
 }
 
 /* ───── PIN management ───── */
@@ -90,7 +109,11 @@ export const SEC_ERR = {
   PIN_FORMAT_INVALID: "PIN_FORMAT_INVALID",
   PIN_NOT_SET: "PIN_NOT_SET",
   PIN_ALREADY_SET: "PIN_ALREADY_SET",
+  /** Wrong PIN — carries `attemptsRemaining`. */
   PIN_INCORRECT: "PIN_INCORRECT",
+  /** 429 after five wrong PINs: locked for 15 minutes, even for the right
+   *  PIN. Carries `retryAfterSeconds`. */
+  PIN_LOCKED: "PIN_LOCKED",
   PIN_REUSED: "PIN_REUSED",
   /** DELETE /me/transaction-pin refused while 2FA is on. */
   PIN_LOCKED_BY_2FA: "PIN_LOCKED_BY_2FA",
@@ -111,6 +134,12 @@ export const SEC_ERR = {
   // Password gate (PIN set/change/clear, enable-2FA, disable-2FA)
   PASSWORD_REQUIRED: "PASSWORD_REQUIRED",
   PASSWORD_INCORRECT: "PASSWORD_INCORRECT",
+  /** 8+ characters, with an upper-case letter, a lower-case one and a
+   *  digit. */
+  PASSWORD_TOO_WEAK: "PASSWORD_TOO_WEAK",
+  /** 503: a code or link couldn't be sent. Nothing was sent; an earlier
+   *  one still works. */
+  EMAIL_UNAVAILABLE: "EMAIL_UNAVAILABLE",
 } as const;
 
 export type SecErrCode = (typeof SEC_ERR)[keyof typeof SEC_ERR];
@@ -128,4 +157,6 @@ export interface SecurityErrorBody {
   code?: SecErrCode | string;
   message?: string;
   attemptsRemaining?: number;
+  /** PIN_LOCKED: seconds until the PIN can be tried again. */
+  retryAfterSeconds?: number;
 }

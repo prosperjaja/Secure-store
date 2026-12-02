@@ -1,6 +1,8 @@
 "use client";
 
+import { useCallback, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import axios from "axios";
 
 import { storageRoutes } from "../../api";
 import {
@@ -43,28 +45,57 @@ export const validateForKind = (
   return null;
 };
 
+/** The person cancelled it: nothing to report. */
+export const isUploadCancelled = (error: unknown) => axios.isCancel(error);
+
 /**
  * Upload a single file via `POST /storage/upload`. Returns the BE's
  * response, the most useful field being `url` — pass that straight into
  * the relevant DTO (`profilePhotoUrl`, `documents[].url`, etc.).
  *
+ * Also returns `progress` (0–100 while a file goes up, otherwise null) and
+ * `cancel()`, so a field can show how far along a large scan is and let
+ * the person stop it (R-27).
+ *
  * The hook does NOT toast on validation errors — the consuming surface
  * (dropzone, form field) shows them inline. Network/server errors do
  * surface via the generic toast, since those usually aren't actionable
- * inline.
+ * inline. A cancelled upload says nothing.
  */
-export const useUploadFile = () =>
-  useMutation<UploadResponse, unknown, UploadArgs>({
+export const useUploadFile = () => {
+  const [progress, setProgress] = useState<number | null>(null);
+  const controller = useRef<AbortController | null>(null);
+
+  const mutation = useMutation<UploadResponse, unknown, UploadArgs>({
     mutationFn: async ({ file, kind, subjectUserId }) => {
       const validation = validateForKind(file, kind);
       if (validation) throw new Error(validation);
-      const { data } = await storageRoutes.upload(file, {
-        kind,
-        ...(subjectUserId ? { subjectUserId } : {}),
-      });
-      return data.responseData;
+      // The latest upload owns progress and cancel; one that finishes
+      // after another started leaves them alone.
+      const mine = new AbortController();
+      controller.current = mine;
+      setProgress(0);
+      try {
+        const { data } = await storageRoutes.upload(
+          file,
+          { kind, ...(subjectUserId ? { subjectUserId } : {}) },
+          {
+            onProgress: (p) => {
+              if (controller.current === mine) setProgress(p);
+            },
+            signal: mine.signal,
+          },
+        );
+        return data.responseData;
+      } finally {
+        if (controller.current === mine) {
+          controller.current = null;
+          setProgress(null);
+        }
+      }
     },
     onError: (error) => {
+      if (isUploadCancelled(error)) return;
       // Surface only when this looks like a network / server failure, not
       // a pre-flight validation error (the dropzone shows those inline).
       if (
@@ -76,3 +107,8 @@ export const useUploadFile = () =>
       notifyError(error, "Couldn't upload file");
     },
   });
+
+  const cancel = useCallback(() => controller.current?.abort(), []);
+
+  return { ...mutation, progress, cancel };
+};

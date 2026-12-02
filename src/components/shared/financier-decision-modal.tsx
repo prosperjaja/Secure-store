@@ -2,11 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { Modal, PinInput, Textarea } from "@mantine/core";
-import { CloseCircle, ShieldTick } from "iconsax-reactjs";
+import { ShieldTick } from "iconsax-reactjs";
 
 import { FinancierOtpContext } from "@/src/api/types/collateral";
+import { SEC_ERR } from "@/src/api/types/security";
 import { useRequestFinancierOtp } from "@/src/hooks/financier/use-financier-otp";
-import { ActionButton, textareaClasses } from "./collateral-ui";
+import { brand } from "../ui/tokens";
+import {
+  ActionButton,
+  ModalFooter,
+  ModalHeader,
+  textareaClasses,
+} from "./collateral-ui";
 
 type SummaryRow = { label: string; value: string };
 
@@ -27,8 +34,17 @@ type FinancierDecisionModalProps = {
   pending: boolean;
   /** Server-side OTP error routed back from the caller (SEC_ERR message). */
   serverError?: string | null;
+  /** Its code: a wrong, expired or used-up code is cleared for retyping;
+   *  any other refusal leaves the typed code usable (batch 2B §6). */
+  serverErrorCode?: string | null;
   onConfirm: (input: { otp: string; reason: string }) => void;
 };
+
+const STALE_CODE_ERRORS = new Set<string>([
+  SEC_ERR.OTP_INVALID,
+  SEC_ERR.OTP_EXPIRED,
+  SEC_ERR.OTP_EXHAUSTED,
+]);
 
 export const FinancierDecisionModal = ({
   opened,
@@ -42,9 +58,16 @@ export const FinancierDecisionModal = ({
   confirmLabel,
   pending,
   serverError,
+  serverErrorCode,
   onConfirm,
 }: FinancierDecisionModalProps) => {
   const [otp, setOtp] = useState("");
+
+  useEffect(() => {
+    if (serverError && STALE_CODE_ERRORS.has(serverErrorCode ?? "")) setOtp("");
+    // Only when a new refusal arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverError]);
   const [reason, setReason] = useState("");
   const [countdown, setCountdown] = useState(0);
 
@@ -96,69 +119,45 @@ export const FinancierDecisionModal = ({
       opened={opened}
       onClose={pending ? () => undefined : onClose}
       centered
-      radius="lg"
       size="md"
-      overlayProps={{ backgroundOpacity: 0.45, blur: 4 }}
-      transitionProps={{ transition: "pop", duration: 220 }}
-      title={
-        <div className="flex items-center gap-2.5">
-          <span
-            className={`inline-flex items-center justify-center w-9 h-9 rounded-xl border ${
-              isApprove
-                ? "bg-[#F4F3FF] border-[#E0DDFF]"
-                : "bg-[#FEF3F2] border-[#FECDCA]"
-            }`}
-          >
-            {isApprove ? (
-              <ShieldTick size={17} color="#5925DC" variant="Bold" />
-            ) : (
-              <CloseCircle size={17} color="#D92D20" variant="Bold" />
-            )}
-          </span>
-          <span className="text-base font-semibold tracking-tight text-[#101828]">
-            {title}
-          </span>
-        </div>
-      }
-      classNames={{
-        header: "!border-b !border-gray-100 !pb-3",
-        body: "!pt-4",
-        content: "!shadow-[0_24px_60px_-20px_rgba(16,24,40,0.25)]",
-      }}
+      padding={0}
+      withCloseButton={false}
     >
-      <div className="flex flex-col gap-4">
-        {description ? (
-          <p className="text-sm text-[#667085] leading-relaxed">
-            {description}
-          </p>
-        ) : null}
+      <ModalHeader
+        title={title}
+        description={description}
+        onClose={onClose}
+        closeDisabled={pending}
+      />
 
+      <div className="flex flex-col gap-4 p-5">
         {summary && summary.length > 0 ? (
-          <div className="rounded-2xl ring-1 ring-gray-100 bg-[radial-gradient(120%_120%_at_100%_0%,#FBFAFF_0%,#FFFFFF_60%)] divide-y divide-gray-100 overflow-hidden">
+          <dl className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
             {summary.map((row) => (
               <div
                 key={row.label}
                 className="flex items-center justify-between gap-4 px-4 py-2.5"
               >
-                <span className="text-[10px] font-bold text-[#667085] uppercase tracking-wider">
-                  {row.label}
-                </span>
-                <span className="text-sm font-semibold text-[#101828] text-right">
+                <dt className="text-sm text-gray-500">{row.label}</dt>
+                <dd className="text-right text-sm font-medium text-gray-900 tabular-nums">
                   {row.value}
-                </span>
+                </dd>
               </div>
             ))}
-          </div>
+          </dl>
         ) : null}
 
         {isApprove ? (
-          <div className="rounded-2xl ring-1 ring-[#E0DDFF]/60 bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)] p-4 flex flex-col gap-3">
-            <p className="text-sm font-semibold text-[#344054]">
-              Enter the 6-digit verification code{" "}
-              <span className="font-normal text-[#667085]">
-                sent to your email
+          <div className="flex flex-col gap-3">
+            <div className="flex items-start gap-2.5">
+              <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-50">
+                <ShieldTick size={16} color={brand[700]} variant="Bold" />
               </span>
-            </p>
+              <p className="pt-1 text-sm text-gray-700">
+                Enter the 6-digit verification code{" "}
+                <span className="text-gray-500">sent to your email.</span>
+              </p>
+            </div>
             <PinInput
               length={6}
               type="number"
@@ -169,21 +168,20 @@ export const FinancierDecisionModal = ({
               error={Boolean(serverError)}
               size="md"
               radius="md"
+              ariaLabel="Verification code"
               classNames={{
                 input:
-                  "!border-[#E4E7EC] !text-[#101828] focus:!border-[#7a4cff]",
+                  "!border-gray-300 !text-gray-900 focus:!border-brand-400",
               }}
             />
             {serverError ? (
-              <p className="text-sm text-[#D92D20] font-medium">
-                {serverError}
-              </p>
+              <p className="text-[13px] text-danger-600">{serverError}</p>
             ) : null}
             <div className="flex items-center gap-2 text-sm">
               {countdown > 0 ? (
-                <span className="text-[#667085]">
+                <span className="text-gray-500">
                   Code expires in{" "}
-                  <span className="font-semibold tabular-nums text-[#344054]">
+                  <span className="font-medium tabular-nums text-gray-700">
                     {mins}:{secs}
                   </span>
                 </span>
@@ -192,7 +190,7 @@ export const FinancierDecisionModal = ({
                   type="button"
                   onClick={sendOtp}
                   disabled={requestOtp.isPending}
-                  className="text-[#5925DC] font-semibold hover:underline disabled:opacity-50 cursor-pointer"
+                  className="cursor-pointer font-medium text-brand-700 hover:underline disabled:opacity-50"
                 >
                   {requestOtp.isPending ? "Sending…" : "Resend code"}
                 </button>
@@ -211,20 +209,20 @@ export const FinancierDecisionModal = ({
             classNames={textareaClasses}
           />
         )}
-
-        <div className="flex items-center justify-end gap-3 pt-1">
-          <ActionButton variant="subtle" onClick={onClose} disabled={pending}>
-            Cancel
-          </ActionButton>
-          <ActionButton
-            variant={isApprove ? "primary" : "dangerSolid"}
-            onClick={() => onConfirm({ otp, reason: reason.trim() })}
-            disabled={!canConfirm || pending}
-          >
-            {pending ? "Processing…" : confirmLabel}
-          </ActionButton>
-        </div>
       </div>
+
+      <ModalFooter>
+        <ActionButton variant="subtle" onClick={onClose} disabled={pending}>
+          Cancel
+        </ActionButton>
+        <ActionButton
+          variant={isApprove ? "primary" : "dangerSolid"}
+          onClick={() => onConfirm({ otp, reason: reason.trim() })}
+          disabled={!canConfirm || pending}
+        >
+          {pending ? "Processing…" : confirmLabel}
+        </ActionButton>
+      </ModalFooter>
     </Modal>
   );
 };

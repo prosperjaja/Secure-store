@@ -1,0 +1,77 @@
+# Type check, lint, build and smoke-test every push and pull request (R-37).
+# The role journeys run only when the repository has a staging address
+# (Settings → Variables: E2E_BASE_URL) and role accounts (Settings → Secrets:
+# E2E_<ROLE>_EMAIL, E2E_<ROLE>_PASSWORD for CLIENT, WAREHOUSE_MANAGER,
+# TENANT_ADMIN, FINANCIER and GLOBAL_ADMIN).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Type check, lint, build, public smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The build needs an https API address (R-31); the public pages
+      # render without reaching it.
+      NEXT_PUBLIC_API_BASE_URL: https://api.example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/public.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-public
+          path: playwright-report
+          retention-days: 7
+
+  journeys:
+    name: Role journeys on staging
+    needs: checks
+    if: ${{ vars.E2E_BASE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_BASE_URL: ${{ vars.E2E_BASE_URL }}
+      E2E_CLIENT_EMAIL: ${{ secrets.E2E_CLIENT_EMAIL }}
+      E2E_CLIENT_PASSWORD: ${{ secrets.E2E_CLIENT_PASSWORD }}
+      E2E_WAREHOUSE_MANAGER_EMAIL: ${{ secrets.E2E_WAREHOUSE_MANAGER_EMAIL }}
+      E2E_WAREHOUSE_MANAGER_PASSWORD: ${{ secrets.E2E_WAREHOUSE_MANAGER_PASSWORD }}
+      E2E_TENANT_ADMIN_EMAIL: ${{ secrets.E2E_TENANT_ADMIN_EMAIL }}
+      E2E_TENANT_ADMIN_PASSWORD: ${{ secrets.E2E_TENANT_ADMIN_PASSWORD }}
+      E2E_FINANCIER_EMAIL: ${{ secrets.E2E_FINANCIER_EMAIL }}
+      E2E_FINANCIER_PASSWORD: ${{ secrets.E2E_FINANCIER_PASSWORD }}
+      E2E_GLOBAL_ADMIN_EMAIL: ${{ secrets.E2E_GLOBAL_ADMIN_EMAIL }}
+      E2E_GLOBAL_ADMIN_PASSWORD: ${{ secrets.E2E_GLOBAL_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/roles.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-journeys
+          path: playwright-report
+          retention-days: 7

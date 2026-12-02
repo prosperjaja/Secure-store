@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ReceiptItem, Unlock, Wallet } from "iconsax-reactjs";
+import { useEffect, useMemo, useState } from "react";
+import { useDebouncedValue } from "@mantine/hooks";
 
 import {
   Pledge,
@@ -10,24 +10,34 @@ import {
   ReleaseRequestStatus,
 } from "@/src/api/types/collateral";
 import { FinancierDecisionModal } from "@/src/components/shared/financier-decision-modal";
+import { PillTabs } from "@/src/components/shared/collateral-ui";
+import { Button } from "@/src/components/ui/mantine/button";
+import { Page, PageHeader, Toolbar } from "@/src/components/ui/page";
 import {
-  ListState,
-  PageHeader,
-  PillTabs,
-  SearchInput,
-} from "@/src/components/shared/collateral-ui";
-import { useDrawerContext } from "@/src/components/providers/drawer-provider";
+  ClearFilters,
+  FilterMenu,
+  SearchField,
+} from "@/src/components/ui/filters";
 import { PledgeRequestTable } from "@/src/components/loan-request/pledge-request-table";
 import { PledgeReviewDrawer } from "@/src/components/loan-request/pledge-review-drawer";
 import { ReleaseRequestTable } from "@/src/components/loan-request/release-request-table";
-import { useFinancierPledges } from "@/src/hooks/financier/use-financier-pledges";
+import {
+  useFinancierPledge,
+  useFinancierPledges,
+} from "@/src/hooks/financier/use-financier-pledges";
 import {
   useApproveReleaseRequest,
+  useFinancierReleaseRequest,
   useFinancierReleaseRequests,
   useRejectReleaseRequest,
 } from "@/src/hooks/financier/use-financier-release-requests";
-import { formatUnit } from "@/src/components/request-withdrawal/fee-utils";
+import { useLinkedDrawer } from "@/src/hooks/use-linked-drawer";
+import { useUrlParam } from "@/src/hooks/use-url-param";
+import { formatDate, formatQtyUnit } from "@/src/lib/format";
+import { LIST_PAGE_SIZE } from "@/src/api/types/common";
 import { extractSecurityError } from "@/src/lib/security-error";
+import { isStaleRecordError } from "@/src/lib/conflicts";
+import { messageForCode } from "@/src/lib/error-copy";
 import { notifyError } from "@/src/lib/notifications";
 
 type TopTab = "pledge-request" | "release-request";
@@ -45,7 +55,7 @@ const RELEASE_STATUS_TABS: {
   label: string;
 }[] = [
   { key: "ALL", label: "All" },
-  { key: "PENDING", label: "Awaiting Review" },
+  { key: "PENDING", label: "Awaiting review" },
   { key: "APPROVED", label: "Approved" },
   { key: "REJECTED", label: "Rejected" },
 ];
@@ -56,62 +66,80 @@ type ReleaseDecision = {
 };
 
 export default function PledgeRequestsPage() {
-  const { openDrawer, closeDrawer } = useDrawerContext();
-  const [topTab, setTopTab] = useState<TopTab>("pledge-request");
+  // The tab, the pledge under review and a release request a link names
+  // all live in the URL, so notifications and shared links land on them.
+  const [tabParam, setTabParam] = useUrlParam("tab");
+  const topTab: TopTab =
+    tabParam === "release-request" ? "release-request" : "pledge-request";
+  const setTopTab = (next: TopTab) =>
+    setTabParam(next === "release-request" ? next : null, { replace: true });
+  const [releaseParam, setReleaseParam] = useUrlParam("release");
   const [pledgeStatus, setPledgeStatus] = useState<PledgeStatus | "ALL">("ALL");
   const [releaseStatus, setReleaseStatus] = useState<
     ReleaseRequestStatus | "ALL"
   >("ALL");
   const [search, setSearch] = useState("");
+  const [debouncedSearch] = useDebouncedValue(search.trim(), 300);
+  const [pledgePage, setPledgePage] = useState(1);
+  const [releasePage, setReleasePage] = useState(1);
   const [decision, setDecision] = useState<ReleaseDecision | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
 
-  const pledgesQuery = useFinancierPledges(
-    pledgeStatus === "ALL" ? undefined : { status: pledgeStatus },
-  );
-  const releasesQuery = useFinancierReleaseRequests(
-    releaseStatus === "ALL" ? undefined : { status: releaseStatus },
-  );
+  // A page at a time: the backend answers 20 rows when asked for none
+  // (R-03). Both lists are searched on the server (R-17).
+  const pledgesQuery = useFinancierPledges({
+    ...(pledgeStatus === "ALL" ? {} : { status: pledgeStatus }),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    page: pledgePage,
+    limit: LIST_PAGE_SIZE,
+  });
+  const releasesQuery = useFinancierReleaseRequests({
+    ...(releaseStatus === "ALL" ? {} : { status: releaseStatus }),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    page: releasePage,
+    limit: LIST_PAGE_SIZE,
+  });
 
   const approveRelease = useApproveReleaseRequest();
   const rejectRelease = useRejectReleaseRequest();
 
-  const pledges = useMemo(() => {
-    const items = pledgesQuery.data?.items ?? [];
-    if (!search.trim()) return items;
-    const q = search.trim().toLowerCase();
-    return items.filter(
-      (p) =>
-        p.client.name.toLowerCase().includes(q) ||
-        p.receipt.receiptNumber.toLowerCase().includes(q) ||
-        p.warehouse.name.toLowerCase().includes(q),
-    );
-  }, [pledgesQuery.data, search]);
+  const pledges = pledgesQuery.data?.items ?? [];
+  const releases = releasesQuery.data?.items ?? [];
 
-  const releases = useMemo(() => {
-    const items = releasesQuery.data?.items ?? [];
-    if (!search.trim()) return items;
-    const q = search.trim().toLowerCase();
-    return items.filter(
-      (r) =>
-        r.client.name.toLowerCase().includes(q) ||
-        r.lines.some((l) =>
-          l.receipt?.receiptNumber?.toLowerCase().includes(q),
-        ),
-    );
-  }, [releasesQuery.data, search]);
+  // A new search starts both lists from their first page.
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setPledgePage(1);
+    setReleasePage(1);
+  };
 
-  const openPledgeReview = (pledge: Pledge) =>
-    openDrawer({
-      component: <PledgeReviewDrawer pledge={pledge} onClose={closeDrawer} />,
-      size: "45%",
-    });
+  const { open: openPledgeReview } = useLinkedDrawer<Pledge>(
+    "pledge",
+    useFinancierPledge,
+    (pledge, close) => ({
+      title: "Pledge review",
+      component: <PledgeReviewDrawer pledge={pledge} onClose={close} />,
+      size: "md",
+    }),
+  );
+
+  // A release request named by a link sits above the list, since it may
+  // not be on the page showing. One the bank can't see is just dropped.
+  const linkedRelease = useFinancierReleaseRequest(releaseParam);
+  const dismissRelease = () => setReleaseParam(null, { replace: true });
+  useEffect(() => {
+    if (releaseParam && linkedRelease.isError) {
+      setReleaseParam(null, { replace: true });
+    }
+  }, [releaseParam, linkedRelease.isError, setReleaseParam]);
 
   const decisionPending = approveRelease.isPending || rejectRelease.isPending;
 
   const closeDecision = () => {
     setDecision(null);
     setAuthError(null);
+    setAuthErrorCode(null);
   };
 
   const handleConfirm = async ({
@@ -133,11 +161,18 @@ export default function PledgeRequestsPage() {
     } catch (error) {
       const sec = extractSecurityError(error);
       if (decision.mode === "approve" && sec) {
-        setAuthError(sec.message ?? "Verification failed. Try again.");
+        setAuthErrorCode(sec.code ?? null);
+        setAuthError(
+          messageForCode(sec.code, sec) ?? "Verification failed. Try again."
+        );
       } else if (decision.mode === "approve") {
         notifyError(error, "Could not approve release");
       }
       // reject-mode errors already toast via the hook's onError.
+
+      // Decided or cancelled first, or a lien changed (nothing released):
+      // the request in this dialog is stale.
+      if (isStaleRecordError(error)) closeDecision();
     }
   };
 
@@ -147,8 +182,8 @@ export default function PledgeRequestsPage() {
     return {
       title:
         decision.mode === "approve"
-          ? "Approve Release Request"
-          : "Reject Release Request",
+          ? "Approve release request"
+          : "Reject release request",
       description:
         decision.mode === "approve"
           ? "Approving lifts the lien on the requested volume. This action requires verification."
@@ -160,114 +195,174 @@ export default function PledgeRequestsPage() {
           value: r.lines
             .map(
               (l) =>
-                `${l.receipt?.receiptNumber ?? l.lienId} · ${l.quantity} ${formatUnit(l.receipt?.unit)}`,
+                `${l.receipt?.receiptNumber ?? l.lienId} · ${formatQtyUnit(l.quantity, l.receipt?.unit)}`,
             )
             .join(", "),
         },
-        { label: "Requested date", value: r.requestedDate },
+        { label: "Release by", value: formatDate(r.requestedDate) },
       ],
       otpContext: "RELEASE_APPROVE" as const,
       resourceId: r.id,
       confirmLabel:
-        decision.mode === "approve" ? "Approve Release" : "Reject Request",
+        decision.mode === "approve" ? "Approve release" : "Reject request",
     };
   }, [decision]);
 
   const isPledgeTab = topTab === "pledge-request";
+  const statusFilter = isPledgeTab
+    ? {
+        options: PLEDGE_STATUS_TABS,
+        value: pledgeStatus,
+        onChange: (v: string) => {
+          setPledgeStatus((v || "ALL") as PledgeStatus | "ALL");
+          setPledgePage(1);
+        },
+      }
+    : {
+        options: RELEASE_STATUS_TABS,
+        value: releaseStatus,
+        onChange: (v: string) => {
+          setReleaseStatus((v || "ALL") as ReleaseRequestStatus | "ALL");
+          setReleasePage(1);
+        },
+      };
+  const hasSearch = search.trim() !== "";
+  // Release requests aren't searched by warehouse.
+  const searchLabel = isPledgeTab
+    ? "Search client, receipt or warehouse"
+    : "Search client or receipt";
 
   return (
-    <div className="flex flex-col h-full p-6 gap-6 overflow-auto bg-[#F9FAFB]">
+    <Page>
       <PageHeader
-        eyebrow="Collateral desk"
-        title={isPledgeTab ? "Pledge Requests" : "Release Requests"}
-        subtitle={
+        eyebrow="Financier"
+        title={isPledgeTab ? "Pledge requests" : "Release requests"}
+        description={
           isPledgeTab
             ? "Review incoming pledges from clients in your onboarded warehouses and place liens on accepted collateral."
             : "Review client requests to lift liens on their commodities."
         }
-        icon={
-          isPledgeTab ? (
-            <Wallet size={20} color="#fff" variant="Bold" />
-          ) : (
-            <Unlock size={20} color="#fff" variant="Bold" />
-          )
-        }
       />
 
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <PillTabs
-          layoutId="pledge-requests-top-tabs"
-          tabs={[
-            { key: "pledge-request" as TopTab, label: "Pledge Requests" },
-            { key: "release-request" as TopTab, label: "Release Requests" },
-          ]}
-          active={topTab}
-          onChange={setTopTab}
-        />
-        <div className="flex items-center gap-3 flex-wrap">
-          {isPledgeTab ? (
-            <PillTabs
-              layoutId="pledge-status-tabs"
-              tabs={PLEDGE_STATUS_TABS}
-              active={pledgeStatus}
-              onChange={setPledgeStatus}
-            />
-          ) : (
-            <PillTabs
-              layoutId="release-status-tabs"
-              tabs={RELEASE_STATUS_TABS}
-              active={releaseStatus}
-              onChange={setReleaseStatus}
-            />
-          )}
-          <SearchInput
-            value={search}
-            onChange={setSearch}
-            placeholder="Search client, receipt, warehouse…"
-            className="w-72"
-          />
-        </div>
-      </div>
+      <PillTabs
+        layoutId="pledge-requests-top-tabs"
+        tabs={[
+          { key: "pledge-request" as TopTab, label: "Pledge requests" },
+          { key: "release-request" as TopTab, label: "Release requests" },
+        ]}
+        active={topTab}
+        onChange={setTopTab}
+      />
 
-      {isPledgeTab ? (
-        <>
-          <ListState
+      <section className="flex flex-col gap-3">
+        <Toolbar
+          actions={
+            <>
+              <FilterMenu
+                label="Status"
+                options={statusFilter.options.map((t) => ({
+                  value: t.key === "ALL" ? "" : t.key,
+                  label: t.label,
+                }))}
+                value={statusFilter.value === "ALL" ? "" : statusFilter.value}
+                onChange={statusFilter.onChange}
+              />
+              {(hasSearch || statusFilter.value !== "ALL") && (
+                <ClearFilters
+                  onClick={() => {
+                    changeSearch("");
+                    statusFilter.onChange("");
+                  }}
+                />
+              )}
+            </>
+          }
+        >
+          <SearchField
+            value={search}
+            onChange={changeSearch}
+            placeholder={searchLabel}
+          />
+        </Toolbar>
+
+        {isPledgeTab ? (
+          <PledgeRequestTable
+            pledges={pledges}
+            onReview={openPledgeReview}
             loading={pledgesQuery.isLoading}
             error={pledgesQuery.isError}
-            empty={pledges.length === 0}
-            emptyTitle="No pledge requests"
-            emptyMessage="Pledges from clients in your onboarded warehouses will appear here."
-            emptyIcon={<ReceiptItem size={22} color="#4A3AFF" variant="Bold" />}
             onRetry={() => pledgesQuery.refetch()}
+            pagination={{
+              page: pledgePage,
+              totalPages: pledgesQuery.data?.totalPages ?? 1,
+              total: pledgesQuery.data?.total,
+              onChange: setPledgePage,
+            }}
+            empty={
+              hasSearch || pledgeStatus !== "ALL"
+                ? {
+                    title: "No pledges match these filters",
+                    description: "Try a different status or search.",
+                  }
+                : {
+                    title: "No pledge requests",
+                    description:
+                      "Pledges from clients in your onboarded warehouses will appear here.",
+                  }
+            }
           />
-          {!pledgesQuery.isLoading &&
-          !pledgesQuery.isError &&
-          pledges.length > 0 ? (
-            <PledgeRequestTable pledges={pledges} onReview={openPledgeReview} />
-          ) : null}
-        </>
-      ) : (
-        <>
-          <ListState
-            loading={releasesQuery.isLoading}
-            error={releasesQuery.isError}
-            empty={releases.length === 0}
-            emptyTitle="No release requests"
-            emptyMessage="Client requests to lift liens will appear here."
-            emptyIcon={<Unlock size={22} color="#4A3AFF" variant="Bold" />}
-            onRetry={() => releasesQuery.refetch()}
-          />
-          {!releasesQuery.isLoading &&
-          !releasesQuery.isError &&
-          releases.length > 0 ? (
+        ) : (
+          <>
+            {releaseParam && linkedRelease.data && (
+              <div className="flex flex-col gap-2 rounded-xl border border-brand-100 bg-brand-50/50 p-3">
+                <div className="flex items-center justify-between gap-3 px-1">
+                  <p className="text-sm font-medium text-brand-800">
+                    The request you opened
+                  </p>
+                  <Button variant="subtle" size="xs" onClick={dismissRelease}>
+                    Dismiss
+                  </Button>
+                </div>
+                <ReleaseRequestTable
+                  requests={[linkedRelease.data]}
+                  onApprove={(request) =>
+                    setDecision({ mode: "approve", request })
+                  }
+                  onReject={(request) =>
+                    setDecision({ mode: "reject", request })
+                  }
+                />
+              </div>
+            )}
             <ReleaseRequestTable
               requests={releases}
               onApprove={(request) => setDecision({ mode: "approve", request })}
               onReject={(request) => setDecision({ mode: "reject", request })}
+              loading={releasesQuery.isLoading}
+              error={releasesQuery.isError}
+              onRetry={() => releasesQuery.refetch()}
+              pagination={{
+                page: releasePage,
+                totalPages: releasesQuery.data?.totalPages ?? 1,
+                total: releasesQuery.data?.total,
+                onChange: setReleasePage,
+              }}
+              empty={
+                hasSearch || releaseStatus !== "ALL"
+                  ? {
+                      title: "No release requests match these filters",
+                      description: "Try a different status or search.",
+                    }
+                  : {
+                      title: "No release requests",
+                      description:
+                        "Client requests to lift liens will appear here.",
+                    }
+              }
             />
-          ) : null}
-        </>
-      )}
+          </>
+        )}
+      </section>
 
       {decision && modalProps ? (
         <FinancierDecisionModal
@@ -276,10 +371,11 @@ export default function PledgeRequestsPage() {
           mode={decision.mode}
           pending={decisionPending}
           serverError={authError}
+          serverErrorCode={authErrorCode}
           onConfirm={handleConfirm}
           {...modalProps}
         />
       ) : null}
-    </div>
+    </Page>
   );
 }

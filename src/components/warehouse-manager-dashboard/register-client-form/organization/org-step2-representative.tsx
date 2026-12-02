@@ -7,7 +7,7 @@ import { Select } from "../../../ui/mantine/select";
 import { ClientRegistrationFormData } from "../../../../types/client-registration";
 import { WmOrgIdType } from "../../../../api/types/wm";
 import { useCountries } from "../../../../hooks/reference/use-countries";
-import { SectionHeading, FormDateInput } from "../ui";
+import { SectionHeading, FormDateInput, FieldErrors } from "../ui";
 import {
   IdentifierField,
   IdentifierFieldErrors,
@@ -17,10 +17,13 @@ import {
   IdentifierKind,
   IdentifierPreflight,
 } from "../../../../hooks/wm/use-identifier-preflight";
+import { gray } from "../../../ui/tokens";
 
 interface Props {
   formData: ClientRegistrationFormData;
   onFormDataChange: (data: ClientRegistrationFormData) => void;
+  /** Inline errors from Continue, keyed by field. */
+  errors?: FieldErrors;
   /**
    * Field-level 409 hints for NIN / BVN. Same shape and semantics as the
    * individual Step 1 — a `NIN_ALREADY_IN_USE` / `BVN_ALREADY_IN_USE`
@@ -57,6 +60,7 @@ const ID_TYPE_OPTIONS: { value: WmOrgIdType; label: string }[] = [
 export const OrgStep2Representative = ({
   formData,
   onFormDataChange,
+  errors,
   fieldErrors,
   onSwitchToAttach,
   preflight,
@@ -83,228 +87,163 @@ export const OrgStep2Representative = ({
       />
 
       {/* Note callout */}
-      <div className="rounded-xl border border-[#FEDF89] bg-[#FFFAEB] p-3.5 flex items-start gap-2.5">
-        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-[#B54708] flex-shrink-0">
+      <div className="rounded-xl border border-warning-200 bg-warning-50 p-3.5 flex items-start gap-2.5">
+        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white text-warning-700 flex-shrink-0">
           <ProfileTick size={14} color="currentColor" variant="Bold" />
         </span>
-        <p className="text-xs text-[#7A2E0E] leading-relaxed">
+        <p className="text-xs text-warning-900 leading-relaxed">
           The system-issued login email is derived from the representative&apos;s
           first and last name. Use the same name that appears on the CAC Form 2.
         </p>
       </div>
 
       {/* Identity */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            First name
-          </label>
-          <TextInput
-            placeholder="e.g. John"
-            value={formData.firstName || ""}
-            onChange={(e) => handleChange("firstName", e.target.value)}
-          />
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white p-5">
+        <TextInput
+          label="First name"
+          withAsterisk
+          placeholder="e.g. John"
+          value={formData.firstName || ""}
+          onChange={(e) => handleChange("firstName", e.target.value)}
+          error={errors?.firstName}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Last name
-          </label>
-          <TextInput
-            placeholder="e.g. Doe"
-            value={formData.lastName || ""}
-            onChange={(e) => handleChange("lastName", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Last name"
+          withAsterisk
+          placeholder="e.g. Doe"
+          value={formData.lastName || ""}
+          onChange={(e) => handleChange("lastName", e.target.value)}
+          error={errors?.lastName}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Other names
-          </label>
-          <TextInput
-            placeholder="Middle name(s)"
-            value={formData.otherNames || ""}
-            onChange={(e) => handleChange("otherNames", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Other names"
+          placeholder="Middle name(s)"
+          value={formData.otherNames || ""}
+          onChange={(e) => handleChange("otherNames", e.target.value)}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Designation
-          </label>
-          <TextInput
-            placeholder="e.g. CEO"
-            value={formData.representativeDesignation || ""}
-            onChange={(e) =>
-              handleChange("representativeDesignation", e.target.value)
-            }
-          />
-        </div>
+        <TextInput
+          label="Designation"
+          placeholder="e.g. CEO"
+          value={formData.representativeDesignation || ""}
+          onChange={(e) =>
+            handleChange("representativeDesignation", e.target.value)
+          }
+        />
 
-        <div className="flex flex-col gap-2 md:col-span-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Residential address
-          </label>
-          <TextInput
-            placeholder="Street, city, state"
-            value={formData.residentialAddress || ""}
-            onChange={(e) =>
-              handleChange("residentialAddress", e.target.value)
-            }
-          />
-        </div>
+        <TextInput
+          className="sm:col-span-2"
+          label="Residential address"
+          placeholder="Street, city, state"
+          value={formData.residentialAddress || ""}
+          onChange={(e) =>
+            handleChange("residentialAddress", e.target.value)
+          }
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Phone number
-          </label>
-          <TextInput
-            placeholder="+234 800 000 0000"
-            value={formData.phoneNumber || ""}
-            onChange={(e) => handleChange("phoneNumber", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Phone number"
+          placeholder="+234 800 000 0000"
+          value={formData.phoneNumber || ""}
+          onChange={(e) => handleChange("phoneNumber", e.target.value)}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Email address
-          </label>
-          <TextInput
-            placeholder="rep@company.com"
-            value={formData.email || ""}
-            onChange={(e) => handleChange("email", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Email address"
+          withAsterisk
+          placeholder="rep@company.com"
+          value={formData.email || ""}
+          onChange={(e) => handleChange("email", e.target.value)}
+          error={errors?.email}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Mother&apos;s maiden name
-          </label>
-          <TextInput
-            placeholder="Maiden name"
-            value={formData.mothersMaidenName || ""}
-            onChange={(e) =>
-              handleChange("mothersMaidenName", e.target.value)
-            }
-          />
-        </div>
+        <TextInput
+          label="Mother's maiden name"
+          placeholder="Maiden name"
+          value={formData.mothersMaidenName || ""}
+          onChange={(e) =>
+            handleChange("mothersMaidenName", e.target.value)
+          }
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Gender
-          </label>
-          <Select
-            data={GENDER_OPTIONS}
-            placeholder="Select gender"
-            value={formData.gender || ""}
-            onChange={(v) => handleChange("gender", v ?? undefined)}
-            styles={{ dropdown: { color: "#000" } }}
-          />
-        </div>
+        <Select
+          label="Gender"
+          data={GENDER_OPTIONS}
+          placeholder="Select gender"
+          value={formData.gender || ""}
+          onChange={(v) => handleChange("gender", v ?? undefined)}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Date of birth
-          </label>
-          <FormDateInput
-            leftSection={<Calendar size={16} color="#667085" />}
-            value={formData.dateOfBirth ?? null}
-            onChange={(v) => handleChange("dateOfBirth", v ?? undefined)}
-          />
-        </div>
+        <FormDateInput
+          label="Date of birth"
+          leftSection={<Calendar size={16} color={gray[500]} />}
+          value={formData.dateOfBirth ?? null}
+          onChange={(v) => handleChange("dateOfBirth", v ?? undefined)}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Nationality
-          </label>
-          <Select
-            data={countryOptions}
-            placeholder="Pick nationality"
-            value={formData.nationality || ""}
-            onChange={(v) => handleChange("nationality", v ?? undefined)}
-            searchable
-            styles={{ dropdown: { color: "#000" } }}
-          />
-        </div>
+        <Select
+          label="Nationality"
+          data={countryOptions}
+          placeholder="Pick nationality"
+          value={formData.nationality || ""}
+          onChange={(v) => handleChange("nationality", v ?? undefined)}
+          searchable
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            State of origin
-          </label>
-          <TextInput
-            placeholder="e.g. Lagos"
-            value={formData.stateOfOrigin || ""}
-            onChange={(e) => handleChange("stateOfOrigin", e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="State of origin"
+          placeholder="e.g. Lagos"
+          value={formData.stateOfOrigin || ""}
+          onChange={(e) => handleChange("stateOfOrigin", e.target.value)}
+        />
 
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-[#344054]">
-            Marital status
-          </label>
-          <Select
-            data={MARITAL_OPTIONS}
-            placeholder="Select status"
-            value={formData.maritalStatus || ""}
-            onChange={(v) => handleChange("maritalStatus", v ?? undefined)}
-            styles={{ dropdown: { color: "#000" } }}
-          />
-        </div>
+        <Select
+          label="Marital status"
+          data={MARITAL_OPTIONS}
+          placeholder="Select status"
+          value={formData.maritalStatus || ""}
+          onChange={(v) => handleChange("maritalStatus", v ?? undefined)}
+        />
       </div>
 
       {/* ID details */}
       <div className="flex flex-col gap-3">
-        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#475467]">
+        <span className="text-sm font-medium text-gray-900">
           Means of identification
         </span>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              ID type
-            </label>
-            <Select
-              data={ID_TYPE_OPTIONS}
-              placeholder="Select ID type"
-              value={formData.idType || ""}
-              onChange={(v) =>
-                handleChange("idType", (v as WmOrgIdType) || undefined)
-              }
-              styles={{ dropdown: { color: "#000" } }}
-            />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white p-5">
+          <Select
+            label="ID type"
+            data={ID_TYPE_OPTIONS}
+            placeholder="Select ID type"
+            value={formData.idType || ""}
+            onChange={(v) =>
+              handleChange("idType", (v as WmOrgIdType) || undefined)
+            }
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              ID number
-            </label>
-            <TextInput
-              placeholder="e.g. 12345678901"
-              value={formData.idNumber || ""}
-              onChange={(e) => handleChange("idNumber", e.target.value)}
-            />
-          </div>
+          <TextInput
+            label="ID number"
+            placeholder="e.g. 12345678901"
+            value={formData.idNumber || ""}
+            onChange={(e) => handleChange("idNumber", e.target.value)}
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Issue date
-            </label>
-            <FormDateInput
-              leftSection={<Calendar size={16} color="#667085" />}
-              value={formData.idIssueDate ?? null}
-              onChange={(v) => handleChange("idIssueDate", v ?? undefined)}
-            />
-          </div>
+          <FormDateInput
+            label="Issue date"
+            leftSection={<Calendar size={16} color={gray[500]} />}
+            value={formData.idIssueDate ?? null}
+            onChange={(v) => handleChange("idIssueDate", v ?? undefined)}
+          />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-[#344054]">
-              Expiry date
-            </label>
-            <FormDateInput
-              leftSection={<Calendar size={16} color="#667085" />}
-              value={formData.idExpiryDate ?? null}
-              onChange={(v) => handleChange("idExpiryDate", v ?? undefined)}
-            />
-          </div>
+          <FormDateInput
+            label="Expiry date"
+            leftSection={<Calendar size={16} color={gray[500]} />}
+            value={formData.idExpiryDate ?? null}
+            onChange={(v) => handleChange("idExpiryDate", v ?? undefined)}
+          />
         </div>
       </div>
 
@@ -317,20 +256,20 @@ export const OrgStep2Representative = ({
         don't get lost in the general identity grid.
       */}
       <div className="flex flex-col gap-3">
-        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#475467]">
+        <span className="text-sm font-medium text-gray-900">
           Financial-tier identifiers
         </span>
-        <div className="bg-white border border-gray-100 ring-1 ring-inset ring-black/[0.03] p-5 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col gap-4">
-          <span className="text-xs text-[#667085]">
+        <div className="rounded-xl border border-gray-200 bg-white p-5 flex flex-col gap-4">
+          <span className="text-xs text-gray-500">
             The representative&apos;s NIN and BVN are optional but recommended —
             they let the same person be re-attached across warehouses (or
             recognised on a new organisation) without re-registration.
           </span>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <IdentifierField
               label="NIN"
               value={formData.nin ?? ""}
-              error={fieldErrors?.nin}
+              error={fieldErrors?.nin ?? errors?.nin}
               onSwitchToAttach={onSwitchToAttach}
               onChange={(next) =>
                 onFormDataChange({ ...formData, nin: next || undefined })
@@ -339,7 +278,7 @@ export const OrgStep2Representative = ({
             <IdentifierField
               label="BVN"
               value={formData.bvn ?? ""}
-              error={fieldErrors?.bvn}
+              error={fieldErrors?.bvn ?? errors?.bvn}
               onSwitchToAttach={onSwitchToAttach}
               onChange={(next) =>
                 onFormDataChange({ ...formData, bvn: next || undefined })

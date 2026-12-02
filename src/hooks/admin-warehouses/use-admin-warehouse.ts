@@ -21,22 +21,28 @@ export const adminWarehouseDetailKey = (id?: string | null) =>
 /**
  * The detail endpoint returns a wrapper shape:
  *   {
- *     warehouse:           {…actual warehouse fields},
- *     managers:            […],
- *     managerAssignments:  […],
- *     warehouseCommodities:[…],
- *     summary:             {…},
- *     recentReceipts:      […]
+ *     warehouse:      {…warehouse fields, managerAssignments[],
+ *                      warehouseCommodities[] (each with `commodity`)},
+ *     managers:       […],
+ *     summary:        {…},
+ *     recentReceipts: […]
  *   }
  *
  * Consumers expect a flat AdminWarehouseDetail (extends AdminWarehouse), so
- * we merge `.warehouse` into the root and carry over the relations.
+ * we merge `.warehouse` into the root and carry over the relations. The
+ * relations nested in `.warehouse` are kept: a top-level key only wins when
+ * the response actually has it (FE-16).
  *
  * The bare shape (no nested `.warehouse`) is supported as a fallback in case
  * the backend ever flattens this endpoint to match the list response.
  */
+type NestedWarehouse = AdminWarehouse & {
+  managerAssignments?: WarehouseManagerAssignment[];
+  warehouseCommodities?: WarehouseCommodityLink[];
+};
+
 type DetailWrapper = {
-  warehouse?: AdminWarehouse;
+  warehouse?: NestedWarehouse;
   managers?: WarehouseManagerRef[];
   managerAssignments?: WarehouseManagerAssignment[];
   warehouseCommodities?: WarehouseCommodityLink[];
@@ -52,12 +58,20 @@ const normaliseDetail = (
 
   const wrapper = raw as DetailWrapper;
   if (wrapper.warehouse && typeof wrapper.warehouse === "object") {
+    const nested = wrapper.warehouse;
+    const warehouseCommodities =
+      wrapper.warehouseCommodities ?? nested.warehouseCommodities;
     return {
-      ...wrapper.warehouse,
+      ...nested,
       managers: wrapper.managers,
-      managerAssignments: wrapper.managerAssignments,
-      warehouseCommodities: wrapper.warehouseCommodities,
-      commodities: wrapper.commodities,
+      managerAssignments:
+        wrapper.managerAssignments ?? nested.managerAssignments,
+      warehouseCommodities,
+      commodities:
+        wrapper.commodities ??
+        warehouseCommodities
+          ?.map((link) => link.commodity)
+          .filter((c): c is WarehouseCommodityRef => Boolean(c?.id)),
       summary: wrapper.summary,
       recentReceipts: wrapper.recentReceipts,
     };

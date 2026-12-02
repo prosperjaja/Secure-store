@@ -4,7 +4,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { wmRoutes } from "../../api";
 import { EditDepositPayload } from "../../api/types/wm";
-import { notifyError, notifySuccess } from "../../lib/notifications";
+import { API_ERR } from "../../api/types/common";
+import { errorCode, notifyError, notifySuccess } from "../../lib/notifications";
+
+import { invalidateWmStock } from "./invalidate-wm-stock";
 
 /**
  * WM-side deposit edit (`PATCH /manager/deposits/:receiptId`). Allowed only
@@ -29,22 +32,19 @@ export const useEditWmDeposit = () => {
       const { data } = await wmRoutes.editDeposit(receiptId, payload);
       return data.responseData;
     },
-    onSuccess: (res, variables) => {
+    onSuccess: (res) => {
       // The deposit lives across several manager-scoped views — invalidate
       // anything that might render the receipt or its derived counts.
-      queryClient.invalidateQueries({
-        queryKey: ["wm", "receipt", variables.receiptId],
-      });
-      queryClient.invalidateQueries({ queryKey: ["wm", "client"] });
-      queryClient.invalidateQueries({ queryKey: ["wm", "receipts"] });
-      queryClient.invalidateQueries({ queryKey: ["wm", "commodity"] });
-      queryClient.invalidateQueries({ queryKey: ["wm", "dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["wm", "transactions"] });
+      invalidateWmStock(queryClient);
       notifySuccess(
         res?.message ?? "Deposit updated.",
         "Deposit updated"
       );
     },
-    onError: (error) => notifyError(error, "Couldn't update the deposit"),
+    onError: (error) => {
+      // The edit modal names the failing parameters itself.
+      if (errorCode(error) === API_ERR.DEPOSIT_FAILS_GRADING) return;
+      notifyError(error, "Couldn't update the deposit");
+    },
   });
 };

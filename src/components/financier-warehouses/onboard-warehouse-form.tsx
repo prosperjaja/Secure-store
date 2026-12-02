@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { Select } from "@mantine/core";
-import { Buildings2, DocumentText, ShieldTick } from "iconsax-reactjs";
+import { Buildings2, DocumentText, InfoCircle } from "iconsax-reactjs";
 
 import {
   useAvailableWarehouses,
   useOnboardWarehouse,
 } from "@/src/hooks/financier/use-financier-warehouses";
 import {
-  ActionButton,
   DrawerShell,
   SectionCard,
   fieldClasses,
@@ -18,6 +17,9 @@ import {
   DocumentUploadField,
   UploadedDoc,
 } from "../shared/document-upload-field";
+import { Button } from "../ui/mantine/button";
+import { brand, gray } from "../ui/tokens";
+import { closeIfStale } from "../../lib/conflicts";
 
 type OnboardWarehouseFormProps = {
   onClose: () => void;
@@ -35,9 +37,11 @@ export const OnboardWarehouseForm = ({ onClose }: OnboardWarehouseFormProps) => 
   const [warehouseId, setWarehouseId] = useState<string | null>(null);
   const [agreementDoc, setAgreementDoc] = useState<UploadedDoc | null>(null);
 
+  // Warehouse names repeat across organisations, so each option names its
+  // organisation too.
   const options = (available.data ?? []).map((w) => ({
     value: w.id,
-    label: [w.name, w.location].filter(Boolean).join(" · "),
+    label: [w.name, w.location, w.tenantName].filter(Boolean).join(" · "),
   }));
 
   const canSubmit = Boolean(warehouseId && agreementDoc);
@@ -46,7 +50,9 @@ export const OnboardWarehouseForm = ({ onClose }: OnboardWarehouseFormProps) => 
     if (!warehouseId || !agreementDoc) return;
     onboard.mutate(
       { warehouseId, agreementDocUrl: agreementDoc.url },
-      { onSuccess: onClose },
+      // Already pending or onboarded (WAREHOUSE_LINK_ALREADY_*): the list
+      // behind this drawer refreshes to show it.
+      { onSuccess: onClose, onError: closeIfStale(onClose) },
     );
   };
 
@@ -55,34 +61,35 @@ export const OnboardWarehouseForm = ({ onClose }: OnboardWarehouseFormProps) => 
       eyebrow="Coverage"
       title="Onboard a warehouse"
       subtitle="Once the tenant admin approves your signed agreement, clients storing in this warehouse can pledge their receipts to you."
-      icon={<Buildings2 size={20} color="#fff" variant="Bold" />}
+      icon={<Buildings2 size={20} color="#fff" />}
       onClose={onClose}
       closeDisabled={onboard.isPending}
       footer={
         <>
-          <ActionButton
-            variant="subtle"
+          <Button
+            variant="default"
             onClick={onClose}
             disabled={onboard.isPending}
           >
             Cancel
-          </ActionButton>
-          <ActionButton
+          </Button>
+          <Button
             variant="primary"
             onClick={submit}
-            disabled={!canSubmit || onboard.isPending}
+            disabled={!canSubmit}
+            loading={onboard.isPending}
           >
-            {onboard.isPending ? "Submitting…" : "Submit for Approval"}
-          </ActionButton>
+            Submit for approval
+          </Button>
         </>
       }
     >
       <SectionCard
-        icon={<Buildings2 size={16} color="currentColor" variant="Bold" />}
-        iconColor="#175CD3"
-        iconBg="bg-[#EFF8FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#EFF8FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#B2DDFF]/40"
+        icon={<Buildings2 size={16} color={brand[700]} />}
+        iconColor={brand[700]}
+        iconBg="bg-brand-50"
+        tint="bg-white"
+        ring="ring-gray-200"
         title="Warehouse"
         subtitle="Pick the facility you want to receive pledges from."
       >
@@ -106,11 +113,11 @@ export const OnboardWarehouseForm = ({ onClose }: OnboardWarehouseFormProps) => 
       </SectionCard>
 
       <SectionCard
-        icon={<DocumentText size={16} color="currentColor" variant="Bold" />}
-        iconColor="#5925DC"
-        iconBg="bg-[#F4F3FF]"
-        tint="bg-[radial-gradient(120%_120%_at_100%_0%,#F4F3FF_0%,#FFFFFF_55%)]"
-        ring="ring-[#E0DDFF]/60"
+        icon={<DocumentText size={16} color={brand[700]} />}
+        iconColor={brand[700]}
+        iconBg="bg-brand-50"
+        tint="bg-white"
+        ring="ring-gray-200"
         title="Signed agreement"
         subtitle="The collateral-management agreement covering this warehouse."
       >
@@ -123,11 +130,11 @@ export const OnboardWarehouseForm = ({ onClose }: OnboardWarehouseFormProps) => 
         />
       </SectionCard>
 
-      <div className="flex items-start gap-2.5 rounded-xl bg-[#F9FAFB] border border-gray-100 px-3.5 py-3">
-        <ShieldTick size={15} color="#667085" variant="Bold" className="mt-0.5" />
-        <p className="text-xs text-[#667085] leading-relaxed">
+      <div className="flex items-start gap-2.5 rounded-lg border border-gray-200 bg-white px-3.5 py-3">
+        <InfoCircle size={16} color={gray[500]} className="mt-0.5 shrink-0" />
+        <p className="text-sm text-gray-500">
           Your request goes to the tenant admin for review. You&apos;ll be
-          notified when it&apos;s approved — pledges can only target this
+          notified when it&apos;s approved. Pledges can only target this
           warehouse once the link is active.
         </p>
       </div>
